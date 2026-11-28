@@ -5,9 +5,9 @@ import {BlockList,isIP} from 'node:net';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const MAX_BYTES=16*1024*1024;
-const prohibited=new BlockList();
-for(const [ip,bits] of [['0.0.0.0',8],['169.254.0.0',16],['100.64.0.0',10],['192.0.0.0',24],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]])prohibited.addSubnet(ip,bits,'ipv4');
-for(const [ip,bits] of [['::',128],['::ffff:0:0',96],['fe80::',10],['ff00::',8],['64:ff9b::',96],['2002::',16],['2001::',32]])prohibited.addSubnet(ip,bits,'ipv6');
+const prohibitedV4=new BlockList(),prohibitedV6=new BlockList();
+for(const [ip,bits] of [['0.0.0.0',8],['169.254.0.0',16],['100.64.0.0',10],['192.0.0.0',24],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]])prohibitedV4.addSubnet(ip,bits,'ipv4');
+for(const [ip,bits] of [['::',128],['::ffff:0:0',96],['fe80::',10],['ff00::',8],['64:ff9b::',96],['2002::',16],['2001::',32]])prohibitedV6.addSubnet(ip,bits,'ipv6');
 
 export class UpstreamError extends Error {
   constructor(code,message){super(message);this.name='UpstreamError';this.code=code}
@@ -31,7 +31,7 @@ export function normalizeUpstreamBase(value,allowInsecureHttpOnPrivateNetwork=fa
 
 function allowedAddress(address,privateOnly){
   const family=isIP(address);
-  if(!family||prohibited.check(address,family===4?'ipv4':'ipv6'))return false;
+  if(!family||(family===4?prohibitedV4:prohibitedV6).check(address,family===4?'ipv4':'ipv6'))return false;
   if(isPrivateOrLoopbackAddress(address))return true;
   if(privateOnly)return false;
   // Only global-unicast IPv6 outside the excluded transition ranges.
