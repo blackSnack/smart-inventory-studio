@@ -88,7 +88,7 @@ jobs:
           path: _site
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, gateway-package]
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-24.04

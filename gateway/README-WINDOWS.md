@@ -40,7 +40,7 @@ After installation starts the Gateway, run the setup helper from the installed d
 & 'C:\Program Files\SmartInventoryGateway\Complete-FirstRunSetup.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data'
 ```
 
-The helper does not persist the administrator password or session. Sign in using the configured password when the PWA is available.
+The helper does not persist the administrator password or session. Sign in to the packaged PWA at the HTTPS endpoint in `gateway.endpoint.txt` using the configured password. Alternatively, first-run setup can be completed in the PWA with the protected one-time token after trusting the public CA.
 
 ## Local CA and iPhone trust
 
@@ -54,13 +54,28 @@ Verify the printed SHA-256 fingerprint with the administrator through a trusted 
 
 The root CA and private key remain in the protected data directory. The iOS profile contains only the public CA certificate. Server certificates are issued for the exact configured private IP and renewed automatically; changing the bind IP reissues the leaf without replacing the root CA.
 
-## Current software boundary
+## Configure InvenTree and AI Agent
 
-This installer increment delivers the Windows runtime, local CA, HTTPS listener, authenticated setup/login/session APIs, encrypted server-side upstream configuration and durable SQLite journal. At this stage the web root is not yet the completed PWA; full same-origin PWA and Inventory/AI business routes are being delivered by the remaining Gateway issues. The current smoke endpoint is:
+Open the Gateway HTTPS endpoint in the browser after trusting the exported public CA. Sign in, open Settings and configure the InvenTree base URL and API Token, and the AI Agent base URL, API Key and model. The same saved settings are accessible through the interactive local CLI:
 
-`https://<configured-private-ip>:8443/api/v1/health`
+```powershell
+& 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action set -Provider inventree
+& 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action set -Provider ai
+& 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action test -Provider inventree
+& 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action test -Provider ai
+```
 
-Upstream URLs are HTTPS-only until the separate trusted-LAN HTTP policy (#171) is implemented and reviewed. Do not disable TLS validation.
+The prompts do not put credentials in command arguments. Configuration is saved in Gateway, not in the production browser profile. HTTPS is the default; explicitly consent per upstream if using a trusted private-network HTTP endpoint. This never authorizes production stock mutations over HTTP.
+
+## Local acceptance
+
+- Open the PWA from the configured HTTPS address; do not use the public Pages demo for live inventory.
+- Sign in and test saved connections. Inventory connection success proves read visibility, and AI test success proves text completion, not photo accuracy or retrieval.
+- Verify real inventory search, details, categories, parameter templates, stock locations and quantity distribution. Test photo recognition and identity matching with actual packaging, reviewing the draft before further actions.
+- Test PWA installation, camera, keyboard, screen rotation and certificates on the intended phone or tablet.
+- To test actual mutations, use a separate disposable loopback test instance and explicitly approve each operation. Formal inventory writes remain gated by the frozen catalog and reviewed production evidence. An unknown mutation must be recovered by readback, not resent.
+
+The health endpoint remains `https://<configured-private-ip>:8443/api/v1/health`. Do not bypass TLS verification or share the private CA key. The installer and browser flows are tested in CI against synthetic services; real upstream configuration and physical device acceptance remain local.
 
 ## Start, stop and upgrade
 

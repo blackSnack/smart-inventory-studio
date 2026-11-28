@@ -14,7 +14,7 @@ async function main() {
   if(group==='connections'){
     const configPath=value(args,'--config'),provider=value(args,'--provider'),caPath=value(args,'--ca');
     const allowed=new Set(['--config','--provider','--ca']);
-    if(!configPath||args.length%2||args.some((v,i)=>i%2===0?!allowed.has(v):!v)||new Set(args.filter((_,i)=>i%2===0)).size!==args.length/2)throw Error('Usage: connections status|set|remove --config <file> [--provider inventree|ai] [--ca <certificate>]; JSON input on stdin');
+    if(!configPath||args.length%2||args.some((v,i)=>i%2===0?!allowed.has(v):!v)||new Set(args.filter((_,i)=>i%2===0)).size!==args.length/2)throw Error('Usage: connections status|set|remove|test --config <file> [--provider inventree|ai] [--ca <certificate>]; JSON input on stdin');
     const config=await loadConfig(configPath),input=await readAdminInput(process.stdin);
     console.log(JSON.stringify(await administerConnections(config,{action,provider,input,caPath}),null,2));return;
   }

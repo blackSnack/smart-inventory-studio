@@ -155,7 +155,8 @@ $manifest=[ordered]@{
   openssl=$opensslVersion
   createdUtc=[DateTime]::UtcNow.ToString('o')
   runtimeFiles=@('runtime/node.exe','runtime/openssl/openssl.exe','runtime/openssl/openssl.cnf')
-  webFiles=@('web/dist/index.html','web/dist/sw.js','web/dist/manifest.webmanifest')
+  webFiles=@('web/dist/index.html','web/dist/sw.js','web/dist/manifest.webmanifest','web/dist/gateway-build.json')
+  configurationHelper='Configure-Gateway.ps1'
 }
 $manifest|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $package 'package-manifest.json') -Encoding utf8
 $zip=Join-Path $out ($PackageName+'.zip')
