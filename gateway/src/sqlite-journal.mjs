@@ -33,8 +33,8 @@ function unpack(value) {
   throw Error('invalid stored journal encoding');
 }
 
-const serialize=value=>JSON.stringify(pack(value));
-const deserialize=value=>unpack(JSON.parse(value));
+export const serialize=value=>JSON.stringify(pack(value));
+export const deserialize=value=>unpack(JSON.parse(value));
 
 function validate(journal,instanceId,planId) {
   const p=journal?.plan;

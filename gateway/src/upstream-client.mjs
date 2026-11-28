@@ -3,6 +3,7 @@ import {request as httpRequest} from 'node:http';
 import {request as httpsRequest} from 'node:https';
 import {BlockList,isIP} from 'node:net';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
+import {authorizedNativeBase} from '../../dist/native-production-authorization.js';
 
 const MAX_BYTES=16*1024*1024;
 const prohibitedV4=new BlockList(),prohibitedV6=new BlockList();
@@ -69,10 +70,18 @@ async function resolvePinned(url,resolve,signal){
 }
 
 const inventoryPaths=/^api\/(?:schema\/|user\/(?:me\/|roles\/)?|part\/(?:[1-9]\d{0,17}\/|category\/(?:parameters\/)?|parameter\/(?:template\/)?)?|parameter\/(?:template\/)?|company\/part\/(?:manufacturer\/)?|attachment\/|stock\/(?:location\/(?:[1-9]\d{0,17}\/(?:metadata\/)?)?|[1-9]\d{0,17}\/)?|metadata\/(?:stocklocation|stock\.stocklocation)\/[1-9]\d{0,17}\/)?$/;
-function endpoint(base,provider,fixedPath,method,query){
+// Native operations are a separate server-only capability; ordinary reads remain GET-only.
+const nativeDetail=/^api\/(?:part\/category|(?:part\/)?parameter\/template)\/[1-9]\d{0,17}\/$/;
+const nativePost=/^api\/(?:part\/|part\/category\/(?:parameters\/)?|(?:part\/)?parameter\/(?:template\/)?|attachment\/|stock\/(?:location\/|transfer\/)?)$/;
+const nativePatch=/^api\/(?:(?:part\/)?parameter\/[1-9]\d{0,17}\/|stock\/location\/[1-9]\d{0,17}\/(?:metadata\/)?|metadata\/stocklocation\/[1-9]\d{0,17}\/)$/;
+function allowedNative(method,path){
+  return method==='GET'?(inventoryPaths.test(path)||nativeDetail.test(path)):method==='POST'?nativePost.test(path):method==='PATCH'?nativePatch.test(path):false;
+}
+function endpoint(base,provider,fixedPath,method,query,native=false){
   if(typeof fixedPath!=='string')throw blocked();
   const path=fixedPath.replace(/^\//,'');
-  if(provider==='inventree'?(method!=='GET'||!inventoryPaths.test(path)):(method!=='POST'||path!=='chat/completions'))throw blocked();
+  if(provider==='inventree'?(native?!allowedNative(method,path):method!=='GET'||!inventoryPaths.test(path)):(method!=='POST'||path!=='chat/completions'))throw blocked();
+  if(native&&method!=='GET'&&query!==undefined&&[...(query instanceof URLSearchParams?query:Object.entries(query))].length)throw blocked();
   const url=new URL(path,base);
   if(query!==undefined){
     if(!(query instanceof URLSearchParams)&&(!query||typeof query!=='object'||Array.isArray(query)))throw blocked();
@@ -90,15 +99,31 @@ function endpoint(base,provider,fixedPath,method,query){
  * Returns a bounded Response; non-2xx is preserved for the caller, never converted into empty data.
  * The resolver seam is for synthetic tests only; never supplied by a browser.
  */
-export function createUpstreamClient(provider,connection,{resolve=dnsLookup,timeoutMs=20000,maxResponseBytes=MAX_BYTES}={}){
+export function createUpstreamClient(provider,connection,options={}){
+  return createClient(provider,connection,options,false);
+}
+// This factory must only be used by the authoritative native workflow, never a browser proxy.
+// Production requires the existing unforgeable reviewed target; HTTP production is still prohibited.
+export function createNativeOperationClient(connection,{disposableConfirmed=false,productionTarget}={},options={}){
+  if(!connection||(productionTarget?disposableConfirmed!==false:disposableConfirmed!==true))throw blocked();
+  const base=normalizeUpstreamBase(connection.baseUrl,connection.allowInsecureHttpOnPrivateNetwork??false);
+  try{authorizedNativeBase(base,productionTarget)}catch{throw blocked()}
+  return createClient('inventree',connection,options,true);
+}
+function createClient(provider,connection,{resolve=dnsLookup,timeoutMs=20000,maxResponseBytes=MAX_BYTES}={},native=false){
   if(!['inventree','ai'].includes(provider)||!connection||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||
       !Number.isInteger(maxResponseBytes)||maxResponseBytes<1||maxResponseBytes>MAX_BYTES)throw blocked();
   const base=normalizeUpstreamBase(connection.baseUrl,connection.allowInsecureHttpOnPrivateNetwork??false);
   const secret=provider==='inventree'?connection.token:connection.apiKey;
   if(typeof secret!=='string'||!secret.trim()||secret.length>8192||!/^[\x21-\x7e]+$/.test(secret))throw blocked();
   return Object.freeze({async request(fixedPath,{method='GET',query,signal,body}={}){
-    const url=endpoint(base,provider,fixedPath,method,query);
-    if(provider==='inventree'&&body!==undefined)throw blocked();
+    const url=endpoint(base,provider,fixedPath,method,query,native);
+    if(provider==='inventree'&&(!native||method==='GET')&&body!==undefined)throw blocked();
+    if(native&&method!=='GET'){
+      if(typeof body!=='string'||Buffer.byteLength(body)>1024*1024)throw blocked();
+      let value;try{value=JSON.parse(body)}catch{throw blocked()}
+      if(!value||typeof value!=='object'||Array.isArray(value))throw blocked();
+    }
     if(provider==='ai'&&(typeof body!=='string'||Buffer.byteLength(body)>MAX_BYTES))throw blocked();
     const deadline=AbortSignal.timeout(timeoutMs);
     const combined=signal?AbortSignal.any([signal,deadline]):deadline;

@@ -4,6 +4,7 @@ import {chmod,lstat,readFile,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {securePrivateDirectory,writePrivateFile} from './private-storage.mjs';
 import {SQLiteJournalStore} from './sqlite-journal.mjs';
+import {SQLiteNativeWorkStore} from './sqlite-native-work-store.mjs';
 import {normalizeUpstreamBase} from './upstream-client.mjs';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -58,7 +59,7 @@ export class GatewayStore {
       db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
       db.exec('BEGIN IMMEDIATE');
       const schemaVersion=db.prepare('PRAGMA user_version').get().user_version;
-      if(schemaVersion>2)throw new Error('Gateway database schema is newer than this Gateway build');
+      if(schemaVersion>3)throw new Error('Gateway database schema is newer than this Gateway build');
       db.exec(`
         CREATE TABLE IF NOT EXISTS gateway_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS gateway_admin(id INTEGER PRIMARY KEY CHECK(id=1),salt BLOB NOT NULL,password_hash BLOB NOT NULL,created_at INTEGER NOT NULL);
@@ -71,6 +72,9 @@ export class GatewayStore {
       `);
       if(schemaVersion<2){
         db.exec('ALTER TABLE gateway_connections ADD COLUMN allow_private_http INTEGER NOT NULL DEFAULT 0 CHECK(allow_private_http IN (0,1)); PRAGMA user_version=2');
+      }
+      if(schemaVersion<3){
+        db.exec(`CREATE TABLE IF NOT EXISTS gateway_native_work(scope TEXT NOT NULL,operation_id TEXT NOT NULL,state TEXT NOT NULL,record_json TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(scope,operation_id)); PRAGMA user_version=3`);
       }
       db.exec('COMMIT');
       if(process.platform!=='win32')await chmod(databasePath,0o600);
@@ -236,5 +240,6 @@ export class GatewayStore {
   }
 
   journalStore(instanceId) {return new SQLiteJournalStore(this.db,instanceId)}
+  nativeWorkStore() {return new SQLiteNativeWorkStore(this.db)}
   close() {this.db.close()}
 }

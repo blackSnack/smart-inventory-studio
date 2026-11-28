@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {createUpstreamClient,normalizeUpstreamBase,verifyPeerAddress} from '../src/upstream-client.mjs';
+import {createUpstreamClient,createNativeOperationClient,normalizeUpstreamBase,verifyPeerAddress} from '../src/upstream-client.mjs';
 
 const inventory=(baseUrl,allow=false)=>({baseUrl,token:'synthetic-token',allowInsecureHttpOnPrivateNetwork:allow});
 const rejected=code=>error=>error.code===code&&!error.message.includes('synthetic-token');
@@ -143,4 +143,33 @@ test('invalid query parameters, response bounds and header-injecting credentials
   const client=createUpstreamClient('inventree',inventory('https://inventory.test/'),{resolve:()=>{throw Error('must not resolve')}});
   await assert.rejects(client.request('api/part/',{query:{'bad-key':'1'}}),rejected('UPSTREAM_POLICY'));
   await assert.rejects(client.request('api/part/',{query:{limit:10}}),rejected('UPSTREAM_POLICY'));
+});
+
+
+test('native operation capability is explicit, exact and separate from ordinary reads',async t=>{
+  const calls=[];
+  const port=await server(t,(req,res)=>{
+    assert.equal(req.headers.authorization,'Token synthetic-token');
+    const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',()=>{
+      calls.push({method:req.method,path:req.url,body:Buffer.concat(chunks).toString()});
+      res.writeHead(200,{'Content-Type':'application/json'});res.end('{}');
+    });
+  });
+  const connection=inventory('http://127.0.0.1:'+port,true);
+  const ordinary=createUpstreamClient('inventree',connection,{native:true});
+  await assert.rejects(ordinary.request('api/stock/',{method:'POST',body:'{}'}),rejected('UPSTREAM_POLICY'));
+  assert.throws(()=>createNativeOperationClient(connection),rejected('UPSTREAM_POLICY'));
+  assert.throws(()=>createNativeOperationClient(inventory('http://192.168.1.1:8000',true),{disposableConfirmed:true}),rejected('UPSTREAM_POLICY'));
+  assert.throws(()=>createNativeOperationClient(inventory('https://inventory.example/',false),{productionTarget:{base:'https://inventory.example/'}}),rejected('UPSTREAM_POLICY'));
+  const native=createNativeOperationClient(connection,{disposableConfirmed:true});
+  for(const [path,method] of [['api/stock/','POST'],['api/part/','POST'],['api/part/category/','POST'],['api/part/category/parameters/','POST'],['api/parameter/template/','POST'],['api/part/parameter/template/','POST'],['api/stock/location/','POST'],['api/attachment/','POST'],['api/stock/transfer/','POST'],['api/parameter/1/','PATCH'],['api/part/parameter/1/','PATCH'],['api/stock/location/1/','PATCH'],['api/stock/location/1/metadata/','PATCH'],['api/metadata/stocklocation/1/','PATCH']]){
+    assert.equal((await native.request(path,{method,body:'{}'})).status,200);
+  }
+  assert.equal((await native.request('api/part/category/1/')).status,200);
+  assert.equal((await native.request('api/part/parameter/template/1/')).status,200);
+  const before=calls.length;
+  for(const [path,method,body,query] of [['api/stock/1/','DELETE','{}'],['api/user/me/','POST','{}'],['api/stock/','POST','[]'],['api/stock/','POST','{}',{target:'other'}],['https://other.example/','POST','{}'],['api/stock/','POST','not json'],['api/stock/','GET','{}']]){
+    await assert.rejects(native.request(path,{method,body,query}),rejected('UPSTREAM_POLICY'));
+  }
+  assert.equal(calls.length,before);
 });
