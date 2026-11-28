@@ -43,10 +43,12 @@ for(const legacy of [false,true])test('server-owned immutable preparation and du
   const saved=await db.store().savePrepared(p);assert.equal(saved.preparationSha256,a.preparationSha256);
   assert.equal(f.writes.length,0);
   await db.restart();
-  assert.deepEqual(await db.store().getPrepared(runner.scope,input.id),p);
+  const restored=await db.store().getPrepared(runner.scope,input.id);
+  // The existing journal codec normalizes null-prototype maps; exact canonical approval hash is the contract.
+  assert.equal(await browserPreparationHash(restored),a.preparationSha256);
   await assert.rejects(runner.execute({...p,input:{...p.input,payload:{...p.input.payload,quantity:9}}},a,db.store()));
   assert.equal(f.writes.length,0);
-  assert.equal((await runner.execute(p,a,db.store())).status,'verified');
+  assert.equal((await runner.execute(restored,a,db.store())).status,'verified');
   await db.restart();
   assert.equal((await db.store().get(runner.scope,input.id)).state,'verified');
   await assert.rejects(runner.execute(p,a,db.store()));
