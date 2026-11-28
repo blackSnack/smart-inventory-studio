@@ -73,7 +73,7 @@ function approval(value,mode){
   return value;
 }
 function statusRecord(record){
-  return {id:record.preparation.id,scope:record.scope,mode:modeOf(record.scope),state:record.state,kind:record.preparation.input.kind,preparation:record.preparation,approval:record.approval??null,ack:record.ack??null,result:record.result??null,createdAt:record.createdAt,updatedAt:record.updatedAt};
+  return {id:record.preparation.id,scope:record.scope,mode:modeOf(record.scope),state:record.state,kind:record.preparation.input.kind,preparation:record.preparation,approval:record.approval??null,ackBinding:record.ackBinding??null,ack:record.ack??null,result:record.result??null,createdAt:record.createdAt,updatedAt:record.updatedAt};
 }
 export async function handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}){
   if(!isNativeOperationPath(url.pathname))return false;
@@ -83,7 +83,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
     requireSession(req,store,req.method!=='GET');
     const path=decodeURIComponent(url.pathname.slice('/api/v1/native'.length)),work=store.nativeWorkStore();
     if(req.method==='GET'&&path===''){
-      const items=work.listAll(500).map(row=>({id:row.preparation.id,scope:row.scope,mode:modeOf(row.scope),state:row.state,kind:row.preparation.input.kind,result:row.result??null,createdAt:row.createdAt,updatedAt:row.updatedAt}));
+      const items=work.listAll(500).map(row=>({id:row.preparation.id,scope:row.scope,mode:modeOf(row.scope),state:row.state,kind:row.preparation.input.kind,reserved:row.ackBinding!==undefined,result:row.result??null,createdAt:row.createdAt,updatedAt:row.updatedAt}));
       send(res,200,{items});return true;
     }
     if(req.method==='POST'&&path==='/prepare'){
@@ -119,7 +119,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
     }
     if(action==='recover'){
       if(!exactKeys(body,['disposableConfirmed','productionActivationConfirmed'],[]))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native recovery request');
-      if(['prepared','cancelled','verified'].includes(record.state))throw fail(409,'NATIVE_OPERATION_NOT_PENDING','Native operation is not awaiting recovery');
+      if(['prepared','cancelled','verified'].includes(record.state)||!record.ackBinding)throw fail(409,'NATIVE_OPERATION_NOT_PENDING','Native operation has no reserved mutation requiring recovery');
       const {connection,mode}=connectionFor(store,record),selected=context(body,mode,record.productionEvidence),runner=await openWorkflow(connection,mode,selected,controller.signal);
       if(mode==='production'&&runner.productionEvidenceSha256!==record.preparation.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Stored production evidence no longer matches the prepared operation');
       if(runner.scope!==record.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native operation target changed');

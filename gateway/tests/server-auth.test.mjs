@@ -274,7 +274,7 @@ test('native lost acknowledgement is durably unknown and recovery never replays 
   const prepared=await call(port,'/api/v1/native/prepare',{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input}});assert.equal(prepared.status,201,JSON.stringify(prepared.body));
   const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
   const executed=await call(port,'/api/v1/native/lost-ack/execute',{method:'POST',headers,ca:f.ca,body:{approval,disposableConfirmed:true}});
-  assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'unknown');assert.equal(writes.length,1);
+  assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'unknown');assert.match(executed.body.ackBinding,/^[a-f0-9]{64}$/);assert.equal(writes.length,1);
   const recovered=await call(port,'/api/v1/native/lost-ack/recover',{method:'POST',headers,ca:f.ca,body:{disposableConfirmed:true}});
   assert.equal(recovered.status,200,JSON.stringify(recovered.body));assert.equal(recovered.body.state,'unknown');assert.equal(writes.length,1);
 });
