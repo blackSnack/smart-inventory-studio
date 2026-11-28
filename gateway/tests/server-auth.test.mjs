@@ -9,6 +9,8 @@ import {createServer as createSyntheticUpstream} from 'node:http';
 import {createGateway} from '../src/server.mjs';
 import {loadConfig} from '../src/config.mjs';
 import {browserPreparationHash} from '../../dist/browser-native-workflow.js';
+import {newCabinet} from '../../dist/cabinet-layout.js';
+import {nativeLayoutMigration} from '../../dist/native-layout-migration.js';
 import {administerConnections} from '../src/connection-admin.mjs';
 
 const openssl=process.env.GATEWAY_TEST_OPENSSL||process.env.GATEWAY_OPENSSL||(process.platform==='win32'?'openssl.exe':'openssl');
@@ -251,6 +253,19 @@ for(const api of [232,570])test('authenticated native receipt prepare/approve/ex
   const status=await call(port,'/api/v1/native/'+encodeURIComponent(input.id),{headers:{Cookie:headers.Cookie},ca:f.ca});assert.equal(status.status,200);assert.equal(status.body.state,'verified');assert.equal(Object.hasOwn(status.body,'productionEvidence'),false);
   const replay=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});assert.equal(replay.status,409);assert.equal(writes.length,1);
   assert.deepEqual((await queue('resume')).body.items,[]);
+  // A normal 10x10 cabinet creates 100 leaves plus final metadata.
+  const layout=newCabinet('cabinet-12345678-1234-1234-1234-123456789abc','Fixture cabinet',{layers:1,rows:10,cols:10},'FIX');
+  const bindings=Object.fromEntries(layout.cells.flatMap(c=>c.drawer.compartments.map(x=>[x.id,'@new'])));
+  let sequence=0;
+  const items=nativeLayoutMigration({rootId:'1',expectedMetadata:{},layout,tree:[{id:'1',name:'Root',parentId:null,structural:true}],bindings,stocks:{},moves:[]},()=>('12345678-1234-1234-1234-'+String(++sequence).padStart(12,'0')));
+  assert.equal(items.length,101);
+  assert.ok(Buffer.byteLength(JSON.stringify({scope,action:'save',items}))>64*1024);
+  const largeSaved=await queue('save',{items});assert.equal(largeSaved.status,200,JSON.stringify(largeSaved.body));
+  assert.deepEqual((await queue('get')).body.items,items);
+  assert.equal((await queue('stop',{head:items[0].id})).status,200);
+  assert.deepEqual((await queue('get')).body.items,[]);
+  const oversizedPrepare=await call(port,route,{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input:{...input,id:'large-single',padding:'x'.repeat(64*1024)}}});
+  assert.equal(oversizedPrepare.status,413);assert.equal(writes.length,1);
   const history=await call(port,'/api/v1/native-context/history',{method:'POST',body:{scope,action:'list'},headers,ca:f.ca});
   assert.equal(history.body.items[0].state,'verified');assert.equal(Object.hasOwn(history.body.items[0],'productionEvidence'),false);
   const stoppedInput={...input,id:'stop:'+api},stopped=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input:stoppedInput},headers,ca:f.ca});assert.equal(stopped.status,201,JSON.stringify(stopped.body));

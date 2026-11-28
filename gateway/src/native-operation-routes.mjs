@@ -5,7 +5,7 @@ import {snapshotKey} from '../../dist/approved-snapshot.js';
 import {authorizeProductionNativeTarget,productionEvidenceHash} from '../../dist/native-production-authorization.js';
 import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-client.mjs';
 
-const MAX_BODY=64*1024,MAX_RESPONSE=16*1024*1024;
+const MAX_BODY=64*1024,MAX_QUEUE_BODY=4*1024*1024,MAX_RESPONSE=16*1024*1024;
 const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
 const operationIdPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|metadata|photo-fields|queue|history))?$/;
@@ -15,10 +15,10 @@ const fail=(status,code,message)=>new NativeRouteError(status,code,message);
 export class NativeRouteError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code}}
 export const isNativeOperationPath=path=>{try{return pathPattern.test(decodeURIComponent(path))}catch{return false}};
 function exactKeys(value,allowed,required=[]){return object(value)&&Object.keys(value).every(k=>allowed.includes(k))&&required.every(k=>Object.hasOwn(value,k))}
-async function readBody(req){
+async function readBody(req,maxBytes=MAX_BODY){
   if(String(req.headers['content-type']??'').split(';')[0].trim().toLowerCase()!=='application/json')throw fail(415,'UNSUPPORTED_MEDIA_TYPE','JSON request body required');
-  const declared=req.headers['content-length'];if(declared!==undefined&&(!/^\d+$/.test(String(declared))||Number(declared)>MAX_BODY))throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');
-  const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY)throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');chunks.push(chunk)}
+  const declared=req.headers['content-length'];if(declared!==undefined&&(!/^\d+$/.test(String(declared))||Number(declared)>maxBytes))throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');
+  const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>maxBytes)throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');chunks.push(chunk)}
   let value;try{value=JSON.parse(Buffer.concat(chunks,size).toString('utf8'))}catch{throw fail(400,'INVALID_JSON','Invalid native operation request')}
   if(!object(value))throw fail(400,'INVALID_JSON','JSON object required');return value;
 }
@@ -87,7 +87,8 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
     const work=store.nativeWorkStore();
     if(contextPattern.test(url.pathname)){
       if(req.method!=='POST')throw fail(405,'METHOD_NOT_ALLOWED','Use POST for native context');
-      const body=await readBody(req),action=url.pathname.split('/')[4]??'open';
+      const action=url.pathname.split('/')[4]??'open';
+      const body=await readBody(req,action==='queue'?MAX_QUEUE_BODY:MAX_BODY);
       if(action==='queue'||action==='history'){
         if(!exactKeys(body,['scope','action','items','head'],['scope','action']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid queue or history request');
         connectionFor(store,{scope:body.scope});

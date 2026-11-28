@@ -33,6 +33,10 @@ jobs:
           if [ -n "$existing" ] && ! grep -q "^$GITHUB_SHA[[:space:]]" <<< "$existing"; then
             if ! grep -Fxq 'publish=false' "$GITHUB_OUTPUT"; then echo 'Tag points to another commit'; exit 1; fi
           fi
+  gateway-package:
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/gateway-ci.yml
   build:
     needs: plan
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
@@ -57,6 +61,11 @@ jobs:
       - run: python tests/mobile-layout.py
       - run: python tests/live-read-smoke.py
       - run: python tests/update-smoke.py
+      - name: Validate the Gateway-managed browser before release
+        run: |
+          npm run build:core
+          npm --prefix web run build:gateway
+          python tests/gateway-browser-smoke.py
       - name: Build public demo without live upstream configuration
         run: npm --prefix web run build:pages
       - run: python tests/pages-demo-smoke.py
@@ -91,7 +100,7 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
   release:
-    needs: [plan, deploy]
+    needs: [plan, deploy, gateway-package]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -100,6 +109,17 @@ jobs:
         with:
           name: release-package
           path: release-package
+      - uses: actions/download-artifact@v4
+        with:
+          name: smart-inventory-gateway-windows-x64
+          path: gateway-package
+      - name: Verify and include tested Gateway installer
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          python -c 'import hashlib,pathlib; p=pathlib.Path("gateway-package/SmartInventoryGateway.zip"); assert hashlib.sha256(p.read_bytes()).hexdigest()==p.with_suffix(".zip.sha256").read_text().strip().lower()'
+          mv gateway-package/SmartInventoryGateway.zip "release-package/smart-inventory-gateway-windows-x64-$TAG.zip"
+          (cd release-package && sha256sum *.zip > SHA256SUMS)
       - name: Verify published manifest
         env:
           SITE: ${{ needs.deploy.outputs.page_url }}
@@ -107,7 +127,7 @@ jobs:
         run: |
           for attempt in {1..12}; do
             if curl -fsS --max-time 10 "${SITE%/}/react-preview/version.json?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-version.json && python -c 'import json,os; m=json.load(open("/tmp/studio-version.json")); assert "v"+m["version"]==os.environ["TAG"] and m["commit"]==os.environ["GITHUB_SHA"]'; then
-              if curl -fsS --max-time 10 "${SITE%/}/react-preview/?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-index.html && curl -fsS --max-time 10 "${SITE%/}/react-preview/sw.js?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-sw.js && python -c 'import glob,zipfile,pathlib; z=zipfile.ZipFile(glob.glob("release-package/*.zip")[0]); assert z.read("index.html")==pathlib.Path("/tmp/studio-index.html").read_bytes() and z.read("sw.js")==pathlib.Path("/tmp/studio-sw.js").read_bytes()'; then exit 0; fi
+              if curl -fsS --max-time 10 "${SITE%/}/react-preview/?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-index.html && curl -fsS --max-time 10 "${SITE%/}/react-preview/sw.js?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-sw.js && python -c 'import glob,zipfile,pathlib; z=zipfile.ZipFile(glob.glob("release-package/smart-inventory-studio-*.zip")[0]); assert z.read("index.html")==pathlib.Path("/tmp/studio-index.html").read_bytes() and z.read("sw.js")==pathlib.Path("/tmp/studio-sw.js").read_bytes()'; then exit 0; fi
             fi
             sleep 5
           done
