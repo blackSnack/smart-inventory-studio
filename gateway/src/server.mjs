@@ -38,8 +38,8 @@ function withinRoot(root,path){const rel=relative(root,path);return rel===''||re
 async function serveStatic(req,res,url,webRoot){
   if(!webRoot||!['GET','HEAD'].includes(req.method)||url.pathname==='/api'||url.pathname.startsWith('/api/'))return false;
   let decoded;try{decoded=decodeURIComponent(url.pathname)}catch{return sendStaticNotFound(res)}
-  if(decoded.includes(String.fromCharCode(0))||decoded.includes('\\\\'))return sendStaticNotFound(res);
-  const relativePath=decoded.replace(/^\\/+/, '')||'index.html';
+  if(decoded.includes(String.fromCharCode(0))||decoded.includes(String.fromCharCode(92)))return sendStaticNotFound(res);
+  const relativePath=(decoded.startsWith('/')?decoded.slice(1):decoded)||'index.html';
   let file=resolve(webRoot,relativePath);
   if(!withinRoot(webRoot,file))return sendStaticNotFound(res);
   let info;
@@ -53,7 +53,7 @@ async function serveStatic(req,res,url,webRoot){
   try{info=await stat(actual)}catch{return sendStaticNotFound(res)}
   if(!info.isFile())return sendStaticNotFound(res);
   const extension=extname(actual).toLowerCase(),contentType=MIME_TYPES[extension]??'application/octet-stream';
-  const immutable=decoded.startsWith('/assets/')&&/-[a-f0-9]{8,}\\.[a-z0-9]+$/i.test(decoded);
+  const immutable=decoded.startsWith('/assets/')&&/-[a-f0-9]{8,}[.][a-z0-9]+$/i.test(decoded);
   const body=await readFile(actual);
   res.writeHead(200,{'Content-Type':contentType,'Content-Length':body.length,'Cache-Control':immutable?'public, max-age=31536000, immutable':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(self), microphone=(), geolocation=()','Content-Security-Policy':STATIC_CSP});
   res.end(req.method==='HEAD'?undefined:body);return true;
