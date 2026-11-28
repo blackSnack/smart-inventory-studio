@@ -1,7 +1,8 @@
 import {createServer} from 'node:https';
 import {X509Certificate, createPrivateKey, randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
+import {readFile,stat,realpath} from 'node:fs/promises';
+import {resolve,relative,sep,extname,isAbsolute} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {loadConfig} from './config.mjs';
 import {ensureLocalCertificates} from './certificates.mjs';
 import {GatewayStore} from './gateway-store.mjs';
@@ -11,6 +12,9 @@ import {handleNativeOperationRequest} from './native-operation-routes.mjs';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const SESSION_COOKIE='gateway_session';
+const DEFAULT_WEB_ROOT=fileURLToPath(new URL('../../web/dist/',import.meta.url));
+const STATIC_CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'";
+const MIME_TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8'};
 const BODY_LIMIT=64*1024;
 
 class HttpError extends Error {
@@ -27,6 +31,36 @@ function send(res,status,body,extra={}) {
     ...extra
   });
   res.end(JSON.stringify(body));
+}
+
+function sendStaticNotFound(res){send(res,404,{code:'NOT_FOUND',message:'Not found'});return true}
+function withinRoot(root,path){const rel=relative(root,path);return rel===''||rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel)}
+async function serveStatic(req,res,url,webRoot){
+  if(!webRoot||!['GET','HEAD'].includes(req.method)||url.pathname==='/api'||url.pathname.startsWith('/api/'))return false;
+  let decoded;try{decoded=decodeURIComponent(url.pathname)}catch{return sendStaticNotFound(res)}
+  if(decoded.includes(String.fromCharCode(0))||decoded.includes(String.fromCharCode(92)))return sendStaticNotFound(res);
+  const relativePath=(decoded.startsWith('/')?decoded.slice(1):decoded)||'index.html';
+  let file=resolve(webRoot,relativePath);
+  if(!withinRoot(webRoot,file))return sendStaticNotFound(res);
+  let info;
+  try{info=await stat(file)}catch{
+    if(extname(relativePath)||relativePath.startsWith('assets/'))return sendStaticNotFound(res);
+    // The existing PWA is a root-mounted, state-driven app with relative assets.
+    // Normalize unknown navigation to the canonical root; never rewrite the shell
+    // because the service worker verifies the exact built index.html hash.
+    try{if(!(await stat(resolve(webRoot,'index.html'))).isFile())return false}catch{return false}
+    res.writeHead(302,{'Location':'/','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end();return true;
+  }
+  if(info.isDirectory()){file=resolve(file,'index.html');try{info=await stat(file)}catch{return sendStaticNotFound(res)}}
+  let actual;try{actual=await realpath(file)}catch{return sendStaticNotFound(res)}
+  if(!withinRoot(webRoot,actual))return sendStaticNotFound(res);
+  try{info=await stat(actual)}catch{return sendStaticNotFound(res)}
+  if(!info.isFile())return sendStaticNotFound(res);
+  const extension=extname(actual).toLowerCase(),contentType=MIME_TYPES[extension]??'application/octet-stream';
+  const immutable=decoded.startsWith('/assets/')&&/-[a-f0-9]{8,}[.][a-z0-9]+$/i.test(decoded);
+  const body=await readFile(actual);
+  res.writeHead(200,{'Content-Type':contentType,'Content-Length':body.length,'Cache-Control':immutable?'public, max-age=31536000, immutable':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(self), microphone=(), geolocation=()','Content-Security-Policy':STATIC_CSP});
+  res.end(req.method==='HEAD'?undefined:body);return true;
 }
 
 function sameOrigin(req) {
@@ -110,7 +144,7 @@ function mapError(error) {
   return new HttpError(500,'INTERNAL_ERROR','Gateway request failed');
 }
 
-async function handleRequest(req,res,store) {
+async function handleRequest(req,res,store,webRoot) {
   const requestId=randomUUID();
   try {
     const host=req.headers.host;
@@ -119,6 +153,7 @@ async function handleRequest(req,res,store) {
     if(await handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}))return;
+    if(await serveStatic(req,res,url,webRoot))return;
     if(url.search||url.hash)throw new HttpError(404,'NOT_FOUND','Not found');
     const path=url.pathname;
 
@@ -186,7 +221,7 @@ async function handleRequest(req,res,store) {
   }
 }
 
-export async function createGateway(config) {
+export async function createGateway(config,{webRoot=DEFAULT_WEB_ROOT}={}) {
   if (!isPrivateOrLoopbackAddress(config.host)) throw new Error('Gateway bind address must be a private or loopback IP address');
   const material = config.tls.mode === 'local-ca'
     ? await ensureLocalCertificates(config)
@@ -214,8 +249,9 @@ export async function createGateway(config) {
     throw new Error('Gateway TLS certificate does not explicitly permit TLS server authentication');
   }
   const store=await GatewayStore.open(config.dataDir);
+  let staticRoot=null;if(typeof webRoot==='string'){try{staticRoot=await realpath(resolve(webRoot))}catch{staticRoot=null}}
   const server=createServer({cert,key,minVersion:'TLSv1.2',requestTimeout:15000,headersTimeout:5000,maxHeaderSize:8192}, (req,res)=>{
-    void handleRequest(req,res,store).catch(()=>{
+    void handleRequest(req,res,store,staticRoot).catch(()=>{
       if(!res.headersSent)send(res,500,{code:'INTERNAL_ERROR',message:'Gateway request failed',requestId:randomUUID()});
       else res.destroy();
     });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -39,6 +39,7 @@ function call(port,path,{method='GET',body,headers={},ca}={}){
   });
 }
 
+function rawCall(port,path,{method='GET',ca}={}){return new Promise((resolve,reject)=>{const req=request({host:'127.0.0.1',port,path,method,ca,timeout:5000,headers:{Connection:'close'}},res=>{const chunks=[];res.on('data',x=>chunks.push(x));res.on('end',()=>resolve({status:res.statusCode,body:Buffer.concat(chunks).toString('utf8'),headers:res.headers}))});req.on('error',reject);req.end()})}
 test('setup, login, CSRF, redacted upstream settings and logout are enforced over HTTPS',async t=>{
   const f=await fixture(t),server=await createGateway(f.config);
   t.after(async()=>{
@@ -393,4 +394,33 @@ for(const api of [232,570])test('Gateway native Part create is authenticated, ex
   assert.equal(writes[0].copy_category_parameters,false);if(legacy)assert.equal(writes[0].minimum_stock,0);
   const replay=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',headers,ca:f.ca,body:{approval,disposableConfirmed:true}});
   assert.equal(replay.status,409);assert.equal(writes.length,1);
+});
+
+test('Gateway serves same-origin PWA assets with SPA fallback, strict cache policy and traversal protection',async t=>{
+  const f=await fixture(t),webRoot=join(f.directory,'web-dist');
+  await mkdir(join(webRoot,'assets'),{recursive:true});
+  await writeFile(join(webRoot,'index.html'),'<!doctype html><html><body><div id="root"></div><script type="module" src="./assets/app-12345678.js"></script></body></html>');
+  await writeFile(join(webRoot,'assets','app-12345678.js'),'globalThis.sameOriginPwa=true;');
+  await writeFile(join(webRoot,'sw.js'),'self.addEventListener("fetch",()=>{});');
+  await writeFile(join(webRoot,'manifest.webmanifest'),JSON.stringify({name:'Synthetic PWA',start_url:'/',scope:'/'}));
+  await writeFile(join(webRoot,'secret.txt'),'inside');
+  const server=await createGateway(f.config,{webRoot});
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(f.directory,{recursive:true,force:true})});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,f.config.host,resolve)});
+  const port=server.address().port,home=await rawCall(port,'/',{ca:f.ca});
+  assert.equal(home.status,200);assert.match(home.body,/id="root"/);assert.match(home.headers['content-type'],/text\/html/);assert.equal(home.headers['cache-control'],'no-cache');
+  assert.match(home.headers['content-security-policy'],/connect-src 'self'/);assert.match(home.headers['content-security-policy'],/frame-ancestors 'none'/);
+  const spa=await rawCall(port,'/inventory/parts',{ca:f.ca});assert.equal(spa.status,302);assert.equal(spa.headers.location,'/');assert.equal(spa.headers['cache-control'],'no-store');
+  const canonical=await rawCall(port,spa.headers.location,{ca:f.ca});assert.equal(canonical.status,200);assert.equal(canonical.body,home.body);
+  const script=canonical.body.match(/src="([^"]+)"/)[1],resolved=new URL(script,'https://127.0.0.1:'+port+spa.headers.location);
+  assert.equal(resolved.pathname,'/assets/app-12345678.js');assert.equal((await rawCall(port,resolved.pathname,{ca:f.ca})).status,200);
+  const nestedSlash=await rawCall(port,'/inventory/parts/',{ca:f.ca});assert.equal(nestedSlash.status,302);assert.equal(nestedSlash.headers.location,'/');
+  const asset=await rawCall(port,'/assets/app-12345678.js?v=1',{ca:f.ca});assert.equal(asset.status,200);assert.match(asset.headers['content-type'],/javascript/);assert.equal(asset.headers['cache-control'],'public, max-age=31536000, immutable');
+  const worker=await rawCall(port,'/sw.js',{ca:f.ca});assert.equal(worker.status,200);assert.equal(worker.headers['cache-control'],'no-cache');
+  const manifest=await rawCall(port,'/manifest.webmanifest',{ca:f.ca});assert.equal(manifest.status,200);assert.match(manifest.headers['content-type'],/manifest/);
+  const head=await rawCall(port,'/',{method:'HEAD',ca:f.ca});assert.equal(head.status,200);assert.equal(head.body,'');
+  const missing=await call(port,'/assets/missing.js',{ca:f.ca});assert.equal(missing.status,404);assert.equal(missing.body.code,'NOT_FOUND');
+  const api=await call(port,'/api/v1/not-real',{ca:f.ca});assert.equal(api.status,404);assert.equal(api.body.code,'NOT_FOUND');
+  const traversal=await call(port,'/%2e%2e%2fsecret.txt',{ca:f.ca});assert.equal(traversal.status,404);
+  const mutation=await call(port,'/inventory/parts',{method:'POST',body:{x:1},ca:f.ca});assert.equal(mutation.status,404);
 });

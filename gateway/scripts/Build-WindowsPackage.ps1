@@ -12,6 +12,9 @@ $nodeSource=(Get-Command node.exe -ErrorAction Stop).Source
 if(-not(Test-Path -LiteralPath $opensslSource)){throw 'Git for Windows OpenSSL runtime is unavailable'}
 if(-not(Test-Path -LiteralPath (Join-Path $repoRoot 'dist\approved-snapshot.js'))){throw 'Shared TypeScript dist is missing; run npm run build:core first'}
 
+$webDist=Join-Path $repoRoot 'web\dist'
+if(-not(Test-Path -LiteralPath (Join-Path $webDist 'index.html')) -or -not(Test-Path -LiteralPath (Join-Path $webDist 'sw.js')) -or -not(Test-Path -LiteralPath (Join-Path $webDist 'manifest.webmanifest'))){throw 'Built React PWA is missing; run npm --prefix web run build'}
+
 $nodeVersion=(& $nodeSource --version).Trim()
 $opensslVersion=(& $opensslSource version).Trim()
 if($opensslVersion -notmatch '^OpenSSL 3\.'){throw "OpenSSL 3 is required; found: $opensslVersion"}
@@ -120,6 +123,10 @@ Copy-Item -LiteralPath (Join-Path $gatewayRoot 'package.json') -Destination $gat
 Copy-Item -LiteralPath (Join-Path $gatewayRoot 'config.example.json') -Destination $gatewayApp
 Copy-Item -LiteralPath (Join-Path $gatewayRoot 'README.md') -Destination $gatewayApp
 Copy-Item -LiteralPath (Join-Path $repoRoot 'dist') -Destination $app -Recurse
+$webApp=Join-Path $app 'web'
+$webDistApp=Join-Path $webApp 'dist'
+$null=New-Item -ItemType Directory -Force -Path $webDistApp
+Get-ChildItem -LiteralPath $webDist -Force | Copy-Item -Destination $webDistApp -Recurse -Force
 New-Item -ItemType Directory -Path (Join-Path $app 'catalog') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'catalog\electronic-parts.json') -Destination (Join-Path $app 'catalog')
 Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding utf8 -Value '{"private":true,"type":"module"}'
@@ -147,6 +154,7 @@ $manifest=[ordered]@{
   openssl=$opensslVersion
   createdUtc=[DateTime]::UtcNow.ToString('o')
   runtimeFiles=@('runtime/node.exe','runtime/openssl/openssl.exe','runtime/openssl/openssl.cnf')
+  webFiles=@('web/dist/index.html','web/dist/sw.js','web/dist/manifest.webmanifest')
 }
 $manifest|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $package 'package-manifest.json') -Encoding utf8
 $zip=Join-Path $out ($PackageName+'.zip')
