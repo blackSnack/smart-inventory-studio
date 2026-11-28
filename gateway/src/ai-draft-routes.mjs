@@ -1,3 +1,6 @@
+import {readFile} from 'node:fs/promises';
+import {validateCatalog} from '../../dist/catalog.js';
+import {createUpstreamClient} from './upstream-client.mjs';
 import {PhotoIntakeProvider,normalizeCodes} from '../../dist/photo-intake.js';
 import {OpenAIEnrichmentProvider} from '../../dist/ai-enrichment-provider.js';
 
@@ -138,4 +141,29 @@ export async function runAiDraftRoute({path,body,contentType,catalog,baseUrl,mod
     if(active.aborted)throw interrupted(active);
     throw badResponse();
   }
+}
+
+export async function handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}){
+  if(!isAiDraftPath(url.pathname))return false;
+  const controller=new AbortController();
+  const close=()=>{if(!res.writableEnded)controller.abort()};
+  res.once('close',close);
+  try{
+    requireSession(req,store,true);
+    if(req.method!=='POST')throw new AiRouteError(405,'METHOD_NOT_ALLOWED','AI drafts require POST');
+    if(url.search||url.hash)throw invalid();
+    const connection=store.connection('ai');
+    if(!connection)throw new AiRouteError(503,'AI_NOT_CONFIGURED','AI connection is not configured');
+    const transport=createUpstreamClient('ai',connection,{timeoutMs:60000});
+    const catalog=validateCatalog(JSON.parse(await readFile(new URL('../../catalog/electronic-parts.json',import.meta.url),'utf8')));
+    const body=await readBoundedAiBody(req,url.pathname==='/api/v1/photo-intake/recognize'?MAX_MULTIPART_BYTES:MAX_ENRICHMENT_BYTES,controller.signal);
+    const result=await runAiDraftRoute({path:url.pathname,body,contentType:req.headers['content-type'],catalog,baseUrl:connection.baseUrl,model:connection.model,transport,signal:controller.signal});
+    if(!res.destroyed)send(res,200,result);
+  }catch(error){
+    const authMessages={AUTH_REQUIRED:[401,'Administrator authentication required'],ORIGIN_REJECTED:[403,'Same-origin request required'],CSRF_REJECTED:[403,'Invalid CSRF token']};
+    const auth=Object.hasOwn(authMessages,error?.code)?authMessages[error.code]:null;
+    const mapped=error instanceof AiRouteError?error:auth?new AiRouteError(auth[0],error.code,auth[1]):new AiRouteError(502,'AI_UNAVAILABLE','AI draft service is unavailable');
+    if(!res.destroyed&&!res.headersSent)send(res,mapped.status,{code:mapped.code,message:mapped.message,correlationId:requestId});
+  }finally{res.off('close',close)}
+  return true;
 }

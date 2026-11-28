@@ -120,6 +120,8 @@ Copy-Item -LiteralPath (Join-Path $gatewayRoot 'package.json') -Destination $gat
 Copy-Item -LiteralPath (Join-Path $gatewayRoot 'config.example.json') -Destination $gatewayApp
 Copy-Item -LiteralPath (Join-Path $gatewayRoot 'README.md') -Destination $gatewayApp
 Copy-Item -LiteralPath (Join-Path $repoRoot 'dist') -Destination $app -Recurse
+New-Item -ItemType Directory -Path (Join-Path $app 'catalog') -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'catalog\electronic-parts.json') -Destination (Join-Path $app 'catalog')
 Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding utf8 -Value '{"private":true,"type":"module"}'
 
 foreach($name in @('Install-Gateway.ps1','Uninstall-Gateway.ps1','Start-Gateway.ps1','Stop-Gateway.ps1','Export-CA.ps1','Complete-FirstRunSetup.ps1','first-run-setup.mjs')){
