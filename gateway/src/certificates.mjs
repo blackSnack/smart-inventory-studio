@@ -110,19 +110,22 @@ async function withCertificateLock(directory, action) {
   while (!handle) {
     try {
       handle = await open(lockPath,'wx',0o600);
-      await handle.writeFile(JSON.stringify({pid:process.pid,createdAt:new Date().toISOString()}));
-      await handle.close();
     } catch (error) {
-      if (handle) { await handle.close().catch(()=>{}); handle=null; }
-      if (error?.code !== 'EEXIST') throw error;
+      // Windows can return EPERM/EBUSY while another initializer releases
+      // its lock. Never treat these errors as ownership or remove its lock.
+      const busy=error?.code==='EEXIST'||process.platform==='win32'&&['EPERM','EBUSY'].includes(error?.code);
+      if (!busy) throw error;
       if (Date.now()-started > 30000) {
-        throw new Error('Gateway certificate lock is busy or stale; confirm no Gateway process is running before removing .certificate.lock');
+        throw new Error('Gateway certificate lock is busy or stale; confirm no Gateway process is running before removing .certificate.lock',{cause:error});
       }
       await new Promise(resolve=>setTimeout(resolve,100));
     }
   }
-  try { return await action(); }
-  finally { await rm(lockPath,{force:true}); }
+  try {
+    try { await handle.writeFile(JSON.stringify({pid:process.pid,createdAt:new Date().toISOString()})); }
+    finally { await handle.close(); }
+    return await action();
+  } finally { await rm(lockPath,{force:true}); }
 }
 
 export async function ensureLocalCertificates(config, now) {
