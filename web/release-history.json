@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.3.39",
+    "title": "本地 Gateway 接入入口修复",
+    "changes": [
+      "公开 Studio 设置提供 Gateway HTTPS 地址输入、保存、连接及清除入口；旧版首页设置直达接入页面。",
+      "从公开页面进入本地 Gateway 后完成初始化、登录及真实库存/AI配置，保持同源 API 与证书验证。",
+      "新增公开页面到实际 Gateway HTTPS 的完整浏览器集成回归；真实设备和实际服务仍须现场验收。"
+    ]
+  },
+  {
     "version": "0.3.38",
     "title": "本地 Gateway 集成验收版",
     "changes": [

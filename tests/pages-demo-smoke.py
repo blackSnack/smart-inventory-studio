@@ -12,7 +12,12 @@ try:
   browser=p.chromium.launch();page=browser.new_page(viewport={'width':390,'height':844})
   page.goto(f'http://127.0.0.1:{server.server_port}/')
   page.get_by_role('button',name='设置',exact=True).click()
-  page.get_by_text('公开演示版 · 真实库存请使用本地 Gateway',exact=True).wait_for()
+  page.get_by_role('heading',name='本地 Gateway',exact=True).wait_for()
+  page.get_by_text('当前为公开演示版，未连接真实库存。',exact=True).wait_for()
+  for invalid in ['http://192.168.1.50:8443','https://8.8.8.8:8443','https://192.168.1.50:8443/api','https://user:pass@192.168.1.50:8443','https://169.254.169.254:8443']:
+   page.get_by_label('Gateway HTTPS 地址').fill(invalid)
+   page.get_by_role('button',name='保存地址并连接 Gateway').click()
+   assert page.get_by_role('alert').is_visible()
   assert page.get_by_role('button',name='配置 InvenTree').count()==0
   assert page.locator('input[type=password]').count()==0
   assert page.get_by_text('当前库存：演示库存',exact=True).is_visible()

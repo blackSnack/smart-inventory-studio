@@ -18,7 +18,7 @@ export function useWorkspaceFrame(p:Presentation,navigate:(p:Page)=>void,gateway
  useLayoutEffect(()=>{frame.report(p)},[frame.report,p.source,p.linkedDetail,p.workflow]);
 }
 export function WorkspaceShell({page,onPage,gateway,onGateway,onOpenVersion,children,managed=false}:{page:Page;onPage:(v:Page)=>void;gateway:GatewayConfig;onGateway:(g:GatewayConfig)=>void;onOpenVersion:()=>void;children:ReactNode;managed?:boolean}){
- const [presentation,report]=useState<Presentation>({source:'当前库存：演示库存',linkedDetail:false,workflow:false});
+ const [presentation,report]=useState<Presentation>({source:managed?'本地 Gateway · 未登录':'当前库存：演示库存',linkedDetail:false,workflow:false});
  const actions=useRef<Registration['actions']['current']>(null);
  const changePage=(v:Page)=>{if(actions.current)actions.current.navigate(v);else onPage(v)};
  const changeGateway=(v:GatewayConfig)=>{if(actions.current)actions.current.gateway(v);else onGateway(v)};
