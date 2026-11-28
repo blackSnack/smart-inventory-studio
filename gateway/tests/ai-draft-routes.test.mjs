@@ -101,6 +101,8 @@ test('match uses full association indexes, exact identity, candidate fallback an
   assert.equal((await match(input)).result.decision,'reuse');
   mode='candidate';assert.equal((await match(input)).result.decision,'candidate');
   mode='new';assert.equal((await match(input)).result.decision,'new');
+  const classified=await match({...input,category:'resistor.smd'});
+  assert.equal(classified.result.decision,'new');assert.equal(classified.categoryId,null);assert.equal(classified.categoryStatus,'unavailable');
   mode='failed';await assert.rejects(match(input),e=>e.code==='UPSTREAM_PERMISSION_DENIED');
   assert.equal((await match({name:'Fixture'})).result.decision,'insufficient');
 });

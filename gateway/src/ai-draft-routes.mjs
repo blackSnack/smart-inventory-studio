@@ -165,7 +165,7 @@ export async function matchInventoryDraft({body,contentType,catalog,baseUrl,tran
   const norm=v=>v.normalize('NFKC').trim().toLowerCase();
   try{
     if(active.aborted)throw interrupted(active);
-    if(!(draft.manufacturer&&draft.mpn||draft.supplier&&draft.sku))return {result:{decision:'insufficient',ids:[]},parts:[],categoryId:null,requiresReview:true,writeEnabled:false};
+    if(!(draft.manufacturer&&draft.mpn||draft.supplier&&draft.sku))return {result:{decision:'insufficient',ids:[]},parts:[],categoryId:null,categoryStatus:'not-requested',requiresReview:true,writeEnabled:false};
     const version=await request(new URL('api/',bridge.base),{method:'GET'});
     nativeApiVersion(await version.json());
     const result=await matchPhotoInventory(bridge.base,token,request,draft);
@@ -174,16 +174,24 @@ export async function matchInventoryDraft({body,contentType,catalog,baseUrl,tran
     const candidates=all.filter(p=>ids.has(p.id)||[draft.sku,draft.mpn].some(v=>v&&p.ipn&&norm(v)===norm(p.ipn))||result.decision==='new'&&draft.name&&norm(p.name)===norm(draft.name));
     if(result.ids.some(id=>!candidates.some(p=>p.id===id))||candidates.length>100)throw badResponse();
     const effective=candidates.some(p=>!ids.has(p.id))?{decision:result.decision==='conflict'?'conflict':'candidate',ids:candidates.map(p=>p.id)}:result;
-    let categoryId=null;
-    if(effective.decision==='new'&&draft.category){
-      const cats=await (await InvenTreeCatalogReadAdapter.open(bridge.base,token,request)).getCategories();
-      const label=catalog.categories.find(c=>c.key===draft.category)?.labelZh;
-      const possible=cats.filter(c=>label&&norm(c.name)===norm(label)&&!cats.some(x=>x.parentId===c.id));
-      if(possible.length===1)categoryId=possible[0].id;
-    }
+    // Identity verification must have completed without any suppressed failure.
     bridge.assertComplete();
+    let categoryId=null,categoryStatus='not-requested';
+    if(effective.decision==='new'&&draft.category){
+      // Classification is optional and separate from the verified identity decision.
+      // A missing catalog capability or failed optional read never selects a category.
+      const classification=adapterBridge(baseUrl,transport,active);
+      try{
+        const cats=await (await InvenTreeCatalogReadAdapter.open(classification.base,token,classification.fetchAdapter)).getCategories();
+        classification.assertComplete();
+        const label=catalog.categories.find(c=>c.key===draft.category)?.labelZh;
+        const possible=cats.filter(c=>label&&norm(c.name)===norm(label)&&!cats.some(x=>x.parentId===c.id));
+        if(possible.length===1){categoryId=possible[0].id;categoryStatus='mapped'}
+        else categoryStatus='unmapped';
+      }catch{categoryId=null;categoryStatus='unavailable'}
+    }
     if(active.aborted)throw interrupted(active);
-    return {result:effective,parts:candidates,categoryId,requiresReview:true,writeEnabled:false};
+    return {result:effective,parts:candidates,categoryId,categoryStatus,requiresReview:true,writeEnabled:false};
   }catch(error){
     bridge.assertComplete();
     if(error instanceof InventoryReadError||error instanceof AiRouteError)throw error;
