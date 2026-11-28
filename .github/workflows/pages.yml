@@ -57,6 +57,9 @@ jobs:
       - run: python tests/mobile-layout.py
       - run: python tests/live-read-smoke.py
       - run: python tests/update-smoke.py
+      - name: Build public demo without live upstream configuration
+        run: npm --prefix web run build:pages
+      - run: python tests/pages-demo-smoke.py
       - name: Package exact static release
         run: |
           mkdir -p release-package

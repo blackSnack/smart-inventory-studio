@@ -44,3 +44,6 @@ jobs:
           npm run build:core
           npm --prefix web run build:gateway
       - run: python tests/gateway-browser-smoke.py
+      - name: Verify the public demo is separate from the Gateway
+        run: npm --prefix web run build:pages
+      - run: python tests/pages-demo-smoke.py

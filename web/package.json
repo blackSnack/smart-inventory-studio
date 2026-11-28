@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/pwa.mjs",
     "preview": "vite preview",
-    "build:gateway": "tsc --noEmit && vite build --mode gateway && node scripts/pwa.mjs --gateway"
+    "build:gateway": "tsc --noEmit && vite build --mode gateway && node scripts/pwa.mjs --gateway",
+    "build:pages": "tsc --noEmit && vite build --mode pages-demo && node scripts/pwa.mjs"
   },
   "dependencies": {
     "react": "19.3.0",
