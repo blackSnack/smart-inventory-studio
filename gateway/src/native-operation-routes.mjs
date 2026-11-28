@@ -6,6 +6,7 @@ import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-clie
 
 const MAX_BODY=64*1024,MAX_RESPONSE=16*1024*1024;
 const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
+const operationIdPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}(?:\/(?:execute|recover|stop))?)?$/;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
 const fail=(status,code,message)=>new NativeRouteError(status,code,message);
@@ -88,7 +89,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
     }
     if(req.method==='POST'&&path==='/prepare'){
       const body=await readBody(req);
-      if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed'],['mode','input']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native preparation request');
+      if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed'],['mode','input'])||!object(body.input)||!operationIdPattern.test(body.input.id??''))throw fail(400,'INVALID_OPERATION_REQUEST','Native operation ID must use 1–128 URL-safe letters, digits, dot, underscore, colon or hyphen');
       const selected=context(body,body.mode),connection=store.connection('inventree');
       if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
       const runner=await openWorkflow(connection,body.mode,selected,controller.signal);

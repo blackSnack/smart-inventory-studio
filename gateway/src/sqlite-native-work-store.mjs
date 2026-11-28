@@ -3,7 +3,7 @@ import {snapshotKey} from '../../dist/approved-snapshot.js';
 import {serialize,deserialize} from './sqlite-journal.mjs';
 
 const hex=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
-const validId=value=>typeof value==='string'&&value.trim().length>0&&value.length<=128;
+const validId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const validScope=value=>typeof value==='string'&&value.length<=2200&&/^(?:disposable|production):https?:\/\//.test(value);
 const bindingHash=preparation=>createHash('sha256').update(snapshotKey(preparation)).digest('hex');
 const pending=row=>['prepared','reviewed','sent','unknown'].includes(row.state)||row.state==='blocked'&&row.ackBinding!==undefined;
