@@ -9,7 +9,8 @@ const bindingHash=preparation=>createHash('sha256').update(snapshotKey(preparati
 const pending=row=>['prepared','reviewed','sent','unknown'].includes(row.state)||row.state==='blocked'&&row.ackBinding!==undefined;
 const validResult=r=>r&&['verified','unknown','blocked'].includes(r.status)&&typeof r.reason==='string'&&r.reason.trim().length>0&&r.reason.length<=4096&&r.serverAuditRequired===true&&r.productionWriteAllowed===false;
 function validatePreparation(p){
-  if(!p||!validId(p.id)||!validScope(p.scope)||p.executionAllowed!==false||!hex(p.catalogHash)||
+  const scope=typeof p?.scope==='string'?p.scope.match(/^(disposable|production):(https?:\\/\\/.+)$/):null;
+  if(!p||!validId(p.id)||!scope||!validScope(p.scope)||p.prepared?.value?.base!==scope[2]||p.executionAllowed!==false||!hex(p.catalogHash)||
     p.input?.id!==p.id||p.input?.kind!==p.prepared?.kind||!hex(p.target?.schemaSha256)||
     p.target.schemaSha256!==p.prepared?.value?.schemaSha256||p.target.apiVersion!==p.prepared?.value?.apiVersion||
     !/^[1-9]\d{0,15}$/.test(p.target.actorId??'')||
@@ -66,7 +67,7 @@ export class SQLiteNativeWorkStore{
     const preparation=structuredClone(raw);validatePreparation(preparation);
     const {scope,id}=preparation,row={preparation,state:'prepared'};
     return transact(this.db,()=>{
-      if(this.readRow(scope,id)||this.rows(scope).some(pending))throw Error('unresolved native operation or duplicate ID');
+      if(this.db.prepare('SELECT 1 FROM gateway_native_work WHERE operation_id=?').get(id)||this.rows(scope).some(pending))throw Error('unresolved native operation or duplicate ID');
       this.db.prepare('INSERT INTO gateway_native_work(scope,operation_id,state,record_json,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(scope,id,row.state,encode(row),Date.now(),Date.now());
       return {id,preparationSha256:bindingHash(preparation)};
     });

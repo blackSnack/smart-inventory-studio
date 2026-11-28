@@ -42,6 +42,8 @@ for(const legacy of [false,true])test('server-owned immutable preparation and du
   await assert.rejects(runner.execute(p,a,db.store()),/not found/);
   const saved=await db.store().savePrepared(p);assert.equal(saved.preparationSha256,a.preparationSha256);
   assert.equal(db.store().lookup(input.id).state,'prepared');assert.equal(db.store().listAll().length,1);
+  const otherScope={...p,scope:'disposable:http://127.0.0.1:8124/',prepared:{...p.prepared,value:{...p.prepared.value,base:'http://127.0.0.1:8124/'}}};
+  await assert.rejects(db.store().savePrepared(otherScope),/duplicate ID/);
   assert.equal(f.writes.length,0);
   await db.restart();
   const restored=await db.store().getPrepared(runner.scope,input.id);

@@ -278,3 +278,76 @@ test('native lost acknowledgement is durably unknown and recovery never replays 
   const recovered=await call(port,'/api/v1/native/lost-ack/recover',{method:'POST',headers,ca:f.ca,body:{disposableConfirmed:true}});
   assert.equal(recovered.status,200,JSON.stringify(recovered.body));assert.equal(recovered.body.state,'unknown');assert.equal(writes.length,1);
 });
+
+
+for(const api of [232,570])test('Gateway native categories/templates/association/location and split transfer API '+api,async t=>{
+  const f=await fixture(t),server=await createGateway(f.config),legacy=api===232;
+  const categories=[{pk:1,name:'Root',description:'',parent:null,structural:true},{pk:2,name:'Resistors',description:'',parent:1,structural:false},{pk:5,name:'Other',description:'',parent:1,structural:false}];
+  const templates=[{pk:3,name:'Resistance',description:'',units:'Ω',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}];
+  const templatePath=legacy?'/api/part/parameter/template/':'/api/parameter/template/';
+  const relations=[{pk:4,category:5,[legacy?'parameter_template':'template']:3,default_value:'12'}];
+  const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,...(legacy?{external:false}:{})},{pk:2,name:'A',parent:1,structural:false,...(legacy?{external:false}:{})},{pk:3,name:'B',parent:1,structural:false,...(legacy?{external:false}:{})}];
+  const metadataPath=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
+  const stock={pk:9,part:42,location:2,quantity:'10.2500',batch:'B1',serial:null,status:10,supplier_part:5,purchase_order:6,sales_order:null,owner:null,customer:null,parent:null,belongs_to:null,consumed_by:null,packaging:'bag',expiry_date:null,allocated:'0',in_stock:true,is_building:false,child_items:0,installed_items:0};
+  const dest={...stock,pk:10,location:3,quantity:'1.00',batch:'B2'},stocks=[structuredClone(stock),structuredClone(dest)],writes=[];
+  let metadata={other:4};
+  const schema={openapi:'3.0.3',paths:{'/api/part/category/':{get:{},post:{}},[templatePath]:{get:{},post:{}},'/api/part/category/parameters/':{get:{},post:{}},'/api/stock/location/':{get:{},post:{}},'/api/stock/location/{id}/':{get:{},patch:{}},[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/']:{get:{},patch:{}},'/api/stock/':{get:{}},'/api/stock/transfer/':{post:{}}}};
+  const upstream=createSyntheticUpstream(async(req,res)=>{
+    assert.equal(req.headers.authorization,'Token synthetic-inventory-token');
+    const u=new URL(req.url,'http://127.0.0.1'),method=req.method,path=u.pathname;let data;
+    if(path==='/api/')data={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api};
+    else if(path==='/api/user/me/')data={pk:1};
+    else if(path==='/api/schema/')data=schema;
+    else if(method==='GET'&&path==='/api/part/category/')data=categories;
+    else if(method==='GET'&&path===templatePath)data=templates;
+    else if(method==='GET'&&path==='/api/part/category/parameters/')data=relations;
+    else if(method==='GET'&&path==='/api/stock/location/')data=locations;
+    else if(method==='GET'&&path===metadataPath)data={metadata};
+    else if(method==='GET'&&/^\/api\/stock\/location\/\d+\/$/.test(path))data=locations.find(x=>x.pk===Number(path.split('/').at(-2)));
+    else if(method==='GET'&&path==='/api/stock/'){
+      let rows=stocks.filter(x=>String(x.location)===u.searchParams.get('location'));
+      if(legacy){const filter=u.searchParams.get('in_stock');if(filter!==null)rows=rows.filter(x=>String(x.in_stock)===filter);data=rows.map(({in_stock,...x})=>({...x,build:null,quantity:Number(x.quantity),allocated:Number(x.allocated)}))}
+      else data=rows;
+    }else if(method==='POST'||method==='PATCH'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());writes.push({path,method,body});
+      if(path==='/api/part/category/'){data={pk:11,...body};categories.push(data)}
+      else if(path===templatePath){data={pk:12,...body,...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};templates.push(data)}
+      else if(path==='/api/part/category/parameters/'){data={pk:13,...body,[legacy?'parameter_template':'template']:body.template};relations.push(data)}
+      else if(path==='/api/stock/location/'){data={pk:14,...body,...(legacy?{external:false}:{})};locations.push(data)}
+      else if(/^\/api\/stock\/location\/\d+\/$/.test(path)&&method==='PATCH'){data=locations.find(x=>x.pk===Number(path.split('/').at(-2)));data.name=body.name}
+      else if(path===metadataPath&&method==='PATCH'){metadata=body.metadata;data={metadata}}
+      else if(path==='/api/stock/transfer/'){
+        assert.equal(legacy?Object.hasOwn(body.items[0],'merge'):body.items[0].merge===false,true);
+        const item=stocks.find(x=>x.pk===body.items[0].pk),quantity=Number(body.items[0].quantity),remaining=Number(item.quantity)-quantity;
+        if(remaining>0){stocks.push({...item,pk:15,parent:item.pk,location:body.location,quantity:quantity.toFixed(4),child_items:0});item.quantity=remaining.toFixed(4);item.child_items++}
+        else item.location=body.location;
+        data=body;
+      }else{res.writeHead(404);res.end();return}
+      res.writeHead(method==='POST'?201:200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));return;
+    }else{res.writeHead(404);res.end();return}
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));
+  });
+  t.after(async()=>{for(const s of [server,upstream]){s.closeAllConnections();await new Promise(resolve=>s.close(resolve))}await rm(f.directory,{recursive:true,force:true})});
+  await Promise.all([server,upstream].map(s=>new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve)})));
+  const port=server.address().port,origin='https://127.0.0.1:'+port;
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password:'a-long-local-admin-password'},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  assert.equal((await call(port,'/api/v1/admin/connections/inventree',{method:'PUT',headers,ca:f.ca,body:{baseUrl:'http://127.0.0.1:'+upstream.address().port,token:'synthetic-inventory-token',allowInsecureHttpOnPrivateNetwork:true}})).status,200);
+  const ops=[
+    {id:'category',kind:'create-category',payload:{expectedAbsent:true,name:'MCU',description:'Fixture',parentId:'1',structural:false}},
+    {id:'template',kind:'create-parameter-template',payload:{expectedAbsent:true,name:'CPU Core',units:'',description:'Fixture',modelType:'part.part',fieldType:'string'}},
+    {id:'associate',kind:'associate-category-template',payload:{categoryId:'2',templateId:'3',categoryKey:'resistor.smd',fieldKey:'resistance',reviews:[{templateId:'3',name:'Resistance',unit:'Ω',type:'number',confirmed:true}]}},
+    {id:'location',kind:'create-location',payload:{expectedAbsent:true,physicalConfirmed:true,parentId:'1',parentName:'Cabinet',name:'C',description:'Fixture drawer',structural:false}},
+    {id:'split',kind:'transfer-stock',payload:{physicalConfirmed:true,sourceId:'2',targetId:'3',stockItemId:'9',partId:'42',quantity:'4.125',splitConfirmed:true}}
+  ];
+  for(const operation of ops){
+    const input={id:'op:'+operation.id,kind:'operation',payload:operation};
+    const prepared=await call(port,'/api/v1/native/prepare',{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input}});
+    assert.equal(prepared.status,201,JSON.stringify(prepared.body));assert.equal(prepared.body.executionAllowed,false);
+    const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
+    const executed=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',headers,ca:f.ca,body:{approval,disposableConfirmed:true}});
+    assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'verified');assert.equal(executed.body.result.status,'verified');
+  }
+  assert.deepEqual(writes.map(x=>x.path),['/api/part/category/',templatePath,'/api/part/category/parameters/','/api/stock/location/','/api/stock/transfer/']);
+  assert.equal(writes.length,5);assert.equal(stocks[0].quantity,'6.1250');assert.equal(stocks.at(-1).parent,9);assert.equal(stocks.at(-1).quantity,'4.1250');
+});
