@@ -52,6 +52,12 @@ for(const legacy of [false,true])test('server-owned immutable preparation and du
   await assert.rejects(runner.execute({...p,input:{...p.input,payload:{...p.input.payload,quantity:9}}},a,db.store()));
   assert.equal(f.writes.length,0);
   assert.equal((await runner.execute(restored,a,db.store())).status,'verified');
+  const productionEvidence={approvalId:'synthetic-review',schemaSha256:'a'.repeat(64),actorId:'1'};
+  const production={...p,id:'production-fixture',scope:'production:https://inventory.example/',productionEvidenceSha256:'b'.repeat(64),
+    input:{...p.input,id:'production-fixture'},prepared:{...p.prepared,value:{...p.prepared.value,base:'https://inventory.example/'}}};
+  await db.store().savePrepared(production,productionEvidence);
+  assert.deepEqual(db.store().lookup('production-fixture').productionEvidence,productionEvidence);
+  assert.throws(()=>db.store().change(production.scope,production.id,row=>({next:{...row,productionEvidence:{approvalId:'changed'}}})),/production evidence/);
   await db.restart();
   assert.equal((await db.store().get(runner.scope,input.id)).state,'verified');
   await assert.rejects(runner.execute(p,a,db.store()));

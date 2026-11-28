@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {BrowserNativeWorkflow,browserPreparationHash} from '../../dist/browser-native-workflow.js';
 import {validateCatalog} from '../../dist/catalog.js';
-import {authorizeProductionNativeTarget} from '../../dist/native-production-authorization.js';
+import {authorizeProductionNativeTarget,productionEvidenceHash} from '../../dist/native-production-authorization.js';
 import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-client.mjs';
 
 const MAX_BODY=64*1024,MAX_RESPONSE=16*1024*1024;
@@ -19,9 +19,14 @@ async function readBody(req){
   let value;try{value=JSON.parse(Buffer.concat(chunks,size).toString('utf8'))}catch{throw fail(400,'INVALID_JSON','Invalid native operation request')}
   if(!object(value))throw fail(400,'INVALID_JSON','JSON object required');return value;
 }
-function context(body,mode){
+function context(body,mode,storedEvidence){
   if(mode==='disposable'){if(body.disposableConfirmed!==true||Object.hasOwn(body,'productionEvidence')||Object.hasOwn(body,'productionActivationConfirmed'))throw fail(403,'DISPOSABLE_CONFIRMATION_REQUIRED','Explicit disposable-instance confirmation required');return {disposableConfirmed:true}}
-  if(mode==='production'){if(body.productionActivationConfirmed!==true||!object(body.productionEvidence))throw fail(403,'PRODUCTION_GATE_REQUIRED','Production activation and reviewed deployment evidence are required');return {productionActivationConfirmed:true,productionEvidence:body.productionEvidence}}
+  if(mode==='production'){
+    if(body.productionActivationConfirmed!==true)throw fail(403,'PRODUCTION_GATE_REQUIRED','Explicit production activation is required');
+    const evidence=storedEvidence??body.productionEvidence;
+    if(!object(evidence)||storedEvidence&&Object.hasOwn(body,'productionEvidence'))throw fail(403,'PRODUCTION_GATE_REQUIRED','Reviewed production evidence is missing or cannot be replaced');
+    return {productionActivationConfirmed:true,productionEvidence:evidence};
+  }
   throw fail(400,'INVALID_OPERATION_MODE','Unknown native operation mode');
 }
 function requestBridge(baseUrl,transport,outerSignal){
@@ -88,7 +93,8 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
       const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
       const resolved=await runner.resolveQueueItem(body.input,work),prepared=await runner.prepare(resolved);
-      const saved=await work.savePrepared(prepared),preparationSha256=await browserPreparationHash(prepared);
+      if(body.mode==='production'&&await productionEvidenceHash(selected.productionEvidence)!==prepared.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Production evidence does not bind to the prepared operation');
+      const saved=await work.savePrepared(prepared,selected.productionEvidence),preparationSha256=await browserPreparationHash(prepared);
       if(saved.preparationSha256!==preparationSha256)throw fail(500,'NATIVE_JOURNAL_MISMATCH','Prepared operation binding mismatch');
       send(res,201,{id:prepared.id,mode:runner.mode,preparationSha256,preparation:prepared,executionAllowed:false});return true;
     }
@@ -103,17 +109,19 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       await work.abandonUnsent(record.scope,id);send(res,200,statusRecord(work.lookup(id)));return true;
     }
     if(action==='execute'){
-      if(!exactKeys(body,['approval','disposableConfirmed','productionEvidence','productionActivationConfirmed'],['approval']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native execution request');
+      if(!exactKeys(body,['approval','disposableConfirmed','productionActivationConfirmed'],['approval']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native execution request');
       const approved=approval(body.approval,modeOf(record.scope)),preparation=await work.getPrepared(record.scope,id);
       if(!preparation)throw fail(409,'NATIVE_OPERATION_NOT_PREPARED','Native operation is no longer awaiting approval');
-      const {connection,mode}=connectionFor(store,record),selected=context(body,mode),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      const {connection,mode}=connectionFor(store,record),selected=context(body,mode,record.productionEvidence),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      if(mode==='production'&&runner.productionEvidenceSha256!==record.preparation.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Stored production evidence no longer matches the prepared operation');
       if(runner.scope!==record.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native operation target changed');
       const result=await runner.execute(preparation,approved,work);send(res,200,{...statusRecord(work.lookup(id)),result});return true;
     }
     if(action==='recover'){
-      if(!exactKeys(body,['disposableConfirmed','productionEvidence','productionActivationConfirmed'],[]))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native recovery request');
+      if(!exactKeys(body,['disposableConfirmed','productionActivationConfirmed'],[]))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native recovery request');
       if(['prepared','cancelled','verified'].includes(record.state))throw fail(409,'NATIVE_OPERATION_NOT_PENDING','Native operation is not awaiting recovery');
-      const {connection,mode}=connectionFor(store,record),selected=context(body,mode),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      const {connection,mode}=connectionFor(store,record),selected=context(body,mode,record.productionEvidence),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      if(mode==='production'&&runner.productionEvidenceSha256!==record.preparation.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Stored production evidence no longer matches the prepared operation');
       if(runner.scope!==record.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native operation target changed');
       const result=await runner.recover(id,work);send(res,200,{...statusRecord(work.lookup(id)),result});return true;
     }

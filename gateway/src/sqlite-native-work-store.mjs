@@ -7,6 +7,7 @@ const validId=value=>typeof value==='string'&&value.trim().length>0&&value.lengt
 const validScope=value=>typeof value==='string'&&value.length<=2200&&/^(?:disposable|production):https?:\/\//.test(value);
 const bindingHash=preparation=>createHash('sha256').update(snapshotKey(preparation)).digest('hex');
 const pending=row=>['prepared','reviewed','sent','unknown'].includes(row.state)||row.state==='blocked'&&row.ackBinding!==undefined;
+const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
 const validResult=r=>r&&['verified','unknown','blocked'].includes(r.status)&&typeof r.reason==='string'&&r.reason.trim().length>0&&r.reason.length<=4096&&r.serverAuditRequired===true&&r.productionWriteAllowed===false;
 function validatePreparation(p){
   const mode=typeof p?.scope==='string'?(p.scope.startsWith('disposable:')?'disposable':p.scope.startsWith('production:')?'production':null):null;
@@ -24,7 +25,8 @@ function validateApproval(p,a){
 }
 function validateRow(row,scope,id){
   validatePreparation(row?.preparation);
-  if(row.preparation.scope!==scope||row.preparation.id!==id||!['prepared','cancelled','reviewed','sent','verified','unknown','blocked'].includes(row.state))throw Error('invalid native work record');
+  if(row.preparation.scope!==scope||row.preparation.id!==id||!['prepared','cancelled','reviewed','sent','verified','unknown','blocked'].includes(row.state)||
+    (scope.startsWith('production:')?!isRecord(row.productionEvidence):row.productionEvidence!==undefined))throw Error('invalid native work record');
   if(['prepared','cancelled'].includes(row.state)){
     if(row.approval!==undefined||row.ackBinding!==undefined||Object.hasOwn(row,'ack')||row.result!==undefined)throw Error('unapproved work cannot contain execution state');
   }else{
@@ -64,9 +66,11 @@ export class SQLiteNativeWorkStore{
       return row;
     });
   }
-  async savePrepared(raw){
+  async savePrepared(raw,productionEvidence){
     const preparation=structuredClone(raw);validatePreparation(preparation);
-    const {scope,id}=preparation,row={preparation,state:'prepared'};
+    const {scope,id}=preparation,production=scope.startsWith('production:');
+    if(production?!isRecord(productionEvidence):productionEvidence!==undefined)throw Error('production evidence must be stored with its exact preparation');
+    const row={preparation,state:'prepared',...(production?{productionEvidence:structuredClone(productionEvidence)}:{})};
     return transact(this.db,()=>{
       if(this.db.prepare('SELECT 1 FROM gateway_native_work WHERE operation_id=?').get(id)||this.rows(scope).some(pending))throw Error('unresolved native operation or duplicate ID');
       this.db.prepare('INSERT INTO gateway_native_work(scope,operation_id,state,record_json,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(scope,id,row.state,encode(row),Date.now(),Date.now());
@@ -100,7 +104,7 @@ export class SQLiteNativeWorkStore{
       const {next,value}=fn(row);
       if(next){
         validateRow(next,scope,id);
-        if(snapshotKey(next.preparation)!==snapshotKey(row.preparation)||row.approval!==undefined&&snapshotKey(next.approval)!==snapshotKey(row.approval))throw Error('native approval cannot change');
+        if(snapshotKey(next.preparation)!==snapshotKey(row.preparation)||snapshotKey(next.productionEvidence??null)!==snapshotKey(row.productionEvidence??null)||row.approval!==undefined&&snapshotKey(next.approval)!==snapshotKey(row.approval))throw Error('native preparation, production evidence or approval cannot change');
         const updated=this.db.prepare('UPDATE gateway_native_work SET state=?,record_json=?,updated_at=? WHERE scope=? AND operation_id=? AND state=?').run(next.state,encode(next),Date.now(),scope,id,row.state);
         if(updated.changes!==1)throw Error('native journal conflict');
       }
