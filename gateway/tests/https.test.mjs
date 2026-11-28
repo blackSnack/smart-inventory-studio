@@ -50,7 +50,11 @@ test('trusted local HTTPS, rejects unknown CA and business routes across server 
       await assert.rejects(get(port,'/api/v1/health',undefined));
       const transport=createUpstreamClient('inventree',{baseUrl:'https://127.0.0.1:'+port,token:'synthetic-token',allowInsecureHttpOnPrivateNetwork:true});
       await assert.rejects(transport.request('api/part/'),error=>error.code==='UPSTREAM_NETWORK'&&!error.message.includes('synthetic-token'));
-      assert.equal((await get(port,'/api/v1/parts',f.ca)).status,404);
+      const protectedRead=await get(port,'/api/v1/parts',f.ca);
+      assert.equal(protectedRead.status,401);
+      assert.equal(protectedRead.body.code,'AUTH_REQUIRED');
+      assert.match(protectedRead.body.correlationId,/^[0-9a-f-]{36}$/);
+      assert.equal((await get(port,'/api/v1/unknown',f.ca)).status,404);
       assert.equal((await get(port,'/api/v1/health',f.ca,'POST')).status,404);
     } finally {await new Promise(resolve=>server.close(resolve));}
   }
