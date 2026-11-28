@@ -352,3 +352,44 @@ for(const api of [232,570])test('Gateway native categories/templates/association
   assert.deepEqual(writes.map(x=>x.path),['/api/part/category/',templatePath,'/api/part/category/parameters/','/api/stock/location/','/api/stock/transfer/']);
   assert.equal(writes.length,5);assert.equal(stocks[0].quantity,'6.1250');assert.equal(stocks.at(-1).parent,9);assert.equal(stocks.at(-1).quantity,'4.1250');
 });
+
+
+for(const api of [232,570])test('Gateway native Part create is authenticated, exact and readback-verified API '+api,async t=>{
+  const f=await fixture(t),server=await createGateway(f.config),legacy=api===232;
+  const info={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api},schema={openapi:'3.0.3',paths:{'/api/part/category/{id}/':{get:{}},'/api/part/':{get:{},post:{}},'/api/part/{id}/':{get:{}},'/api/stock/':{get:{}},[legacy?'/api/part/parameter/':'/api/parameter/']:{get:{}}}};
+  const category={pk:7,name:'Resistors',structural:false},parts=[],stock=[],parameters=[],writes=[];
+  const parameterPath=legacy?'/api/part/parameter/':'/api/parameter/';
+  const upstream=createSyntheticUpstream(async(req,res)=>{
+    assert.equal(req.headers.authorization,'Token synthetic-inventory-token');
+    const u=new URL(req.url,'http://127.0.0.1'),method=req.method;let data;
+    if(u.pathname==='/api/')data=info;
+    else if(u.pathname==='/api/user/me/')data={pk:1};
+    else if(u.pathname==='/api/schema/')data=schema;
+    else if(u.pathname==='/api/part/category/7/')data=category;
+    else if(u.pathname==='/api/part/42/')data=parts.find(x=>x.pk===42);
+    else if(u.pathname==='/api/part/'&&method==='GET'){assert.equal(u.searchParams.get('IPN'),'FIX-001');data=parts.filter(x=>x.IPN==='FIX-001')}
+    else if(u.pathname==='/api/stock/'){assert.equal(u.searchParams.get('part'),'42');assert.equal(u.searchParams.get('include_variants'),'false');data=stock}
+    else if(u.pathname===parameterPath){if(legacy)assert.equal(u.search,'?part=42');else{assert.equal(u.searchParams.get('model_type'),'part.part');assert.equal(u.searchParams.get('model_id'),'42')}data=parameters}
+    else if(u.pathname==='/api/part/'&&method==='POST'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());writes.push(body);
+      const {copy_category_parameters,...rest}=body,created={pk:42,...rest};parts.push(created);
+      res.writeHead(201,{'Content-Type':'application/json'});res.end(JSON.stringify(created));return;
+    }else{res.writeHead(404);res.end();return}
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));
+  });
+  t.after(async()=>{for(const s of [server,upstream]){s.closeAllConnections();await new Promise(resolve=>s.close(resolve))}await rm(f.directory,{recursive:true,force:true})});
+  await Promise.all([server,upstream].map(s=>new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve)})));
+  const port=server.address().port,origin='https://127.0.0.1:'+port;
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password:'a-long-local-admin-password'},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  assert.equal((await call(port,'/api/v1/admin/connections/inventree',{method:'PUT',headers,ca:f.ca,body:{baseUrl:'http://127.0.0.1:'+upstream.address().port,token:'synthetic-inventory-token',allowInsecureHttpOnPrivateNetwork:true}})).status,200);
+  const input={id:'create-part-'+api,kind:'create-part',payload:{ipn:'FIX-001',categoryId:'7',categoryName:'Resistors',name:'Fixture resistor',description:'Partial',units:'pcs'}};
+  const prepared=await call(port,'/api/v1/native/prepare',{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input}});
+  assert.equal(prepared.status,201,JSON.stringify(prepared.body));assert.equal(prepared.body.executionAllowed,false);assert.equal(writes.length,0);
+  const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
+  const executed=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',headers,ca:f.ca,body:{approval,disposableConfirmed:true}});
+  assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'verified');assert.equal(executed.body.result.status,'verified');assert.equal(writes.length,1);
+  assert.equal(writes[0].copy_category_parameters,false);if(legacy)assert.equal(writes[0].minimum_stock,0);
+  const replay=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',headers,ca:f.ca,body:{approval,disposableConfirmed:true}});
+  assert.equal(replay.status,409);assert.equal(writes.length,1);
+});
