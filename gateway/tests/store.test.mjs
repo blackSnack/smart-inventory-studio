@@ -4,6 +4,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {GatewayStore} from '../src/gateway-store.mjs';
+import {DatabaseSync} from 'node:sqlite';
 
 async function fixture(t) {
   const directory=await mkdtemp(join(tmpdir(),'gateway-store-'));
@@ -55,8 +56,8 @@ test('upstream secrets are encrypted at rest and never returned by status',async
   assert.equal(status.ai.model,'vision-model');
   assert.equal(status.ai.apiKeyConfigured,true);
   assert.equal(status.ai.apiKey,undefined);
-  assert.deepEqual(store.connection('inventree'),{baseUrl:'https://inventory.example/api/',token:inventorySecret});
-  assert.deepEqual(store.connection('ai'),{baseUrl:'https://agent.example/v1/',model:'vision-model',apiKey:aiSecret});
+  assert.deepEqual(store.connection('inventree'),{baseUrl:'https://inventory.example/api/',token:inventorySecret,allowInsecureHttpOnPrivateNetwork:false});
+  assert.deepEqual(store.connection('ai'),{baseUrl:'https://agent.example/v1/',model:'vision-model',apiKey:aiSecret,allowInsecureHttpOnPrivateNetwork:false});
   const database=await readFile(join(f.directory,'gateway.sqlite'));
   assert.equal(database.includes(Buffer.from(inventorySecret)),false);
   assert.equal(database.includes(Buffer.from(aiSecret)),false);
@@ -106,4 +107,45 @@ test('corrupt encryption key fails closed without replacing it',async t=>{
   await assert.rejects(GatewayStore.open(f.directory),/encryption key is corrupt/);
   assert.equal((await readFile(keyPath)).toString(),'bad');
   assert.equal(original.length,32);
+});
+
+
+test('v1 database migrates to HTTPS defaults; explicit private HTTP consent is provider-specific and not inherited',async t=>{
+  const f=await fixture(t);
+  let store=await GatewayStore.open(f.directory);
+  const setupToken=(await readFile(store.setupTokenPath,'utf8')).trim();
+  const session=await store.setup(setupToken,'a-long-local-admin-password');
+  store.setConnection('inventree','https://inventory.example/api','synthetic-inventory-token');
+  store.setConnection('ai','https://agent.example/v1','synthetic-ai-key','fixture');
+  store.close();
+  // Reconstruct the prior schema using a disposable database; preserve all encrypted data.
+  const db=new DatabaseSync(join(f.directory,'gateway.sqlite'));
+  db.exec('ALTER TABLE gateway_connections DROP COLUMN allow_private_http; PRAGMA user_version=1');
+  db.close();
+
+  store=await GatewayStore.open(f.directory);
+  try{
+    assert.ok(store.authenticate(session.sessionToken));
+    assert.equal(store.connection('inventree').token,'synthetic-inventory-token');
+    assert.equal(store.connection('inventree').allowInsecureHttpOnPrivateNetwork,false);
+    assert.equal(store.connectionStatus().ai.transportMode,'https');
+    assert.throws(()=>store.setConnection('inventree','http://192.168.1.25','synthetic-token'),/not permitted/);
+    assert.throws(()=>store.setConnection('inventree','http://8.8.8.8','synthetic-token','',true),/not permitted/);
+    store.setConnection('inventree','http://192.168.1.25','synthetic-token','',true);
+    assert.equal(store.connectionStatus().inventree.transportMode,'private-http');
+    assert.match(store.connectionStatus().inventree.risk,/unencrypted/);
+    assert.equal(store.connectionStatus().ai.allowInsecureHttpOnPrivateNetwork,false);
+    assert.equal(store.connectionStatus().inventree.token,undefined);
+    assert.throws(()=>store.setConnection('inventree','http://192.168.1.26','synthetic-token'),/not permitted/);
+    assert.equal(store.connection('inventree').baseUrl,'http://192.168.1.25/');
+  }finally{store.close()}
+  store=await GatewayStore.open(f.directory);
+  try{
+    assert.equal(store.connection('inventree').allowInsecureHttpOnPrivateNetwork,true);
+    store.setConnection('inventree','https://inventory.example','synthetic-token');
+    assert.equal(store.connection('inventree').allowInsecureHttpOnPrivateNetwork,false);
+    assert.equal(store.connectionStatus().inventree.risk,null);
+    store.deleteConnection('inventree');
+    assert.equal(store.connectionStatus().inventree.transportMode,'unconfigured');
+  }finally{store.close()}
 });
