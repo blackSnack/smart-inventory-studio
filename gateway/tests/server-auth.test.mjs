@@ -231,6 +231,7 @@ for(const api of [232,570])test('authenticated native receipt prepare/approve/ex
   const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
   assert.equal((await call(port,'/api/v1/admin/connections/inventree',{method:'PUT',headers,ca:f.ca,body:{baseUrl:'http://127.0.0.1:'+upstream.address().port,token:'synthetic-inventory-token',allowInsecureHttpOnPrivateNetwork:true}})).status,200);
   const input={id:'receipt:'+api,kind:'receive-existing-part',payload:{partId:'42',locationId:'2',quantity:3}},route='/api/v1/native/prepare';
+  const invalidId=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input:{...input,id:'receipt 1'}},headers,ca:f.ca});assert.equal(invalidId.status,400);
   assert.equal((await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},headers:{Origin:origin,Cookie:headers.Cookie},ca:f.ca})).status,403);
   assert.equal((await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},ca:f.ca})).status,401);
   const denied=await call(port,route,{method:'POST',body:{mode:'disposable',input},headers,ca:f.ca});assert.equal(denied.status,403);
