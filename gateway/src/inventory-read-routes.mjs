@@ -48,7 +48,7 @@ function transportFailure(error,signal){
  * Never forward credentials, headers, arbitrary methods, or a request URL.
  * Record failures even if an optional core-adapter metadata path catches them.
  */
-function adapterBridge(baseUrl,transport,signal){
+export function adapterBridge(baseUrl,transport,signal){
   const base=new URL(baseUrl.endsWith('/')?baseUrl:baseUrl+'/');
   if(!['http:','https:'].includes(base.protocol)||base.username||base.password||base.search||base.hash||typeof transport?.request!=='function')throw fail();
   let requests=0,firstFailure=null;
