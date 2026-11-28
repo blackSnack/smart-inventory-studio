@@ -318,7 +318,7 @@ for(const api of [232,570])test('Gateway native categories/templates/association
       else if(/^\/api\/stock\/location\/\d+\/$/.test(path)&&method==='PATCH'){data=locations.find(x=>x.pk===Number(path.split('/').at(-2)));data.name=body.name}
       else if(path===metadataPath&&method==='PATCH'){metadata=body.metadata;data={metadata}}
       else if(path==='/api/stock/transfer/'){
-        assert.equal(legacy?Object.hasOwn(body.items[0],'merge'):body.items[0].merge===false,true);
+        assert.equal(legacy?!Object.hasOwn(body.items[0],'merge'):body.items[0].merge===false,true);
         const item=stocks.find(x=>x.pk===body.items[0].pk),quantity=Number(body.items[0].quantity),remaining=Number(item.quantity)-quantity;
         if(remaining>0){stocks.push({...item,pk:15,parent:item.pk,location:body.location,quantity:quantity.toFixed(4),child_items:0});item.quantity=remaining.toFixed(4);item.child_items++}
         else item.location=body.location;
