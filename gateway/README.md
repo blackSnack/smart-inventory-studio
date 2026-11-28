@@ -74,3 +74,7 @@ The Gateway serves the built React PWA from the packaged web/dist directory on t
 ## Tests
 
 From the repository root, run `npm ci` and `npm run build:core`, then `npm --prefix gateway test`. Tests use synthetic certificates, temporary SQLite databases and synthetic credentials. They never alter Windows, macOS, iOS or Linux trust stores. Windows CI uses the OpenSSL executable bundled with Git for Windows; Linux CI uses the runner OpenSSL.
+
+### Managed PWA build and local acceptance
+
+The Windows installer requires `npm --prefix web run build:gateway`; the ordinary preview build remains a separate demo/legacy entry. Open the installed Gateway HTTPS URL, initialize/sign in as the local administrator, and configure InvenTree and the AI Agent from Settings or the interactive local CLI. Credentials stay in the Gateway; the browser receives redacted configuration, a session cookie and a CSRF token. A connection test is not a write authorization. Native disposable-instance acceptance requires explicit confirmation and a loopback test target. Formal writes still require the frozen catalog and reviewed deployment evidence. The Gateway-owned queue retains prepared/reviewed operations and permits advancement only after verified readback; unknown results must be recovered, not re-sent. Browser integration CI uses generated certificates and synthetic loopback upstreams only. Real equipment, actual API 232, model/recognition quality and production authorization remain local acceptance items.
