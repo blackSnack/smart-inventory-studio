@@ -140,6 +140,7 @@ try:
   page.get_by_text('只识别到部分型号',exact=False).wait_for();page.get_by_text('标签分类尚未映射',exact=False).wait_for();page.get_by_text('视觉分类候选：resistor.smd（未自动采用）',exact=True).wait_for();assert page.get_by_label('元件分类',exact=True).input_value()==''
   page.screenshot(path=str(artifacts/'ai-intake-unbranded-unmapped.png'),full_page=True)
   page.get_by_label('元件分类',exact=True).select_option('resistor.smd');assert page.get_by_text('标签分类尚未映射',exact=False).count()==0
+  page.get_by_role('button',name='取消录入').click();page.get_by_role('dialog').get_by_role('button',name='放弃录入',exact=True).click()
   page.get_by_role('button',name='首页',exact=True).click()
   # Create an exact source-reviewed record, then enrich only missing fields.
   page.get_by_role('button',name='仓储',exact=True).click();page.get_by_role('button',name='批量建库').click();batch=page.get_by_role('dialog');batch.get_by_label('CSV 内容').fill('name,category,manufacturer,mpn,source_url,param:resistance\nExact 47k,resistor.smd,Example,R-47K,https://example.test/r,47kΩ');batch.get_by_role('button',name='生成批量预览').click();batch.get_by_label('已核对草稿资料',exact=False).check();batch.get_by_role('button',name='确认建档（1）').click();batch.wait_for(state='hidden')
