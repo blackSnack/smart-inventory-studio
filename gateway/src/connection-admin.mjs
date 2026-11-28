@@ -34,7 +34,7 @@ function call(origin,ca,path,method,body,session){
   });
 }
 function validate(action,provider,input){
-  if(!['status','set','remove'].includes(action)||action==='status'&&provider!==undefined||action!=='status'&&!['inventree','ai'].includes(provider))throw Error('Invalid connection command');
+  if(!['status','set','remove','test'].includes(action)||action==='status'&&provider!==undefined||action!=='status'&&!['inventree','ai'].includes(provider))throw Error('Invalid connection command');
   if(!own(input,['password','connection'],['password'])||typeof input.password!=='string'||!input.password||input.password.length>8192)throw Error('Administrator password required on stdin');
   if(action!=='set'){if(Object.hasOwn(input,'connection'))throw Error('Unexpected connection input');return}
   const keys=provider==='ai'?['baseUrl','apiKey','model','allowInsecureHttpOnPrivateNetwork']:['baseUrl','token','allowInsecureHttpOnPrivateNetwork'];
@@ -57,6 +57,7 @@ export async function administerConnections(config,{action,provider,input,caPath
   try{
     if(action==='set')await call(origin,ca,'/api/v1/admin/connections/'+provider,'PUT',input.connection,session);
     if(action==='remove')await call(origin,ca,'/api/v1/admin/connections/'+provider,'DELETE',undefined,session);
+    if(action==='test'){const response=await call(origin,ca,'/api/v1/admin/connections/'+provider+'/test','POST',{},session);return {provider,verified:response.result.verified,writeEnabled:false};}
     const status=await call(origin,ca,'/api/v1/admin/connections','GET',undefined,session);
     return redacted(status.result);
   }finally{await call(origin,ca,'/api/v1/auth/logout','POST',{},session)}

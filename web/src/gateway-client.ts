@@ -6,9 +6,10 @@ export class GatewayError extends Error{constructor(public status:number,public 
 const root='/api/v1';
 export class GatewayClient{
  private session:GatewaySession|null=null;
+ private resuming:Promise<GatewaySession|null>|null=null;
  constructor(private transport:typeof fetch=fetch){}
  async request<T>(path:string,method='GET',body?:unknown,signal?:AbortSignal):Promise<T>{
-  if(!path.startsWith(root+'/')||path.startsWith('//')||path.includes('#')||new URL(path,'https://gateway.invalid').origin!=='https://gateway.invalid')throw Error('invalid Gateway API route');
+  if(!path.startsWith(root+'/')||path.includes('#')||!new URL(path,'https://gateway.invalid').pathname.startsWith(root+'/')||new URL(path,'https://gateway.invalid').origin!=='https://gateway.invalid')throw Error('invalid Gateway API route');
   const headers:Record<string,string>={Accept:'application/json'};
   if(this.session&&method!=='GET')headers['X-CSRF-Token']=this.session.csrfToken;
   if(body!==undefined&&!(body instanceof FormData))headers['Content-Type']='application/json';
@@ -19,11 +20,12 @@ export class GatewayClient{
  }
  async detect(signal?:AbortSignal){const h=await this.request<{service:string;apiVersion:number}>(root+'/health','GET',undefined,signal);return h.service==='smart-inventory-gateway'&&h.apiVersion===1}
  setupStatus(){return this.request<{required:boolean}>(root+'/setup/status')}
- async resume(){const session=await this.request<GatewaySession|{authenticated:false}>(root+'/auth/session');this.session=session.authenticated?session:null;return this.session}
+ resume(){if(!this.resuming)this.resuming=this.request<GatewaySession|{authenticated:false}>(root+'/auth/session').then(session=>this.session=session.authenticated?session:null).finally(()=>{this.resuming=null});return this.resuming}
  async login(password:string){const s=await this.request<GatewaySession>(root+'/auth/login','POST',{password});this.session=s;return s}
  async setup(setupToken:string,password:string){const s=await this.request<GatewaySession>(root+'/setup','POST',{setupToken,password});this.session=s;return s}
  async logout(){await this.request(root+'/auth/logout','POST',{});this.session=null}
  connections(){return this.request<Connections>(root+'/admin/connections')}
+ testConnection(provider:Provider){return this.request<{verified:'inventory-read'|'ai-text'}>(root+'/admin/connections/'+provider+'/test','POST',{})}
  async saveConnection(provider:Provider,baseUrl:string,secret:string,model:string,allowHttp:boolean){
   const body={baseUrl,allowInsecureHttpOnPrivateNetwork:allowHttp,...(provider==='inventree'?{token:secret}:{apiKey:secret,model})};
   await this.request(root+'/admin/connections/'+provider,'PUT',body);return this.connections();

@@ -56,7 +56,7 @@ After first-run setup and starting Gateway, use the packaged PowerShell prompt (
 .\Configure-Gateway.ps1 -DataDirectory C:\GatewayData -Action set -Provider ai
 .\Configure-Gateway.ps1 -DataDirectory C:\GatewayData -Action status
 ```
-The script prompts for the administrator password and upstream credentials using secure input, submits them through the same authenticated HTTPS API as the UI, and displays only redacted status. HTTP requires typing YES after the explicit risk warning; the server still validates the destination. Saving configuration is not a connection test or write authorization. The Node CLI supports connections status|set|remove --config <file> [--provider inventree|ai] [--ca <certificate>] with a bounded JSON object on stdin (password and, for set, connection). Do not put secrets in command arguments or shell history.
+The script prompts for the administrator password and upstream credentials using secure input, submits them through the same authenticated HTTPS API as the UI, and displays only redacted status. HTTP requires typing YES after the explicit risk warning; the server still validates the destination. Saving configuration is not a connection test or write authorization. Use -Action test -Provider inventree or ai to test the saved connection (read capability plus location visibility, or AI text completion only). The Node CLI supports connections status|set|remove|test --config <file> [--provider inventree|ai] [--ca <certificate>] with a bounded JSON object on stdin (password and, for set, connection). Do not put secrets in command arguments or shell history.
 
 ## Same-origin PWA hosting
 

@@ -445,3 +445,29 @@ test('local connection CLI uses authenticated HTTPS, consent policy and redacted
   const gone=await run('remove','inventree');assert.equal(gone.inventree.configured,false);assert.equal(gone.ai.configured,true);
   await assert.rejects(administerConnections(config,{action:'status',caPath:join(f.directory,'server.crt'),input:{password}}),/HTTPS request failed/);
 });
+
+
+test('connection tests use saved configuration, require CSRF and never return upstream data or credentials',async t=>{
+  const f=await fixture(t),server=await createGateway(f.config);
+  let calls=0;
+  const upstream=createSyntheticUpstream(async(req,res)=>{
+    calls++;assert.equal(req.url,'/v1/chat/completions');assert.equal(req.headers.authorization,'Bearer synthetic-test-key');
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    const input=JSON.parse(Buffer.concat(chunks).toString());assert.equal(input.model,'fixture-model');assert.equal(input.messages.length,1);assert.equal(input.stream,false);
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message:{content:'synthetic private response'},finish_reason:'stop'}]}));
+  });
+  t.after(async()=>{for(const s of [server,upstream]){s.closeAllConnections();await new Promise(resolve=>s.close(resolve))}await rm(f.directory,{recursive:true,force:true})});
+  await Promise.all([server,upstream].map(s=>new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve)})));
+  const port=server.address().port,origin='https://127.0.0.1:'+port,password='synthetic-admin-password',path='/api/v1/admin/connections/ai/test';
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  assert.equal((await call(port,path,{method:'POST',body:{},ca:f.ca})).status,401);
+  assert.equal((await call(port,path,{method:'POST',body:{},headers:{Cookie:headers.Cookie,Origin:origin},ca:f.ca})).status,403);
+  assert.equal((await call(port,path,{method:'POST',body:{},headers,ca:f.ca})).status,503);
+  assert.equal((await call(port,'/api/v1/admin/connections/ai',{method:'PUT',body:{baseUrl:'http://127.0.0.1:'+upstream.address().port+'/v1',apiKey:'synthetic-test-key',model:'fixture-model',allowInsecureHttpOnPrivateNetwork:true},headers,ca:f.ca})).status,200);
+  assert.equal((await call(port,path,{method:'POST',body:{baseUrl:'https://other.invalid'},headers,ca:f.ca})).status,400);assert.equal(calls,0);
+  const tested=await call(port,path,{method:'POST',body:{},headers,ca:f.ca});
+  assert.equal(tested.status,200);assert.deepEqual(tested.body,{provider:'ai',verified:'ai-text',photoVerified:false,retrievalVerified:false,writeEnabled:false});assert.equal(calls,1);
+  const cli=await administerConnections({...f.config,port},{action:'test',provider:'ai',caPath:join(f.directory,'ca.crt'),input:{password}});
+  assert.deepEqual(cli,{provider:'ai',verified:'ai-text',writeEnabled:false});assert.equal(calls,2);
+});

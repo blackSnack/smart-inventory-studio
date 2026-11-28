@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory=$true)][string]$DataDirectory,
-  [ValidateSet('status','set','remove')][string]$Action='status',
+  [ValidateSet('status','set','remove','test')][string]$Action='status',
   [ValidateSet('inventree','ai')][string]$Provider
 )
 $ErrorActionPreference='Stop'

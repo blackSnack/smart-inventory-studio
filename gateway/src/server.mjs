@@ -9,6 +9,7 @@ import {GatewayStore} from './gateway-store.mjs';
 import {handleInventoryReadRequest} from './inventory-read-routes.mjs';
 import {handleAiDraftRequest} from './ai-draft-routes.mjs';
 import {handleNativeOperationRequest} from './native-operation-routes.mjs';
+import {handleConnectionTest} from './connection-test.mjs';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const SESSION_COOKIE='gateway_session';
@@ -153,6 +154,7 @@ async function handleRequest(req,res,store,webRoot) {
     if(await handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}))return;
+    if(await handleConnectionTest(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await serveStatic(req,res,url,webRoot))return;
     if(url.search||url.hash)throw new HttpError(404,'NOT_FOUND','Not found');
     const path=url.pathname;
