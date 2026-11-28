@@ -9,6 +9,9 @@ import {createServer as createSyntheticUpstream} from 'node:http';
 import {createGateway} from '../src/server.mjs';
 import {loadConfig} from '../src/config.mjs';
 import {browserPreparationHash} from '../../dist/browser-native-workflow.js';
+import {newCabinet} from '../../dist/cabinet-layout.js';
+import {nativeLayoutMigration} from '../../dist/native-layout-migration.js';
+import {administerConnections} from '../src/connection-admin.mjs';
 
 const openssl=process.env.GATEWAY_TEST_OPENSSL||process.env.GATEWAY_OPENSSL||(process.platform==='win32'?'openssl.exe':'openssl');
 function run(directory,args){execFileSync(openssl,args,{cwd:directory,stdio:'pipe',windowsHide:true})}
@@ -236,13 +239,35 @@ for(const api of [232,570])test('authenticated native receipt prepare/approve/ex
   assert.equal((await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},headers:{Origin:origin,Cookie:headers.Cookie},ca:f.ca})).status,403);
   assert.equal((await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},ca:f.ca})).status,401);
   const denied=await call(port,route,{method:'POST',body:{mode:'disposable',input},headers,ca:f.ca});assert.equal(denied.status,403);
-  const prepared=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},headers,ca:f.ca});
+  const context=await call(port,'/api/v1/native-context',{method:'POST',body:{mode:'disposable',disposableConfirmed:true},headers,ca:f.ca});
+  assert.equal(context.status,200,JSON.stringify(context.body));assert.equal(context.body.writeEnabled,false);
+  const scope=context.body.scope,queuePath='/api/v1/native-context/queue';
+  const queue=async(action,extra={})=>call(port,queuePath,{method:'POST',body:{scope,action,...extra},headers,ca:f.ca});
+  assert.equal((await queue('save',{items:[input]})).status,200);
+  assert.equal((await queue('get')).body.items[0].id,input.id);
+  const prepared=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input,queueScope:scope},headers,ca:f.ca});
   assert.equal(prepared.status,201,JSON.stringify(prepared.body));assert.equal(prepared.body.executionAllowed,false);assert.equal(prepared.body.preparation.target.apiVersion,legacy?232:undefined);assert.equal(writes.length,0);
   const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
   const executed=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});
   assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'verified');assert.equal(executed.body.result.status,'verified');assert.equal(writes.length,1);
   const status=await call(port,'/api/v1/native/'+encodeURIComponent(input.id),{headers:{Cookie:headers.Cookie},ca:f.ca});assert.equal(status.status,200);assert.equal(status.body.state,'verified');assert.equal(Object.hasOwn(status.body,'productionEvidence'),false);
   const replay=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});assert.equal(replay.status,409);assert.equal(writes.length,1);
+  assert.deepEqual((await queue('resume')).body.items,[]);
+  // A normal 10x10 cabinet creates 100 leaves plus final metadata.
+  const layout=newCabinet('cabinet-12345678-1234-1234-1234-123456789abc','Fixture cabinet',{layers:1,rows:10,cols:10},'FIX');
+  const bindings=Object.fromEntries(layout.cells.flatMap(c=>c.drawer.compartments.map(x=>[x.id,'@new'])));
+  let sequence=0;
+  const items=nativeLayoutMigration({rootId:'1',expectedMetadata:{},layout,tree:[{id:'1',name:'Root',parentId:null,structural:true}],bindings,stocks:{},moves:[]},()=>('12345678-1234-1234-1234-'+String(++sequence).padStart(12,'0')));
+  assert.equal(items.length,101);
+  assert.ok(Buffer.byteLength(JSON.stringify({scope,action:'save',items}))>64*1024);
+  const largeSaved=await queue('save',{items});assert.equal(largeSaved.status,200,JSON.stringify(largeSaved.body));
+  assert.deepEqual((await queue('get')).body.items,items);
+  assert.equal((await queue('stop',{head:items[0].id})).status,200);
+  assert.deepEqual((await queue('get')).body.items,[]);
+  const oversizedPrepare=await call(port,route,{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input:{...input,id:'large-single',padding:'x'.repeat(64*1024)}}});
+  assert.equal(oversizedPrepare.status,413);assert.equal(writes.length,1);
+  const history=await call(port,'/api/v1/native-context/history',{method:'POST',body:{scope,action:'list'},headers,ca:f.ca});
+  assert.equal(history.body.items[0].state,'verified');assert.equal(Object.hasOwn(history.body.items[0],'productionEvidence'),false);
   const stoppedInput={...input,id:'stop:'+api},stopped=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input:stoppedInput},headers,ca:f.ca});assert.equal(stopped.status,201,JSON.stringify(stopped.body));
   const stop=await call(port,'/api/v1/native/'+encodeURIComponent(stoppedInput.id)+'/stop',{method:'POST',body:{},headers,ca:f.ca});assert.equal(stop.status,200);assert.equal(stop.body.state,'cancelled');assert.equal(writes.length,1);
   const listed=await call(port,'/api/v1/native',{headers:{Cookie:headers.Cookie},ca:f.ca});assert.equal(listed.status,200);assert.equal(listed.body.items.length,2);
@@ -423,4 +448,50 @@ test('Gateway serves same-origin PWA assets with SPA fallback, strict cache poli
   const api=await call(port,'/api/v1/not-real',{ca:f.ca});assert.equal(api.status,404);assert.equal(api.body.code,'NOT_FOUND');
   const traversal=await call(port,'/%2e%2e%2fsecret.txt',{ca:f.ca});assert.equal(traversal.status,404);
   const mutation=await call(port,'/inventory/parts',{method:'POST',body:{x:1},ca:f.ca});assert.equal(mutation.status,404);
+});
+
+
+test('local connection CLI uses authenticated HTTPS, consent policy and redacted status',async t=>{
+  const f=await fixture(t),server=await createGateway(f.config);
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(f.directory,{recursive:true,force:true})});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,f.config.host,resolve)});
+  const port=server.address().port,origin='https://127.0.0.1:'+port,password='synthetic-admin-password';
+  assert.equal((await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password},headers:{Origin:origin},ca:f.ca})).status,201);
+  const config={...f.config,port},caPath=join(f.directory,'ca.crt');
+  const run=(action,provider,connection)=>administerConnections(config,{action,provider,caPath,input:{password,...(connection?{connection}:{})}});
+  assert.equal((await run('status')).inventree.configured,false);
+  const inv={baseUrl:'http://127.0.0.1:8123',token:'synthetic-secret'};
+  await assert.rejects(run('set','inventree',inv),/HTTP 400/);
+  const saved=await run('set','inventree',{...inv,allowInsecureHttpOnPrivateNetwork:true});
+  assert.equal(saved.inventree.transportMode,'private-http');assert.match(saved.inventree.risk,/unencrypted/);assert.ok(!JSON.stringify(saved).includes(inv.token));
+  const ai=await run('set','ai',{baseUrl:'https://agent.example/v1',apiKey:'synthetic-ai-key',model:'fixture-model'});
+  assert.equal(ai.ai.configured,true);assert.equal(ai.ai.model,'fixture-model');assert.ok(!JSON.stringify(ai).includes('synthetic-ai-key'));
+  const gone=await run('remove','inventree');assert.equal(gone.inventree.configured,false);assert.equal(gone.ai.configured,true);
+  await assert.rejects(administerConnections(config,{action:'status',caPath:join(f.directory,'server.crt'),input:{password}}),/HTTPS request failed/);
+});
+
+
+test('connection tests use saved configuration, require CSRF and never return upstream data or credentials',async t=>{
+  const f=await fixture(t),server=await createGateway(f.config);
+  let calls=0;
+  const upstream=createSyntheticUpstream(async(req,res)=>{
+    calls++;assert.equal(req.url,'/v1/chat/completions');assert.equal(req.headers.authorization,'Bearer synthetic-test-key');
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    const input=JSON.parse(Buffer.concat(chunks).toString());assert.equal(input.model,'fixture-model');assert.equal(input.messages.length,1);assert.equal(input.stream,false);
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message:{content:'synthetic private response'},finish_reason:'stop'}]}));
+  });
+  t.after(async()=>{for(const s of [server,upstream]){s.closeAllConnections();await new Promise(resolve=>s.close(resolve))}await rm(f.directory,{recursive:true,force:true})});
+  await Promise.all([server,upstream].map(s=>new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve)})));
+  const port=server.address().port,origin='https://127.0.0.1:'+port,password='synthetic-admin-password',path='/api/v1/admin/connections/ai/test';
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  assert.equal((await call(port,path,{method:'POST',body:{},ca:f.ca})).status,401);
+  assert.equal((await call(port,path,{method:'POST',body:{},headers:{Cookie:headers.Cookie,Origin:origin},ca:f.ca})).status,403);
+  assert.equal((await call(port,path,{method:'POST',body:{},headers,ca:f.ca})).status,503);
+  assert.equal((await call(port,'/api/v1/admin/connections/ai',{method:'PUT',body:{baseUrl:'http://127.0.0.1:'+upstream.address().port+'/v1',apiKey:'synthetic-test-key',model:'fixture-model',allowInsecureHttpOnPrivateNetwork:true},headers,ca:f.ca})).status,200);
+  assert.equal((await call(port,path,{method:'POST',body:{baseUrl:'https://other.invalid'},headers,ca:f.ca})).status,400);assert.equal(calls,0);
+  const tested=await call(port,path,{method:'POST',body:{},headers,ca:f.ca});
+  assert.equal(tested.status,200);assert.deepEqual(tested.body,{provider:'ai',verified:'ai-text',photoVerified:false,retrievalVerified:false,writeEnabled:false});assert.equal(calls,1);
+  const cli=await administerConnections({...f.config,port},{action:'test',provider:'ai',caPath:join(f.directory,'ca.crt'),input:{password}});
+  assert.deepEqual(cli,{provider:'ai',verified:'ai-text',writeEnabled:false});assert.equal(calls,2);
 });

@@ -13,8 +13,9 @@ if(-not(Test-Path -LiteralPath $opensslSource)){throw 'Git for Windows OpenSSL r
 if(-not(Test-Path -LiteralPath (Join-Path $repoRoot 'dist\approved-snapshot.js'))){throw 'Shared TypeScript dist is missing; run npm run build:core first'}
 
 $webDist=Join-Path $repoRoot 'web\dist'
-if(-not(Test-Path -LiteralPath (Join-Path $webDist 'index.html')) -or -not(Test-Path -LiteralPath (Join-Path $webDist 'sw.js')) -or -not(Test-Path -LiteralPath (Join-Path $webDist 'manifest.webmanifest'))){throw 'Built React PWA is missing; run npm --prefix web run build'}
+if(-not(Test-Path -LiteralPath (Join-Path $webDist 'index.html')) -or -not(Test-Path -LiteralPath (Join-Path $webDist 'sw.js')) -or -not(Test-Path -LiteralPath (Join-Path $webDist 'manifest.webmanifest'))){throw 'Built React PWA is missing; run npm --prefix web run build:gateway'}
 
+if(-not(Test-Path -LiteralPath (Join-Path $webDist 'gateway-build.json'))){throw 'Gateway-mode PWA build is required'}
 $nodeVersion=(& $nodeSource --version).Trim()
 $opensslVersion=(& $opensslSource version).Trim()
 if($opensslVersion -notmatch '^OpenSSL 3\.'){throw "OpenSSL 3 is required; found: $opensslVersion"}
@@ -131,7 +132,7 @@ New-Item -ItemType Directory -Path (Join-Path $app 'catalog') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'catalog\electronic-parts.json') -Destination (Join-Path $app 'catalog')
 Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding utf8 -Value '{"private":true,"type":"module"}'
 
-foreach($name in @('Install-Gateway.ps1','Uninstall-Gateway.ps1','Start-Gateway.ps1','Stop-Gateway.ps1','Export-CA.ps1','Complete-FirstRunSetup.ps1','first-run-setup.mjs')){
+foreach($name in @('Install-Gateway.ps1','Uninstall-Gateway.ps1','Start-Gateway.ps1','Stop-Gateway.ps1','Export-CA.ps1','Complete-FirstRunSetup.ps1','Configure-Gateway.ps1','first-run-setup.mjs')){
   $source=Join-Path $gatewayRoot "scripts\$name"
   if(-not(Test-Path -LiteralPath $source)){throw "Required installer script missing: $name"}
   Copy-Item -LiteralPath $source -Destination $package
@@ -154,7 +155,8 @@ $manifest=[ordered]@{
   openssl=$opensslVersion
   createdUtc=[DateTime]::UtcNow.ToString('o')
   runtimeFiles=@('runtime/node.exe','runtime/openssl/openssl.exe','runtime/openssl/openssl.cnf')
-  webFiles=@('web/dist/index.html','web/dist/sw.js','web/dist/manifest.webmanifest')
+  webFiles=@('web/dist/index.html','web/dist/sw.js','web/dist/manifest.webmanifest','web/dist/gateway-build.json')
+  configurationHelper='Configure-Gateway.ps1'
 }
 $manifest|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $package 'package-manifest.json') -Encoding utf8
 $zip=Join-Path $out ($PackageName+'.zip')

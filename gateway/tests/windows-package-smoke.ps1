@@ -32,6 +32,7 @@ $installer=Join-Path $package 'Install-Gateway.ps1'
 $node=Join-Path $install 'runtime\node.exe'
 $openssl=Join-Path $install 'runtime\openssl\openssl.exe'
 if(-not(Test-Path $node) -or -not(Test-Path $openssl)){throw 'Packaged runtime files are missing.'}
+if(-not(Test-Path -LiteralPath (Join-Path $install 'Configure-Gateway.ps1'))){throw 'Interactive Gateway configuration helper missing.'}
 $nodeVersion=(& $node --version).Trim()
 $opensslVersion=(& $openssl version).Trim()
 if($nodeVersion -notmatch '^v22\.' -or $opensslVersion -notmatch '^OpenSSL 3\.'){throw "Unexpected packaged runtime: $nodeVersion / $opensslVersion"}

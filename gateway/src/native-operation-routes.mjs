@@ -1,22 +1,24 @@
 import {readFile} from 'node:fs/promises';
 import {BrowserNativeWorkflow,browserPreparationHash} from '../../dist/browser-native-workflow.js';
 import {validateCatalog} from '../../dist/catalog.js';
+import {snapshotKey} from '../../dist/approved-snapshot.js';
 import {authorizeProductionNativeTarget,productionEvidenceHash} from '../../dist/native-production-authorization.js';
 import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-client.mjs';
 
-const MAX_BODY=64*1024,MAX_RESPONSE=16*1024*1024;
+const MAX_BODY=64*1024,MAX_QUEUE_BODY=4*1024*1024,MAX_RESPONSE=16*1024*1024;
 const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
 const operationIdPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|metadata|photo-fields|queue|history))?$/;
 const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}(?:\/(?:execute|recover|stop))?)?$/;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
 const fail=(status,code,message)=>new NativeRouteError(status,code,message);
 export class NativeRouteError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code}}
 export const isNativeOperationPath=path=>{try{return pathPattern.test(decodeURIComponent(path))}catch{return false}};
 function exactKeys(value,allowed,required=[]){return object(value)&&Object.keys(value).every(k=>allowed.includes(k))&&required.every(k=>Object.hasOwn(value,k))}
-async function readBody(req){
+async function readBody(req,maxBytes=MAX_BODY){
   if(String(req.headers['content-type']??'').split(';')[0].trim().toLowerCase()!=='application/json')throw fail(415,'UNSUPPORTED_MEDIA_TYPE','JSON request body required');
-  const declared=req.headers['content-length'];if(declared!==undefined&&(!/^\d+$/.test(String(declared))||Number(declared)>MAX_BODY))throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');
-  const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY)throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');chunks.push(chunk)}
+  const declared=req.headers['content-length'];if(declared!==undefined&&(!/^\d+$/.test(String(declared))||Number(declared)>maxBytes))throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');
+  const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>maxBytes)throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');chunks.push(chunk)}
   let value;try{value=JSON.parse(Buffer.concat(chunks,size).toString('utf8'))}catch{throw fail(400,'INVALID_JSON','Invalid native operation request')}
   if(!object(value))throw fail(400,'INVALID_JSON','JSON object required');return value;
 }
@@ -77,25 +79,62 @@ function statusRecord(record){
   return {id:record.preparation.id,scope:record.scope,mode:modeOf(record.scope),state:record.state,kind:record.preparation.input.kind,preparation:record.preparation,approval:record.approval??null,ackBinding:record.ackBinding??null,ack:record.ack??null,result:record.result??null,createdAt:record.createdAt,updatedAt:record.updatedAt};
 }
 export async function handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}){
-  if(!isNativeOperationPath(url.pathname))return false;
+  if(!isNativeOperationPath(url.pathname)&&!contextPattern.test(url.pathname))return false;
   const controller=new AbortController(),close=()=>{if(!res.writableEnded)controller.abort()};res.once('close',close);
   try{
     if(url.search||url.hash)throw fail(400,'INVALID_QUERY','Native operation routes do not accept URL query parameters');
     requireSession(req,store,req.method!=='GET');
-    const path=decodeURIComponent(url.pathname.slice('/api/v1/native'.length)),work=store.nativeWorkStore();
+    const work=store.nativeWorkStore();
+    if(contextPattern.test(url.pathname)){
+      if(req.method!=='POST')throw fail(405,'METHOD_NOT_ALLOWED','Use POST for native context');
+      const action=url.pathname.split('/')[4]??'open';
+      const body=await readBody(req,action==='queue'?MAX_QUEUE_BODY:MAX_BODY);
+      if(action==='queue'||action==='history'){
+        if(!exactKeys(body,['scope','action','items','head'],['scope','action']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid queue or history request');
+        connectionFor(store,{scope:body.scope});
+        if(action==='history'&&body.action==='list')send(res,200,{items:(await work.list(body.scope)).map(({productionEvidence,...record})=>record)});
+        else if(action==='queue'&&body.action==='get')send(res,200,{items:work.getQueue(body.scope)});
+        else if(action==='queue'&&body.action==='resume')send(res,200,{items:work.resumeQueue(body.scope)});
+        else if(action==='queue'&&body.action==='save'){work.saveQueue(body.scope,body.items);send(res,200,{saved:true})}
+        else if(action==='queue'&&body.action==='stop'){work.stopQueue(body.scope,body.head);send(res,200,{stopped:true})}
+        else throw fail(400,'INVALID_OPERATION_REQUEST','Unsupported queue or history action');
+        return true;
+      }
+      if(!exactKeys(body,['mode','disposableConfirmed','productionEvidence','productionActivationConfirmed','scope','kind','locationId','query','draft','categoryId'],['mode']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native context request');
+      const selected=context(body,body.mode),connection=store.connection('inventree');
+      if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
+      const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
+      if(action!=='open'&&body.scope!==runner.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native target changed');
+      if(action==='open')send(res,200,{scope:runner.scope,mode:runner.mode,productionEvidenceSha256:runner.productionEvidenceSha256,writeEnabled:false});
+      else if(action==='choices'&&['categories','templates','locations','stock'].includes(body.kind))send(res,200,{items:await runner.listChoices(body.kind,body.locationId)});
+      else if(action==='search'&&typeof body.query==='string'&&body.query.length<=200)send(res,200,{items:await runner.searchParts(body.query)});
+      else if(action==='metadata'&&typeof body.locationId==='string')send(res,200,{metadata:await runner.readMetadata(body.locationId)});
+      else if(action==='photo-fields'&&object(body.draft)&&typeof body.categoryId==='string')send(res,200,{items:await runner.photoFields(body.draft,body.categoryId)});
+      else throw fail(400,'INVALID_OPERATION_REQUEST','Unsupported native context action');
+      return true;
+    }
+    const path=decodeURIComponent(url.pathname.slice('/api/v1/native'.length));
     if(req.method==='GET'&&path===''){
       const items=work.listAll(500).map(row=>({id:row.preparation.id,scope:row.scope,mode:modeOf(row.scope),state:row.state,kind:row.preparation.input.kind,reserved:row.ackBinding!==undefined,result:row.result??null,createdAt:row.createdAt,updatedAt:row.updatedAt}));
       send(res,200,{items});return true;
     }
     if(req.method==='POST'&&path==='/prepare'){
       const body=await readBody(req);
-      if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed'],['mode','input'])||!object(body.input)||!operationIdPattern.test(body.input.id??''))throw fail(400,'INVALID_OPERATION_REQUEST','Native operation ID must use 1–128 URL-safe letters, digits, dot, underscore, colon or hyphen');
+      if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed','queueScope'],['mode','input'])||!object(body.input)||!operationIdPattern.test(body.input.id??''))throw fail(400,'INVALID_OPERATION_REQUEST','Native operation ID must use 1–128 URL-safe letters, digits, dot, underscore, colon or hyphen');
       const selected=context(body,body.mode),connection=store.connection('inventree');
       if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
       const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
+      const queue=work.getQueue(runner.scope);
+      if(body.queueScope!==undefined&&(body.queueScope!==runner.scope||!queue.length))throw fail(409,'NATIVE_OPERATION_CONFLICT','Native queue stopped or target changed');
+      if(queue.length&&snapshotKey(queue[0])!==snapshotKey(body.input))throw fail(409,'NATIVE_OPERATION_CONFLICT','Native queue head changed');
+      const existing=await work.status(runner.scope,body.input.id);
+      if(existing?.state==='prepared'&&queue.length){
+        if(body.mode==='production'&&await productionEvidenceHash(selected.productionEvidence)!==existing.preparation.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Stored production evidence does not match');
+        send(res,200,{id:existing.preparation.id,mode:runner.mode,preparationSha256:await browserPreparationHash(existing.preparation),preparation:existing.preparation,executionAllowed:false});return true;
+      }
       const resolved=await runner.resolveQueueItem(body.input,work),prepared=await runner.prepare(resolved);
       if(body.mode==='production'&&await productionEvidenceHash(selected.productionEvidence)!==prepared.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Production evidence does not bind to the prepared operation');
-      const saved=await work.savePrepared(prepared,selected.productionEvidence),preparationSha256=await browserPreparationHash(prepared);
+      const saved=await work.savePrepared(prepared,selected.productionEvidence,body.input,body.queueScope!==undefined),preparationSha256=await browserPreparationHash(prepared);
       if(saved.preparationSha256!==preparationSha256)throw fail(500,'NATIVE_JOURNAL_MISMATCH','Prepared operation binding mismatch');
       send(res,201,{id:prepared.id,mode:runner.mode,preparationSha256,preparation:prepared,executionAllowed:false});return true;
     }

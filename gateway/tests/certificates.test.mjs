@@ -43,9 +43,9 @@ test('creates persistent root CA and serverAuth leaf; exports only public CA and
 
 test('serializes concurrent initialization and preserves a single root CA',async t=>{
   const f=await fixture(t);
-  const [first,second]=await Promise.all([ensureLocalCertificates(f.config),ensureLocalCertificates(f.config)]);
-  assert.equal(first.caFingerprint,second.caFingerprint);
-  assert.equal(first.leafFingerprint,second.leafFingerprint);
+  const results=await Promise.all(Array.from({length:6},()=>ensureLocalCertificates(f.config)));
+  assert.equal(new Set(results.map(x=>x.caFingerprint)).size,1);
+  assert.equal(new Set(results.map(x=>x.leafFingerprint)).size,1);
   assert.equal(await readFile(join(f.config.dataDir,'tls','.certificate.lock')).then(()=>true,()=>false),false);
 });
 

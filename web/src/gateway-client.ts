@@ -1,0 +1,47 @@
+export type Provider='inventree'|'ai';
+export type GatewaySession={authenticated:true;csrfToken:string;expiresAt:number};
+export type ConnectionStatus={configured:boolean;baseUrl:string;model?:string;tokenConfigured?:boolean;apiKeyConfigured?:boolean;allowInsecureHttpOnPrivateNetwork:boolean;transportMode:'https'|'private-http'|'unconfigured';risk:string|null;updatedAt?:number};
+export type Connections=Record<Provider,ConnectionStatus>;
+export class GatewayError extends Error{constructor(public status:number,public code:string,public correlationId?:string){super('Gateway request failed (HTTP '+status+')')}}
+const root='/api/v1';
+export class GatewayClient{
+ private session:GatewaySession|null=null;
+ onAuthLost?:()=>void;
+ private resuming:Promise<GatewaySession|null>|null=null;
+ constructor(private transport:typeof fetch=(input,init)=>fetch(input,init)){}
+ async request<T>(path:string,method='GET',body?:unknown,signal?:AbortSignal):Promise<T>{
+  if(!path.startsWith(root+'/')||path.includes('#')||!new URL(path,'https://gateway.invalid').pathname.startsWith(root+'/')||new URL(path,'https://gateway.invalid').origin!=='https://gateway.invalid')throw Error('invalid Gateway API route');
+  const headers:Record<string,string>={Accept:'application/json'};
+  if(this.session&&method!=='GET')headers['X-CSRF-Token']=this.session.csrfToken;
+  if(body!==undefined&&!(body instanceof FormData))headers['Content-Type']='application/json';
+  const response=await this.transport(path,{method,headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000),...(body===undefined?{}:{body:body instanceof FormData?body:JSON.stringify(body)})});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok){if(response.status===401){const wasAuthenticated=!!this.session;this.session=null;if(wasAuthenticated)this.onAuthLost?.()}throw new GatewayError(response.status,typeof data?.code==='string'?data.code:'GATEWAY_REQUEST_FAILED',data?.correlationId??data?.requestId)}
+  if(data===null)throw Error('invalid Gateway response');return data as T;
+ }
+ async detect(signal?:AbortSignal){const h=await this.request<{service:string;apiVersion:number}>(root+'/health','GET',undefined,signal);return h.service==='smart-inventory-gateway'&&h.apiVersion===1}
+ setupStatus(){return this.request<{required:boolean}>(root+'/setup/status')}
+ resume(){if(!this.resuming)this.resuming=this.request<GatewaySession|{authenticated:false}>(root+'/auth/session').then(session=>this.session=session.authenticated?session:null).finally(()=>{this.resuming=null});return this.resuming}
+ async login(password:string){const s=await this.request<GatewaySession>(root+'/auth/login','POST',{password});this.session=s;return s}
+ async setup(setupToken:string,password:string){const s=await this.request<GatewaySession>(root+'/setup','POST',{setupToken,password});this.session=s;return s}
+ async logout(){await this.request(root+'/auth/logout','POST',{});this.session=null}
+ connections(){return this.request<Connections>(root+'/admin/connections')}
+ testConnection(provider:Provider){return this.request<{verified:'inventory-read'|'ai-text'}>(root+'/admin/connections/'+provider+'/test','POST',{})}
+ async saveConnection(provider:Provider,baseUrl:string,secret:string,model:string,allowHttp:boolean){
+  const body={baseUrl,allowInsecureHttpOnPrivateNetwork:allowHttp,...(provider==='inventree'?{token:secret}:{apiKey:secret,model})};
+  await this.request(root+'/admin/connections/'+provider,'PUT',body);return this.connections();
+ }
+ async removeConnection(provider:Provider){await this.request(root+'/admin/connections/'+provider,'DELETE');return this.connections()}
+ async all<T>(route:string,query:Record<string,string>={},signal?:AbortSignal):Promise<T[]>{
+  const result:T[]=[];let offset=0,total:number|undefined;
+  for(let page=0;page<100;page++){
+   const q=new URLSearchParams({...query,offset:String(offset),limit:'100'});
+   const data=await this.request<{items:T[];nextOffset:number|null;total:number}>(root+'/'+route+'?'+q,'GET',undefined,signal);
+   if(!Array.isArray(data.items)||!Number.isSafeInteger(data.total)||data.total<0)throw Error('invalid Gateway page');
+   if(total!==undefined&&total!==data.total)throw Error('Gateway pagination changed');total=data.total;result.push(...data.items);if(data.nextOffset===null){if(result.length!==data.total)throw Error('incomplete Gateway page');return result}
+   if(data.nextOffset!==offset+data.items.length||data.nextOffset<=offset)throw Error('invalid Gateway pagination');offset=data.nextOffset;
+  }
+  throw Error('Gateway pagination limit exceeded');
+ }
+}
+export const gatewayClient=new GatewayClient();

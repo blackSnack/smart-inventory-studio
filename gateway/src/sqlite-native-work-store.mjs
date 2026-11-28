@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {snapshotKey} from '../../dist/approved-snapshot.js';
 import {serialize,deserialize} from './sqlite-journal.mjs';
+import {layoutDependencies} from '../../dist/native-layout-migration.js';
 
 const hex=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const validId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
@@ -66,12 +67,52 @@ export class SQLiteNativeWorkStore{
       return row;
     });
   }
-  async savePrepared(raw,productionEvidence){
+  getQueue(scope){
+    if(!validScope(scope))throw Error('invalid native work scope');
+    const row=this.db.prepare('SELECT items_json FROM gateway_native_queues WHERE scope=?').get(scope);
+    return row?deserialize(row.items_json):[];
+  }
+  saveQueue(scope,raw){
+    const items=structuredClone(raw);
+    if(!validScope(scope)||!Array.isArray(items)||!items.length||items.length>1000||items.some(x=>!isRecord(x)||!validId(x.id)||!['receive-existing-part','create-part','enrichment','operation','after-part-create','after-part-enrichment','cabinet-transfer','cabinet-finalize'].includes(x.kind))||new Set(items.map(x=>x.id)).size!==items.length)throw Error('invalid native queue');
+    for(let i=0;i<items.length;i++){
+      const x=items[i],prior=items.slice(0,i);
+      if(layoutDependencies(x).some(id=>!prior.some(p=>p.id===id))||(['after-part-create','after-part-enrichment'].includes(x.kind)&&!prior.some(p=>p.id===x.createId&&p.kind==='create-part')))throw Error('missing prior native operation');
+    }
+    return transact(this.db,()=>{
+      if(this.getQueue(scope).length||this.rows(scope).some(pending)||items.some(x=>this.lookup(x.id)))throw Error('pending native queue or duplicate ID');
+      this.db.prepare('INSERT INTO gateway_native_queues(scope,items_json) VALUES(?,?)').run(scope,encode(items));
+    });
+  }
+  resumeQueue(scope){
+    return transact(this.db,()=>{
+      const items=this.getQueue(scope);while(items.length&&this.readRow(scope,items[0].id)?.state==='verified')items.shift();
+      if(items.length)this.db.prepare('UPDATE gateway_native_queues SET items_json=? WHERE scope=?').run(encode(items),scope);
+      else this.db.prepare('DELETE FROM gateway_native_queues WHERE scope=?').run(scope);
+      return items;
+    });
+  }
+  stopQueue(scope,head){
+    return transact(this.db,()=>{
+      const items=this.getQueue(scope);
+      if(!items.length||items[0].id!==head)throw Error('pending queue changed');
+      const row=this.readRow(scope,head);
+      if(row&&pending(row)){
+        if(row.state!=='prepared')throw Error('pending reserved or reviewed operation must be recovered or stopped first');
+        const next={...row,state:'cancelled'};validateRow(next,scope,head);
+        this.db.prepare('UPDATE gateway_native_work SET state=?,record_json=?,updated_at=? WHERE scope=? AND operation_id=?').run(next.state,encode(next),Date.now(),scope,head);
+      }
+      this.db.prepare('DELETE FROM gateway_native_queues WHERE scope=?').run(scope);
+    });
+  }
+  async savePrepared(raw,productionEvidence,queueItem,requireQueue=false){
     const preparation=structuredClone(raw);validatePreparation(preparation);
     const {scope,id}=preparation,production=scope.startsWith('production:');
     if(production?!isRecord(productionEvidence):productionEvidence!==undefined)throw Error('production evidence must be stored with its exact preparation');
     const row={preparation,state:'prepared',...(production?{productionEvidence:structuredClone(productionEvidence)}:{})};
     return transact(this.db,()=>{
+      const queue=this.getQueue(scope);
+      if(requireQueue&&!queue.length||queue.length&&(!queueItem||queue[0].id!==id||snapshotKey(queue[0])!==snapshotKey(queueItem)))throw Error('pending queue head changed');
       if(this.db.prepare('SELECT 1 FROM gateway_native_work WHERE operation_id=?').get(id)||this.rows(scope).some(pending))throw Error('unresolved native operation or duplicate ID');
       this.db.prepare('INSERT INTO gateway_native_work(scope,operation_id,state,record_json,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(scope,id,row.state,encode(row),Date.now(),Date.now());
       return {id,preparationSha256:bindingHash(preparation)};

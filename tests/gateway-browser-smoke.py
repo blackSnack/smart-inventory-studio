@@ -1,0 +1,162 @@
+"""Actual Gateway HTTPS + packaged-mode PWA against synthetic loopback services only."""
+import base64, hashlib, json, socket, ssl, subprocess, tempfile, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlparse, parse_qs
+from urllib.request import urlopen
+from playwright.sync_api import sync_playwright
+from photo_intake_fixture import label_png, response_label, completion
+
+ROOT=Path(__file__).resolve().parents[1]
+stocks=[{'pk':9,'part':42,'location':2,'quantity':'10','batch':'B1','serial':None,'status':10}]
+locations=[{'pk':1,'name':'Cabinet','parent':None,'structural':True,'external':False},{'pk':2,'name':'A-01','parent':1,'structural':False,'external':False}]
+categories=[{'pk':1,'name':'Root','parent':None,'description':'','structural':True},{'pk':11,'name':'Resistors','parent':1,'description':'','structural':False}]
+templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','model_type':'part.part','enabled':True,'checkbox':False,'choices':'','selectionlist':None}]
+part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','category':11,'active':True,'trackable':False,'virtual':False}
+schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/','/api/parameter/','/api/parameter/template/','/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']}}
+schema['paths']['/api/stock/']['post']={}
+writes=[]; ai_calls=[]; upstream_errors=[]
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def reply(self,data,status=200):
+        payload=json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+    def do_GET(self):
+        try:
+            assert self.headers.get('Authorization')=='Token synthetic-native'
+            path=urlparse(self.path).path;q=parse_qs(urlparse(self.path).query)
+            if path=='/api/':data={'server':'InvenTree','version':'1.7.4','apiVersion':570}
+            elif path=='/api/user/me/':data={'pk':1}
+            elif path=='/api/schema/':data=schema
+            elif path=='/api/stock/location/':data=locations
+            elif path=='/api/part/category/':data=categories
+            elif path=='/api/parameter/template/':data=templates
+            elif path=='/api/part/':data=[part]
+            elif path=='/api/part/42/':data=part
+            elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
+            elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
+            elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
+            else:raise AssertionError(path)
+            self.reply(data)
+        except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
+    def do_POST(self):
+        try:
+            body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if self.path=='/v1/chat/completions':
+                assert self.headers.get('Authorization')=='Bearer synthetic-agent'
+                assert body['model']=='fixture-model';ai_calls.append(body)
+                if isinstance(body['messages'][-1]['content'],list):self.reply(completion(response_label()))
+                else:self.reply(completion('OK'))
+                return
+            assert self.path=='/api/stock/' and self.headers.get('Authorization')=='Token synthetic-native'
+            writes.append(body);row={'pk':100+len(writes),**body,'batch':None,'serial':None,'status':10};stocks.append(row);self.reply([row],201)
+        except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
+
+with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
+    data=Path(tmp)/'data';config=Path(tmp)/'config.json'
+    fixture=ThreadingHTTPServer(('127.0.0.1',0),Fixture);Thread(target=fixture.serve_forever,daemon=True).start()
+    upstream='http://127.0.0.1:'+str(fixture.server_port)
+    with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+    origin='https://127.0.0.1:'+str(port)
+    config.write_text(json.dumps({'host':'127.0.0.1','port':port,'dataDir':str(data),'tls':{'mode':'local-ca'}}))
+    proc=subprocess.Popen(['node',str(ROOT/'gateway/src/server.mjs'),'--config',str(config)],cwd=ROOT,stdout=subprocess.DEVNULL)
+    try:
+        # Validate actual TLS via generated CA. Browser trust exception pins only this
+        # ephemeral leaf public key; no global certificate bypass and no host trust edits.
+        for _ in range(120):
+            try:
+                ca=ssl.create_default_context(cafile=str(data/'tls/root-ca.crt'))
+                with urlopen(origin+'/api/v1/health',context=ca,timeout=1) as resp:assert json.load(resp)['service']=='smart-inventory-gateway'
+                break
+            except (OSError,ValueError):
+                if proc.poll() is not None:raise AssertionError('Gateway exited')
+                time.sleep(.25)
+        else:raise AssertionError('Gateway did not start')
+        pub=subprocess.check_output(['openssl','x509','-in',str(data/'tls/server.crt'),'-pubkey','-noout'])
+        der=subprocess.check_output(['openssl','pkey','-pubin','-outform','DER'],input=pub)
+        pin=base64.b64encode(hashlib.sha256(der).digest()).decode()
+        with sync_playwright() as p:
+            browser=p.chromium.launch(args=['--ignore-certificate-errors-spki-list='+pin])
+            page=browser.new_page(viewport={'width':390,'height':844});page.set_default_timeout(25000)
+            errors=[];off_origin=[];page.on('pageerror',lambda e:errors.append(str(e)))
+            page.on('request',lambda req:off_origin.append(req.url) if req.url.startswith(('http://','https://')) and not req.url.startswith(origin+'/') else None)
+            diagnostics=[]
+            page.on('console',lambda msg:diagnostics.append(msg.type+': '+msg.text) if msg.type=='error' else None)
+            page.on('requestfailed',lambda req:diagnostics.append(req.url+' '+str(req.failure)))
+            page.on('response',lambda res:diagnostics.append(str(res.status)+' '+res.url) if res.status>=400 else None)
+            try:
+                page.goto(origin+'/')
+                page.get_by_label('首次配置令牌').wait_for()
+            except Exception:
+                print('Gateway startup diagnostics:',diagnostics,errors)
+                print('Initial page:',page.locator('body').inner_text()[:1500])
+                raise
+            page.get_by_label('首次配置令牌').fill((data/'setup-token.txt').read_text().strip())
+            page.get_by_label('设置管理员密码').fill('synthetic-admin-password')
+            page.get_by_role('button',name='完成初始化').click()
+            def configure(provider,url,secret):
+                panel=page.get_by_role('heading',name=provider,exact=True).locator('..').locator('..')
+                panel.get_by_role('button',name='配置连接').click()
+                dialog=page.get_by_role('dialog',name='配置 '+provider)
+                dialog.get_by_label('服务地址').fill(url)
+                dialog.get_by_label('API Token' if provider=='InvenTree' else 'API Key').fill(secret)
+                if provider=='AI Agent':dialog.get_by_label('模型或 Agent ID').fill('fixture-model')
+                assert dialog.get_by_role('button',name='保存',exact=True).is_disabled()
+                dialog.get_by_label('我确认此上游位于可信局域网',exact=False).check()
+                dialog.get_by_role('button',name='保存',exact=True).click()
+                dialog.wait_for(state='hidden')
+                panel.get_by_role('button',name='测试连接').click()
+                panel.get_by_text('只读连接通过' if provider=='InvenTree' else '文本连接通过',exact=True).wait_for()
+            configure('InvenTree',upstream+'/','synthetic-native')
+            configure('AI Agent',upstream+'/v1','synthetic-agent')
+            page.get_by_text('已连接 · 只读',exact=True).wait_for()
+            page.get_by_role('button',name='首页',exact=True).click()
+            page.get_by_label('全局库存搜索').fill('R-01')
+            page.get_by_role('button',name='搜索',exact=True).click()
+            page.get_by_text('找到 1 种元件',exact=True).wait_for()
+            page.get_by_text('10 件',exact=True).wait_for()
+            page.get_by_role('button',name='首页',exact=True).click()
+            page.get_by_test_id('receipt-file').set_input_files({'name':'synthetic.png','mimeType':'image/png','buffer':label_png()})
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as recognized:
+                page.get_by_role('button',name='发送照片并获取草稿').click()
+            assert recognized.value.ok,recognized.value.text()
+            assert len(ai_calls)>=2
+            def activate():
+                page.get_by_role('button',name='设置',exact=True).click()
+                page.get_by_text('已连接 · 只读',exact=True).wait_for()
+                page.get_by_label('确认当前配置是独立、可丢弃的回环测试实例').check()
+                page.get_by_role('button',name='验证写入验收权限').click()
+                page.get_by_text('已连接 · 隔离验收',exact=True).wait_for()
+                page.get_by_role('button',name='首页',exact=True).click()
+                page.get_by_role('button',name='已有元件入库',exact=True).click()
+            activate()
+            page.get_by_label('查找真实元件').fill('R-01')
+            page.get_by_role('button',name='搜索',exact=True).click()
+            page.get_by_label('元件',exact=True).select_option('42')
+            page.get_by_label('总入库数量').fill('3')
+            page.get_by_label('库位',exact=True).select_option('2')
+            page.get_by_label('数量',exact=True).fill('3')
+            page.get_by_role('button',name='读取基线并生成审核').click()
+            page.get_by_role('heading',name='本次变更审核').wait_for()
+            assert not writes
+            page.reload();activate()
+            page.get_by_role('button',name='读取并审核下一项').click()
+            page.get_by_role('heading',name='本次变更审核').wait_for()
+            assert page.get_by_role('button',name='确认执行本项').is_disabled()
+            for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                page.get_by_label(label,exact=False).check()
+            page.get_by_role('button',name='确认执行本项').click()
+            page.get_by_text('本项已读回验证。',exact=True).wait_for()
+            assert writes==[{'part':42,'location':2,'quantity':3}]
+            assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
+            assert not off_origin,off_origin
+            assert not errors,errors
+            assert not upstream_errors,upstream_errors
+            browser.close()
+        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume and explicitly approved receipt; synthetic only.')
+    finally:
+        proc.terminate()
+        try:proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:proc.kill();proc.wait()
+        fixture.shutdown();fixture.server_close()

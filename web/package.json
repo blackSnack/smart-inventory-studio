@@ -1,12 +1,14 @@
 {
   "name": "smart-inventory-studio-web",
   "private": true,
-  "version": "0.3.37",
+  "version": "0.3.38",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/pwa.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:gateway": "tsc --noEmit && vite build --mode gateway && node scripts/pwa.mjs --gateway",
+    "build:pages": "tsc --noEmit && vite build --mode pages-demo && node scripts/pwa.mjs"
   },
   "dependencies": {
     "react": "19.3.0",
