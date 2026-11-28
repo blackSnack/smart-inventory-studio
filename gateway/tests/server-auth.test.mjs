@@ -238,7 +238,7 @@ for(const api of [232,570])test('authenticated native receipt prepare/approve/ex
   assert.equal(prepared.status,201,JSON.stringify(prepared.body));assert.equal(prepared.body.executionAllowed,false);assert.equal(prepared.body.preparation.target.apiVersion,legacy?232:undefined);assert.equal(writes.length,0);
   const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
   const executed=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});
-  assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'verified');assert.equal(executed.body.result.status,'verified');assert.equal(writes.length,1);
+  assert.equal(executed.status,200,operation.id+': '+JSON.stringify(executed.body));assert.equal(executed.body.state,'verified',operation.id+': '+JSON.stringify(executed.body));assert.equal(executed.body.result.status,'verified',operation.id+': '+JSON.stringify(executed.body));assert.equal(writes.length,1);
   const status=await call(port,'/api/v1/native/'+encodeURIComponent(input.id),{headers:{Cookie:headers.Cookie},ca:f.ca});assert.equal(status.status,200);assert.equal(status.body.state,'verified');
   const replay=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});assert.equal(replay.status,409);assert.equal(writes.length,1);
   const stoppedInput={...input,id:'stop:'+api},stopped=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input:stoppedInput},headers,ca:f.ca});assert.equal(stopped.status,201,JSON.stringify(stopped.body));
@@ -313,7 +313,7 @@ for(const api of [232,570])test('Gateway native categories/templates/association
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());writes.push({path,method,body});
       if(path==='/api/part/category/'){data={pk:11,...body};categories.push(data)}
       else if(path===templatePath){data={pk:12,...body,...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};templates.push(data)}
-      else if(path==='/api/part/category/parameters/'){data={pk:13,...body,[legacy?'parameter_template':'template']:body.template};relations.push(data)}
+      else if(path==='/api/part/category/parameters/'){data={pk:13,...body};relations.push(data)}
       else if(path==='/api/stock/location/'){data={pk:14,...body,...(legacy?{external:false}:{})};locations.push(data)}
       else if(/^\/api\/stock\/location\/\d+\/$/.test(path)&&method==='PATCH'){data=locations.find(x=>x.pk===Number(path.split('/').at(-2)));data.name=body.name}
       else if(path===metadataPath&&method==='PATCH'){metadata=body.metadata;data={metadata}}
