@@ -42,7 +42,7 @@ class Gateway(BaseHTTPRequestHandler):
    requests.append('valid-photo-post')
    if len(requests)==1:
     self.send_response(503);self.cors();self.end_headers();return
-    if len(requests)==3:
+   if len(requests)==3:
     draft={'kind':'multiple','readability':'partial','rawText':'Two separate packages visible in one synthetic photo','parameters':{},'packages':[
      {'readability':'clear','rawText':'YAGEO RC0603FR-0710KL 10kΩ 0603 10 PCS 贴片电阻','name':'YAGEO resistor','manufacturer':'YAGEO','mpn':'RC0603FR-0710KL','supplier':None,'sku':None,'category':'resistor.smd','parameters':{'resistance':'10kΩ','package':'0603'}},
      {'readability':'partial','rawText':'NOBRAND-001 0603 20 PCS','name':'NOBRAND-001','manufacturer':None,'mpn':'NOBRAND-001','supplier':None,'sku':None,'category':'resistor.smd','parameters':{'package':'0603'}}
