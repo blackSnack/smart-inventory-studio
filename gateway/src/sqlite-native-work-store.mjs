@@ -9,8 +9,9 @@ const bindingHash=preparation=>createHash('sha256').update(snapshotKey(preparati
 const pending=row=>['prepared','reviewed','sent','unknown'].includes(row.state)||row.state==='blocked'&&row.ackBinding!==undefined;
 const validResult=r=>r&&['verified','unknown','blocked'].includes(r.status)&&typeof r.reason==='string'&&r.reason.trim().length>0&&r.reason.length<=4096&&r.serverAuditRequired===true&&r.productionWriteAllowed===false;
 function validatePreparation(p){
-  const scope=typeof p?.scope==='string'?p.scope.match(/^(disposable|production):(https?:\\/\\/.+)$/):null;
-  if(!p||!validId(p.id)||!scope||!validScope(p.scope)||p.prepared?.value?.base!==scope[2]||p.executionAllowed!==false||!hex(p.catalogHash)||
+  const mode=typeof p?.scope==='string'?(p.scope.startsWith('disposable:')?'disposable':p.scope.startsWith('production:')?'production':null):null;
+  const base=mode?p.scope.slice(mode.length+1):'';
+  if(!p||!validId(p.id)||!mode||!(base.startsWith('https://')||base.startsWith('http://'))||!validScope(p.scope)||p.prepared?.value?.base!==base||p.executionAllowed!==false||!hex(p.catalogHash)||
     p.input?.id!==p.id||p.input?.kind!==p.prepared?.kind||!hex(p.target?.schemaSha256)||
     p.target.schemaSha256!==p.prepared?.value?.schemaSha256||p.target.apiVersion!==p.prepared?.value?.apiVersion||
     !/^[1-9]\d{0,15}$/.test(p.target.actorId??'')||
