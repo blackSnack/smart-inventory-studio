@@ -33,7 +33,15 @@ The root CA is persistent for 10 years. Server leaves are valid for 397 days and
 
 ## Current deployment boundary
 
-This increment still binds loopback only and exposes health, first-run setup, login/session/logout and authenticated upstream configuration endpoints. It does not yet expose LAN, PWA, Inventory/AI provider calls or business operations. Those remain #164, #166–#169 and #171. Upstream URLs must use HTTPS until the separately reviewed private-LAN HTTP policy in #171 is implemented and explicitly enabled.
+This increment still binds loopback only and exposes health, first-run setup, login/session/logout and authenticated upstream configuration endpoints. It does not yet expose LAN, PWA, Inventory/AI provider calls or business operations. Those remain #164, #166–#169 and #171. Upstream business traffic is not yet exposed; the private-LAN HTTP policy described below must be reviewed before deployment and explicitly enabled per configured upstream.
+
+## Upstream transport policy (#171)
+
+HTTPS is the default and always validates the upstream certificate and hostname. The Gateway's local CA secures the browser-to-Gateway hop only; it does not secure an HTTP upstream or automatically become an upstream trust root.
+
+An authenticated administrator can explicitly save `allowInsecureHttpOnPrivateNetwork: true` together with the exact provider configuration on the existing CSRF-protected admin connection PUT endpoint. Omission defaults to false on every replacement; consent is not shared between Inventory and AI. HTTP is unencrypted and may expose credentials and business data to other parties on the LAN. Use only a trusted operator-controlled private/loopback network. Never opt in for a public, link-local, metadata or unspecified destination. The authenticated connection status reports the configured transport mode, consent flag and risk; it is not a successful connectivity test.
+
+Server code uses `createUpstreamClient(provider, connection)` in `src/upstream-client.mjs`, with `request(fixedPath, {method, query, signal, body})`. The client returns a bounded Fetch-compatible Response; Inventory currently permits only fixed GET endpoints and AI only the completion POST endpoint. Every request validates all DNS answers and pins one address for the socket; redirects and socket reuse are disabled, errors are sanitized, and TLS verification is never bypassed. Do not expose this as a generic proxy. No business routes or write authorization are added by #171. #166/#167 must wire the server-side adapters to this transport; #169 must display the explicit consent/risk in the same-origin PWA settings.
 
 ## Tests
 
