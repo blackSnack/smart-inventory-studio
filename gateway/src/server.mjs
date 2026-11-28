@@ -7,6 +7,7 @@ import {ensureLocalCertificates} from './certificates.mjs';
 import {GatewayStore} from './gateway-store.mjs';
 import {handleInventoryReadRequest} from './inventory-read-routes.mjs';
 import {handleAiDraftRequest} from './ai-draft-routes.mjs';
+import {handleNativeOperationRequest} from './native-operation-routes.mjs';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const SESSION_COOKIE='gateway_session';
@@ -117,6 +118,7 @@ async function handleRequest(req,res,store) {
     const url=new URL(req.url??'/', 'https://'+host);
     if(await handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
+    if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(url.search||url.hash)throw new HttpError(404,'NOT_FOUND','Not found');
     const path=url.pathname;
 

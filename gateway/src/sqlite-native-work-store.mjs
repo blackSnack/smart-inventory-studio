@@ -75,6 +75,23 @@ export class SQLiteNativeWorkStore{
   async get(scope,id){const row=this.readRow(scope,id);return row?.approval?structuredClone(row):undefined}
   async list(scope){return this.rows(scope).filter(r=>r.approval).map(r=>structuredClone(r))}
   async status(scope,id){const row=this.readRow(scope,id);return row?structuredClone(row):undefined}
+  lookup(id){
+    if(!validId(id))throw Error('invalid native operation ID');
+    const rows=this.db.prepare('SELECT scope,state,record_json,created_at,updated_at FROM gateway_native_work WHERE operation_id=? ORDER BY created_at').all(id);
+    if(rows.length>1)throw Error('native operation ID is ambiguous across upstream scopes');
+    if(!rows.length)return undefined;
+    const item=rows[0],row=deserialize(item.record_json);validateRow(row,item.scope,id);
+    if(row.state!==item.state)throw Error('native journal state mismatch');
+    return {...structuredClone(row),scope:item.scope,createdAt:item.created_at,updatedAt:item.updated_at};
+  }
+  listAll(limit=500){
+    if(!Number.isInteger(limit)||limit<1||limit>1000)throw Error('invalid native journal limit');
+    return this.db.prepare('SELECT scope,operation_id,state,record_json,created_at,updated_at FROM gateway_native_work ORDER BY updated_at DESC,operation_id LIMIT ?').all(limit).map(item=>{
+      const row=deserialize(item.record_json);validateRow(row,item.scope,item.operation_id);
+      if(row.state!==item.state)throw Error('native journal state mismatch');
+      return {...structuredClone(row),scope:item.scope,createdAt:item.created_at,updatedAt:item.updated_at};
+    });
+  }
   change(scope,id,fn){
     return transact(this.db,()=>{
       const row=this.readRow(scope,id);if(!row)throw Error('native operation not found');

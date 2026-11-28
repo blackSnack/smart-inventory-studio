@@ -1,0 +1,127 @@
+import {readFile} from 'node:fs/promises';
+import {BrowserNativeWorkflow,browserPreparationHash} from '../../dist/browser-native-workflow.js';
+import {validateCatalog} from '../../dist/catalog.js';
+import {authorizeProductionNativeTarget} from '../../dist/native-production-authorization.js';
+import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-client.mjs';
+
+const MAX_BODY=64*1024,MAX_RESPONSE=16*1024*1024;
+const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
+const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}(?:\/(?:execute|recover|stop))?)?$/;
+const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
+const fail=(status,code,message)=>new NativeRouteError(status,code,message);
+export class NativeRouteError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code}}
+export const isNativeOperationPath=path=>pathPattern.test(path);
+function exactKeys(value,allowed,required=[]){return object(value)&&Object.keys(value).every(k=>allowed.includes(k))&&required.every(k=>Object.hasOwn(value,k))}
+async function readBody(req){
+  if(String(req.headers['content-type']??'').split(';')[0].trim().toLowerCase()!=='application/json')throw fail(415,'UNSUPPORTED_MEDIA_TYPE','JSON request body required');
+  const declared=req.headers['content-length'];if(declared!==undefined&&(!/^\d+$/.test(String(declared))||Number(declared)>MAX_BODY))throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');
+  const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY)throw fail(413,'BODY_TOO_LARGE','Native operation request exceeds its limit');chunks.push(chunk)}
+  let value;try{value=JSON.parse(Buffer.concat(chunks,size).toString('utf8'))}catch{throw fail(400,'INVALID_JSON','Invalid native operation request')}
+  if(!object(value))throw fail(400,'INVALID_JSON','JSON object required');return value;
+}
+function context(body,mode){
+  if(mode==='disposable'){if(body.disposableConfirmed!==true||Object.hasOwn(body,'productionEvidence')||Object.hasOwn(body,'productionActivationConfirmed'))throw fail(403,'DISPOSABLE_CONFIRMATION_REQUIRED','Explicit disposable-instance confirmation required');return {disposableConfirmed:true}}
+  if(mode==='production'){if(body.productionActivationConfirmed!==true||!object(body.productionEvidence))throw fail(403,'PRODUCTION_GATE_REQUIRED','Production activation and reviewed deployment evidence are required');return {productionActivationConfirmed:true,productionEvidence:body.productionEvidence}}
+  throw fail(400,'INVALID_OPERATION_MODE','Unknown native operation mode');
+}
+function requestBridge(baseUrl,transport,outerSignal){
+  const base=new URL(baseUrl);
+  return async(input,init={})=>{
+    if(typeof input!=='string'&&!(input instanceof URL))throw fail(502,'NATIVE_SCOPE_REJECTED','Native request scope rejected');
+    const url=new URL(input,base);
+    if(url.origin!==base.origin||!url.pathname.startsWith(base.pathname)||url.pathname===base.pathname||url.username||url.password||url.hash||(init.redirect!==undefined&&init.redirect!=='error'))throw fail(502,'NATIVE_SCOPE_REJECTED','Native request scope rejected');
+    const path=url.pathname.slice(base.pathname.length),method=init.method??'GET',signal=init.signal?AbortSignal.any([outerSignal,init.signal]):outerSignal;
+    if(method==='GET'){
+      if(init.body!==undefined)throw fail(502,'NATIVE_SCOPE_REJECTED','Native read request body rejected');
+      const query=new URLSearchParams(url.search),pairs=[...query];if(new Set(pairs.map(x=>x[0])).size!==pairs.length)throw fail(502,'NATIVE_SCOPE_REJECTED','Duplicate native query rejected');
+      return transport.request(path,{method,signal,...(pairs.length?{query}:{})});
+    }
+    if(!['POST','PATCH'].includes(method)||url.search||typeof init.body!=='string')throw fail(502,'NATIVE_SCOPE_REJECTED','Native mutation scope rejected');
+    return transport.request(path,{method,body:init.body,signal});
+  };
+}
+async function openWorkflow(connection,mode,contextValue,signal){
+  const catalog=validateCatalog(JSON.parse(await readFile(catalogUrl,'utf8'))),options={timeoutMs:20000,maxResponseBytes:MAX_RESPONSE};
+  if(mode==='disposable'){
+    const transport=createNativeOperationClient(connection,{disposableConfirmed:true},options);
+    return BrowserNativeWorkflow.open(connection.baseUrl,connection.token,catalog,requestBridge(connection.baseUrl,transport,signal));
+  }
+  const target=await authorizeProductionNativeTarget(connection.baseUrl,catalog,contextValue.productionEvidence,true);
+  const transport=createNativeOperationClient(connection,{productionTarget:target},options);
+  return BrowserNativeWorkflow.openProduction(connection.baseUrl,connection.token,catalog,contextValue.productionEvidence,true,requestBridge(connection.baseUrl,transport,signal));
+}
+function modeOf(scope){
+  if(typeof scope!=='string')throw fail(409,'NATIVE_SCOPE_MISMATCH','Stored operation scope is invalid');
+  if(scope.startsWith('disposable:'))return 'disposable';if(scope.startsWith('production:'))return 'production';
+  throw fail(409,'NATIVE_SCOPE_MISMATCH','Stored operation scope is invalid');
+}
+function connectionFor(store,row){
+  const connection=store.connection('inventree');if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
+  const mode=modeOf(row.scope),base=normalizeUpstreamBase(connection.baseUrl,connection.allowInsecureHttpOnPrivateNetwork??false);
+  if(row.scope!==mode+':'+base)throw fail(409,'NATIVE_TARGET_CHANGED','Inventory connection changed; restore the reviewed target before recovery');
+  return {connection,mode};
+}
+function approval(value,mode){
+  const keys=['preparationSha256','disposableConfirmed','productionConfirmed','productionEvidenceSha256','visibilityConfirmed','exclusiveConfirmed','identityAndPhysicalConfirmed','sourceAndMappingConfirmed','writeAuthorized'];
+  if(!exactKeys(value,keys,['preparationSha256','visibilityConfirmed','exclusiveConfirmed','identityAndPhysicalConfirmed','sourceAndMappingConfirmed','writeAuthorized'])||!/^[a-f0-9]{64}$/.test(value.preparationSha256)||[value.visibilityConfirmed,value.exclusiveConfirmed,value.identityAndPhysicalConfirmed,value.sourceAndMappingConfirmed,value.writeAuthorized].some(x=>x!==true))throw fail(400,'INVALID_APPROVAL','Exact native operation approval is required');
+  if(mode==='disposable'?(value.disposableConfirmed!==true||value.productionConfirmed!==undefined||value.productionEvidenceSha256!==undefined):(value.productionConfirmed!==true||!/^[a-f0-9]{64}$/.test(value.productionEvidenceSha256??'')||value.disposableConfirmed!==undefined))throw fail(403,'NATIVE_APPROVAL_REJECTED','Approval does not match the reviewed target mode');
+  return value;
+}
+function statusRecord(record){
+  return {id:record.preparation.id,scope:record.scope,mode:modeOf(record.scope),state:record.state,kind:record.preparation.input.kind,preparation:record.preparation,approval:record.approval??null,ack:record.ack??null,result:record.result??null,createdAt:record.createdAt,updatedAt:record.updatedAt};
+}
+export async function handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}){
+  if(!isNativeOperationPath(url.pathname))return false;
+  const controller=new AbortController(),close=()=>{if(!res.writableEnded)controller.abort()};res.once('close',close);
+  try{
+    if(url.search||url.hash)throw fail(400,'INVALID_QUERY','Native operation routes do not accept URL query parameters');
+    requireSession(req,store,req.method!=='GET');
+    const path=url.pathname.slice('/api/v1/native'.length),work=store.nativeWorkStore();
+    if(req.method==='GET'&&path===''){
+      const items=work.listAll(500).map(row=>({id:row.preparation.id,scope:row.scope,mode:modeOf(row.scope),state:row.state,kind:row.preparation.input.kind,result:row.result??null,createdAt:row.createdAt,updatedAt:row.updatedAt}));
+      send(res,200,{items});return true;
+    }
+    if(req.method==='POST'&&path==='/prepare'){
+      const body=await readBody(req);
+      if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed'],['mode','input']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native preparation request');
+      const selected=context(body,body.mode),connection=store.connection('inventree');
+      if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
+      const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
+      const resolved=await runner.resolveQueueItem(body.input,work),prepared=await runner.prepare(resolved);
+      const saved=await work.savePrepared(prepared),preparationSha256=await browserPreparationHash(prepared);
+      if(saved.preparationSha256!==preparationSha256)throw fail(500,'NATIVE_JOURNAL_MISMATCH','Prepared operation binding mismatch');
+      send(res,201,{id:prepared.id,mode:runner.mode,preparationSha256,preparation:prepared,executionAllowed:false});return true;
+    }
+    const match=path.match(/^\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})(?:\/(execute|recover|stop))?$/);
+    if(!match)throw fail(404,'NOT_FOUND','Native operation not found');
+    const id=match[1],action=match[2]??'status',record=work.lookup(id);if(!record)throw fail(404,'NATIVE_OPERATION_NOT_FOUND','Native operation not found');
+    if(action==='status'){if(req.method!=='GET')throw fail(405,'METHOD_NOT_ALLOWED','Use GET for native operation status');send(res,200,statusRecord(record));return true}
+    if(req.method!=='POST')throw fail(405,'METHOD_NOT_ALLOWED','Native operation actions require POST');
+    const body=await readBody(req);
+    if(action==='stop'){
+      if(!exactKeys(body,[]))throw fail(400,'INVALID_OPERATION_REQUEST','Stop request body must be empty');
+      await work.abandonUnsent(record.scope,id);send(res,200,statusRecord(work.lookup(id)));return true;
+    }
+    if(action==='execute'){
+      if(!exactKeys(body,['approval','disposableConfirmed','productionEvidence','productionActivationConfirmed'],['approval']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native execution request');
+      const approved=approval(body.approval,modeOf(record.scope)),preparation=await work.getPrepared(record.scope,id);
+      if(!preparation)throw fail(409,'NATIVE_OPERATION_NOT_PREPARED','Native operation is no longer awaiting approval');
+      const {connection,mode}=connectionFor(store,record),selected=context(body,mode),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      if(runner.scope!==record.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native operation target changed');
+      const result=await runner.execute(preparation,approved,work);send(res,200,{...statusRecord(work.lookup(id)),result});return true;
+    }
+    if(action==='recover'){
+      if(!exactKeys(body,['disposableConfirmed','productionEvidence','productionActivationConfirmed'],[]))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native recovery request');
+      if(['prepared','cancelled','verified'].includes(record.state))throw fail(409,'NATIVE_OPERATION_NOT_PENDING','Native operation is not awaiting recovery');
+      const {connection,mode}=connectionFor(store,record),selected=context(body,mode),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      if(runner.scope!==record.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native operation target changed');
+      const result=await runner.recover(id,work);send(res,200,{...statusRecord(work.lookup(id)),result});return true;
+    }
+  }catch(error){
+    const authMessages={AUTH_REQUIRED:[401,'Administrator authentication required'],ORIGIN_REJECTED:[403,'Same-origin request required'],CSRF_REJECTED:[403,'Invalid CSRF token']},auth=Object.hasOwn(authMessages,error?.code)?authMessages[error.code]:null;
+    let mapped=error instanceof NativeRouteError?error:auth?fail(auth[0],error.code,auth[1]):null;
+    if(!mapped){const message=String(error?.message??'');if(/ambiguous/.test(message)||/pending|duplicate ID|journal conflict/.test(message))mapped=fail(409,'NATIVE_OPERATION_CONFLICT','Another native operation is pending or this operation ID is already used');else if(/approval|confirmation|production|catalog v1\.0/.test(message))mapped=fail(403,'NATIVE_APPROVAL_REJECTED','Native operation approval or production gate rejected');else mapped=fail(502,'NATIVE_OPERATION_FAILED','Native operation could not be completed; inspect its correlated status before retrying')}
+    if(!res.destroyed&&!res.headersSent)send(res,mapped.status,{code:mapped.code,message:mapped.message,correlationId:requestId});
+  }finally{res.off('close',close)}
+  return true;
+}

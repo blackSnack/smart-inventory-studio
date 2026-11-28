@@ -8,6 +8,7 @@ import {request} from 'node:https';
 import {createServer as createSyntheticUpstream} from 'node:http';
 import {createGateway} from '../src/server.mjs';
 import {loadConfig} from '../src/config.mjs';
+import {browserPreparationHash} from '../../dist/browser-native-workflow.js';
 
 const openssl=process.env.GATEWAY_TEST_OPENSSL||process.env.GATEWAY_OPENSSL||(process.platform==='win32'?'openssl.exe':'openssl');
 function run(directory,args){execFileSync(openssl,args,{cwd:directory,stdio:'pipe',windowsHide:true})}
@@ -199,4 +200,81 @@ test('authenticated AI routes use the actual transport and bounded multipart wit
   const resultPhoto=await call(port,'/api/v1/photo-intake/recognize',{method:'POST',headers:{...headers,'Content-Type':encoded.headers.get('content-type')},body:Buffer.from(await encoded.arrayBuffer()),ca:f.ca});
   assert.equal(resultPhoto.status,200,JSON.stringify(resultPhoto.body));assert.equal(resultPhoto.body.evidence.quantity,10);assert.equal(resultPhoto.body.writeEnabled,false);
   assert.equal(hits,2);
+});
+
+
+for(const api of [232,570])test('authenticated native receipt prepare/approve/execute/stop API '+api,async t=>{
+  const f=await fixture(t),server=await createGateway(f.config),legacy=api===232;
+  const stock=[{pk:9,part:42,location:2,quantity:'10',batch:'B',serial:null,status:10}],writes=[];
+  const schema={openapi:'3.0.3',paths:{'/api/part/{id}/':{get:{}},'/api/stock/location/':{get:{}},'/api/stock/':{get:{},post:{}},...(legacy?{'/api/stock/location/{id}/':{get:{}}}:{})}};
+  const upstream=createSyntheticUpstream(async(req,res)=>{
+    assert.equal(req.headers.authorization,'Token synthetic-inventory-token');
+    const u=new URL(req.url,'http://127.0.0.1'),method=req.method;let data;
+    if(u.pathname==='/api/')data={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api};
+    else if(u.pathname==='/api/user/me/')data={pk:1};
+    else if(u.pathname==='/api/schema/')data=schema;
+    else if(u.pathname==='/api/part/42/')data={pk:42,name:'Fixture part',IPN:'P42',category:11,active:true,trackable:false,virtual:false};
+    else if(u.pathname==='/api/stock/location/')data=[{pk:1,name:'Root',parent:null,structural:true,external:false},{pk:2,name:'Shelf',parent:1,structural:false,external:false}];
+    else if(legacy&&/^\/api\/stock\/location\/[12]\/$/.test(u.pathname))data=[{pk:1,name:'Root',parent:null,structural:true,external:false},{pk:2,name:'Shelf',parent:1,structural:false,external:false}].find(x=>String(x.pk)===u.pathname.split('/')[4]);
+    else if(u.pathname==='/api/stock/'&&method==='GET'){assert.equal(u.searchParams.get('location'),'2');assert.equal(u.searchParams.get('cascade'),'false');data=stock}
+    else if(u.pathname==='/api/stock/'&&method==='POST'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());writes.push(body);
+      const created={pk:10+stock.length,...body,batch:null,serial:null,status:10};stock.push(created);
+      res.writeHead(201,{'Content-Type':'application/json'});res.end(JSON.stringify(legacy?created:[created]));return;
+    }else{res.writeHead(404);res.end();return}
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));
+  });
+  t.after(async()=>{for(const s of [server,upstream]){s.closeAllConnections();await new Promise(resolve=>s.close(resolve))}await rm(f.directory,{recursive:true,force:true})});
+  await Promise.all([server,upstream].map(s=>new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve)})));
+  const port=server.address().port,origin='https://127.0.0.1:'+port;
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password:'a-long-local-admin-password'},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  assert.equal((await call(port,'/api/v1/admin/connections/inventree',{method:'PUT',headers,ca:f.ca,body:{baseUrl:'http://127.0.0.1:'+upstream.address().port,token:'synthetic-inventory-token',allowInsecureHttpOnPrivateNetwork:true}})).status,200);
+  const input={id:'receipt:'+api,kind:'receive-existing-part',payload:{partId:'42',locationId:'2',quantity:3}},route='/api/v1/native/prepare';
+  assert.equal((await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},headers:{Origin:origin,Cookie:headers.Cookie},ca:f.ca})).status,403);
+  assert.equal((await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},ca:f.ca})).status,401);
+  const denied=await call(port,route,{method:'POST',body:{mode:'disposable',input},headers,ca:f.ca});assert.equal(denied.status,403);
+  const prepared=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},headers,ca:f.ca});
+  assert.equal(prepared.status,201,JSON.stringify(prepared.body));assert.equal(prepared.body.executionAllowed,false);assert.equal(prepared.body.preparation.target.apiVersion,legacy?232:undefined);assert.equal(writes.length,0);
+  const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
+  const executed=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});
+  assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'verified');assert.equal(executed.body.result.status,'verified');assert.equal(writes.length,1);
+  const status=await call(port,'/api/v1/native/'+encodeURIComponent(input.id),{headers:{Cookie:headers.Cookie},ca:f.ca});assert.equal(status.status,200);assert.equal(status.body.state,'verified');
+  const replay=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});assert.equal(replay.status,409);assert.equal(writes.length,1);
+  const stoppedInput={...input,id:'stop:'+api},stopped=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input:stoppedInput},headers,ca:f.ca});assert.equal(stopped.status,201,JSON.stringify(stopped.body));
+  const stop=await call(port,'/api/v1/native/'+encodeURIComponent(stoppedInput.id)+'/stop',{method:'POST',body:{},headers,ca:f.ca});assert.equal(stop.status,200);assert.equal(stop.body.state,'cancelled');assert.equal(writes.length,1);
+  const listed=await call(port,'/api/v1/native',{headers:{Cookie:headers.Cookie},ca:f.ca});assert.equal(listed.status,200);assert.equal(listed.body.items.length,2);
+  const prod=await call(port,route,{method:'POST',body:{mode:'production',productionActivationConfirmed:true,productionEvidence:{},input:{...input,id:'prod:'+api}},headers,ca:f.ca});assert.equal(prod.status,403);assert.equal(writes.length,1);
+});
+test('native lost acknowledgement is durably unknown and recovery never replays a write',async t=>{
+  const f=await fixture(t),server=await createGateway(f.config),stock=[{pk:9,part:42,location:2,quantity:'10',batch:'B',serial:null,status:10}],writes=[];
+  const schema={openapi:'3.0.3',paths:{'/api/part/{id}/':{get:{}},'/api/stock/location/':{get:{}},'/api/stock/':{get:{},post:{}}}};let loseNext=true;
+  const upstream=createSyntheticUpstream(async(req,res)=>{
+    assert.equal(req.headers.authorization,'Token synthetic-inventory-token');const u=new URL(req.url,'http://127.0.0.1'),method=req.method;let data;
+    if(u.pathname==='/api/')data={server:'InvenTree',version:'1.7.4',apiVersion:570};
+    else if(u.pathname==='/api/user/me/')data={pk:1};
+    else if(u.pathname==='/api/schema/')data=schema;
+    else if(u.pathname==='/api/part/42/')data={pk:42,name:'Fixture part',IPN:'P42',category:11,active:true,trackable:false,virtual:false};
+    else if(u.pathname==='/api/stock/location/')data=[{pk:1,name:'Root',parent:null,structural:true},{pk:2,name:'Shelf',parent:1,structural:false}];
+    else if(u.pathname==='/api/stock/'&&method==='GET')data=stock;
+    else if(u.pathname==='/api/stock/'&&method==='POST'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());writes.push(body);stock.push({pk:10,...body,batch:null,serial:null,status:10});
+      if(loseNext){loseNext=false;req.socket.destroy();return}
+      res.writeHead(201,{'Content-Type':'application/json'});res.end(JSON.stringify([{pk:10,...body,batch:null,serial:null,status:10}]));return;
+    }else{res.writeHead(404);res.end();return}
+    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(data));
+  });
+  t.after(async()=>{for(const s of [server,upstream]){s.closeAllConnections();await new Promise(resolve=>s.close(resolve))}await rm(f.directory,{recursive:true,force:true})});
+  await Promise.all([server,upstream].map(s=>new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve)})));
+  const port=server.address().port,origin='https://127.0.0.1:'+port;
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password:'a-long-local-admin-password'},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  assert.equal((await call(port,'/api/v1/admin/connections/inventree',{method:'PUT',headers,ca:f.ca,body:{baseUrl:'http://127.0.0.1:'+upstream.address().port,token:'synthetic-inventory-token',allowInsecureHttpOnPrivateNetwork:true}})).status,200);
+  const input={id:'lost-ack',kind:'receive-existing-part',payload:{partId:'42',locationId:'2',quantity:3}};
+  const prepared=await call(port,'/api/v1/native/prepare',{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input}});assert.equal(prepared.status,201,JSON.stringify(prepared.body));
+  const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
+  const executed=await call(port,'/api/v1/native/lost-ack/execute',{method:'POST',headers,ca:f.ca,body:{approval,disposableConfirmed:true}});
+  assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'unknown');assert.equal(writes.length,1);
+  const recovered=await call(port,'/api/v1/native/lost-ack/recover',{method:'POST',headers,ca:f.ca,body:{disposableConfirmed:true}});
+  assert.equal(recovered.status,200,JSON.stringify(recovered.body));assert.equal(recovered.body.state,'unknown');assert.equal(writes.length,1);
 });

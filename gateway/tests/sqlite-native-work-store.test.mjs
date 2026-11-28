@@ -41,6 +41,7 @@ for(const legacy of [false,true])test('server-owned immutable preparation and du
   const p=await runner.prepare(input),a=await approval(p);
   await assert.rejects(runner.execute(p,a,db.store()),/not found/);
   const saved=await db.store().savePrepared(p);assert.equal(saved.preparationSha256,a.preparationSha256);
+  assert.equal(db.store().lookup(input.id).state,'prepared');assert.equal(db.store().listAll().length,1);
   assert.equal(f.writes.length,0);
   await db.restart();
   const restored=await db.store().getPrepared(runner.scope,input.id);
