@@ -235,7 +235,7 @@ for(const api of [232,570])test('authenticated native receipt prepare/approve/ex
   assert.equal((await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},ca:f.ca})).status,401);
   const denied=await call(port,route,{method:'POST',body:{mode:'disposable',input},headers,ca:f.ca});assert.equal(denied.status,403);
   const prepared=await call(port,route,{method:'POST',body:{mode:'disposable',disposableConfirmed:true,input},headers,ca:f.ca});
-  assert.equal(prepared.status,201,JSON.stringify(prepared.body));assert.equal(prepared.body.executionAllowed,false);assert.equal(prepared.body.preparation.target.apiVersion,legacy?232:undefined);assert.equal(writes.length,0);
+  assert.equal(prepared.status,201,operation.id+': '+JSON.stringify(prepared.body)+' upstream='+JSON.stringify(seen));assert.equal(prepared.body.executionAllowed,false);assert.equal(prepared.body.preparation.target.apiVersion,legacy?232:undefined);assert.equal(writes.length,0);
   const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
   const executed=await call(port,'/api/v1/native/'+encodeURIComponent(input.id)+'/execute',{method:'POST',body:{approval,disposableConfirmed:true},headers,ca:f.ca});
   assert.equal(executed.status,200,JSON.stringify(executed.body));assert.equal(executed.body.state,'verified');assert.equal(executed.body.result.status,'verified');assert.equal(writes.length,1);
@@ -288,13 +288,14 @@ for(const api of [232,570])test('Gateway native categories/templates/association
   const relations=[{pk:4,category:5,[legacy?'parameter_template':'template']:3,default_value:'12'}];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,...(legacy?{external:false}:{})},{pk:2,name:'A',parent:1,structural:false,...(legacy?{external:false}:{})},{pk:3,name:'B',parent:1,structural:false,...(legacy?{external:false}:{})}];
   const metadataPath=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
+  const seen=[];
   const stock={pk:9,part:42,location:2,quantity:'10.2500',batch:'B1',serial:null,status:10,supplier_part:5,purchase_order:6,sales_order:null,owner:null,customer:null,parent:null,belongs_to:null,consumed_by:null,packaging:'bag',expiry_date:null,allocated:'0',in_stock:true,is_building:false,child_items:0,installed_items:0};
   const dest={...stock,pk:10,location:3,quantity:'1.00',batch:'B2'},stocks=[structuredClone(stock),structuredClone(dest)],writes=[];
   let metadata={other:4};
   const schema={openapi:'3.0.3',paths:{'/api/part/category/':{get:{},post:{}},[templatePath]:{get:{},post:{}},'/api/part/category/parameters/':{get:{},post:{}},'/api/stock/location/':{get:{},post:{}},'/api/stock/location/{id}/':{get:{},patch:{}},[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/']:{get:{},patch:{}},'/api/stock/':{get:{}},'/api/stock/transfer/':{post:{}}}};
   const upstream=createSyntheticUpstream(async(req,res)=>{
     assert.equal(req.headers.authorization,'Token synthetic-inventory-token');
-    const u=new URL(req.url,'http://127.0.0.1'),method=req.method,path=u.pathname;let data;
+    const u=new URL(req.url,'http://127.0.0.1'),method=req.method,path=u.pathname;seen.push(method+' '+path+u.search);let data;
     if(path==='/api/')data={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api};
     else if(path==='/api/user/me/')data={pk:1};
     else if(path==='/api/schema/')data=schema;
