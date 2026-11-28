@@ -63,6 +63,19 @@ for(let attempt=0;attempt<40;attempt++){
     if(result.status!==200)throw new Error("unexpected health status "+result.status);
     const payload=JSON.parse(result.body);
     if(payload.service!=="smart-inventory-gateway"||payload.status!=="ok")throw new Error("invalid health payload");
+    const get=path=>new Promise((resolve,reject)=>{
+      const req=https.get({hostname:"127.0.0.1",port,path,ca,timeout:1500},res=>{
+        let body="";res.setEncoding("utf8");res.on("data",chunk=>body+=chunk);
+        res.on("end",()=>resolve({status:res.statusCode,body,headers:res.headers}));
+      });
+      req.on("error",reject);req.on("timeout",()=>req.destroy(new Error("PWA smoke timeout")));
+    });
+    const home=await get("/");
+    if(home.status!==200||!home.body.includes('<div id="root">')||!String(home.headers["content-security-policy"]).includes("connect-src 'self'"))throw new Error("packaged PWA shell or same-origin CSP missing");
+    const manifest=await get("/manifest.webmanifest");
+    if(manifest.status!==200||!String(manifest.headers["content-type"]).includes("manifest"))throw new Error("packaged PWA manifest missing");
+    const worker=await get("/sw.js");
+    if(worker.status!==200)throw new Error("packaged service worker missing");
     process.exit(0);
   }catch(error){lastError=error;await new Promise(resolve=>setTimeout(resolve,500));}
 }

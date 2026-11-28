@@ -48,6 +48,10 @@ Server code uses `createUpstreamClient(provider, connection)` in `src/upstream-c
 - `GET /api/v1/capabilities`, `/parts`, `/parts/:id`, `/categories`, `/parameters`, `/locations`, `/stock`, `/search`, `/metadata`: bounded normalized DTOs using API 232/570; no write capability. List routes accept `limit` (1–100) and `offset`. `parts/search` accept `q`; stock requires exactly one of `partId` or `locationId`; metadata requires `locationId`.
 - `POST /api/v1/photo-intake/recognize`: multipart `photo` (one JPEG/PNG/WebP, max 8 MiB) and optional JSON `codes`. `POST /api/v1/photo-intake/match`: reviewed identity fields only (`name`, `manufacturer`, `mpn`, `supplier`, `sku`, `category`); queries complete association indexes and returns candidates, never a write authorization. `POST /api/v1/enrichment/suggest`: catalog field suggestions only; no independently verified retrieval capability, no generated source links. All POST routes require same-origin session and CSRF. Errors contain sanitized code/message and correlation ID. A network/permission/incomplete query is not evidence that a part is new.
 
+## Same-origin PWA hosting
+
+The Gateway serves the built React PWA from the packaged web/dist directory on the same HTTPS origin as /api/v1. Only GET/HEAD static requests are served; extensionless application routes fall back to index.html, API paths never fall back to the SPA, hashed /assets files are immutable-cacheable and the app shell/service worker/manifest are revalidated. Static path resolution rejects traversal and symlink escape. The production CSP limits connect-src to self and permits camera access only from this origin. The Windows package requires a built web/dist and includes it under app/web/dist; GitHub Pages remains demo-only.
+
 ## Native operation API (server-authoritative, explicitly gated)
 
 - POST /api/v1/native/prepare accepts one existing native queue item and returns a server-generated immutable preparation. The server resolves dependent queue items, reads the live target/schema and stores the exact preparation in SQLite before returning it. No write occurs during preparation.
