@@ -48,6 +48,16 @@ Server code uses `createUpstreamClient(provider, connection)` in `src/upstream-c
 - `GET /api/v1/capabilities`, `/parts`, `/parts/:id`, `/categories`, `/parameters`, `/locations`, `/stock`, `/search`, `/metadata`: bounded normalized DTOs using API 232/570; no write capability. List routes accept `limit` (1–100) and `offset`. `parts/search` accept `q`; stock requires exactly one of `partId` or `locationId`; metadata requires `locationId`.
 - `POST /api/v1/photo-intake/recognize`: multipart `photo` (one JPEG/PNG/WebP, max 8 MiB) and optional JSON `codes`. `POST /api/v1/photo-intake/match`: reviewed identity fields only (`name`, `manufacturer`, `mpn`, `supplier`, `sku`, `category`); queries complete association indexes and returns candidates, never a write authorization. `POST /api/v1/enrichment/suggest`: catalog field suggestions only; no independently verified retrieval capability, no generated source links. All POST routes require same-origin session and CSRF. Errors contain sanitized code/message and correlation ID. A network/permission/incomplete query is not evidence that a part is new.
 
+## Local connection administration
+
+After first-run setup and starting Gateway, use the packaged PowerShell prompt (no secrets on the command line):
+```powershell
+.\Configure-Gateway.ps1 -DataDirectory C:\GatewayData -Action set -Provider inventree
+.\Configure-Gateway.ps1 -DataDirectory C:\GatewayData -Action set -Provider ai
+.\Configure-Gateway.ps1 -DataDirectory C:\GatewayData -Action status
+```
+The script prompts for the administrator password and upstream credentials using secure input, submits them through the same authenticated HTTPS API as the UI, and displays only redacted status. HTTP requires typing YES after the explicit risk warning; the server still validates the destination. Saving configuration is not a connection test or write authorization. The Node CLI supports connections status|set|remove --config <file> [--provider inventree|ai] [--ca <certificate>] with a bounded JSON object on stdin (password and, for set, connection). Do not put secrets in command arguments or shell history.
+
 ## Same-origin PWA hosting
 
 The Gateway serves the built React PWA from the packaged web/dist directory on the same HTTPS origin as /api/v1. Only GET/HEAD static requests are served; unknown extensionless navigation redirects to the canonical root (preserving relative build assets and the service worker's index hash), API paths never fall back to the SPA, hashed /assets files are immutable-cacheable and the app shell/service worker/manifest are revalidated. Static path resolution rejects traversal and symlink escape. The production CSP limits connect-src to self and permits camera access only from this origin. The Windows package requires a built web/dist and includes it under app/web/dist; GitHub Pages remains demo-only.

@@ -9,6 +9,7 @@ import {createServer as createSyntheticUpstream} from 'node:http';
 import {createGateway} from '../src/server.mjs';
 import {loadConfig} from '../src/config.mjs';
 import {browserPreparationHash} from '../../dist/browser-native-workflow.js';
+import {administerConnections} from '../src/connection-admin.mjs';
 
 const openssl=process.env.GATEWAY_TEST_OPENSSL||process.env.GATEWAY_OPENSSL||(process.platform==='win32'?'openssl.exe':'openssl');
 function run(directory,args){execFileSync(openssl,args,{cwd:directory,stdio:'pipe',windowsHide:true})}
@@ -423,4 +424,24 @@ test('Gateway serves same-origin PWA assets with SPA fallback, strict cache poli
   const api=await call(port,'/api/v1/not-real',{ca:f.ca});assert.equal(api.status,404);assert.equal(api.body.code,'NOT_FOUND');
   const traversal=await call(port,'/%2e%2e%2fsecret.txt',{ca:f.ca});assert.equal(traversal.status,404);
   const mutation=await call(port,'/inventory/parts',{method:'POST',body:{x:1},ca:f.ca});assert.equal(mutation.status,404);
+});
+
+
+test('local connection CLI uses authenticated HTTPS, consent policy and redacted status',async t=>{
+  const f=await fixture(t),server=await createGateway(f.config);
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(f.directory,{recursive:true,force:true})});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,f.config.host,resolve)});
+  const port=server.address().port,origin='https://127.0.0.1:'+port,password='synthetic-admin-password';
+  assert.equal((await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password},headers:{Origin:origin},ca:f.ca})).status,201);
+  const config={...f.config,port},caPath=join(f.directory,'ca.crt');
+  const run=(action,provider,connection)=>administerConnections(config,{action,provider,caPath,input:{password,...(connection?{connection}:{})}});
+  assert.equal((await run('status')).inventree.configured,false);
+  const inv={baseUrl:'http://127.0.0.1:8123',token:'synthetic-secret'};
+  await assert.rejects(run('set','inventree',inv),/HTTP 400/);
+  const saved=await run('set','inventree',{...inv,allowInsecureHttpOnPrivateNetwork:true});
+  assert.equal(saved.inventree.transportMode,'private-http');assert.match(saved.inventree.risk,/unencrypted/);assert.ok(!JSON.stringify(saved).includes(inv.token));
+  const ai=await run('set','ai',{baseUrl:'https://agent.example/v1',apiKey:'synthetic-ai-key',model:'fixture-model'});
+  assert.equal(ai.ai.configured,true);assert.equal(ai.ai.model,'fixture-model');assert.ok(!JSON.stringify(ai).includes('synthetic-ai-key'));
+  const gone=await run('remove','inventree');assert.equal(gone.inventree.configured,false);assert.equal(gone.ai.configured,true);
+  await assert.rejects(administerConnections(config,{action:'status',caPath:join(f.directory,'server.crt'),input:{password}}),/HTTPS request failed/);
 });

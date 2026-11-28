@@ -131,7 +131,7 @@ New-Item -ItemType Directory -Path (Join-Path $app 'catalog') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'catalog\electronic-parts.json') -Destination (Join-Path $app 'catalog')
 Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding utf8 -Value '{"private":true,"type":"module"}'
 
-foreach($name in @('Install-Gateway.ps1','Uninstall-Gateway.ps1','Start-Gateway.ps1','Stop-Gateway.ps1','Export-CA.ps1','Complete-FirstRunSetup.ps1','first-run-setup.mjs')){
+foreach($name in @('Install-Gateway.ps1','Uninstall-Gateway.ps1','Start-Gateway.ps1','Stop-Gateway.ps1','Export-CA.ps1','Complete-FirstRunSetup.ps1','Configure-Gateway.ps1','first-run-setup.mjs')){
   $source=Join-Path $gatewayRoot "scripts\$name"
   if(-not(Test-Path -LiteralPath $source)){throw "Required installer script missing: $name"}
   Copy-Item -LiteralPath $source -Destination $package
