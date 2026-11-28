@@ -104,7 +104,7 @@ test('setup, login, CSRF, redacted upstream settings and logout are enforced ove
 for(const api of [232,570])test('authenticated HTTPS inventory route through actual transport API '+api,async t=>{
   const f=await fixture(t),server=await createGateway(f.config);
   const legacy=api===232,parameters=legacy?'/api/part/parameter/':'/api/parameter/';
-  const paths=Object.fromEntries(['/api/part/',parameters,parameters+'template/'].map(p=>[p,{get:{}}]));
+  const paths=Object.fromEntries(['/api/part/',parameters,parameters+'template/','/api/company/part/manufacturer/','/api/company/part/'].map(p=>[p,{get:{}}]));
   let hits=0,mode='ok';
   const upstream=createSyntheticUpstream((req,res)=>{
     hits++;
@@ -114,6 +114,10 @@ for(const api of [232,570])test('authenticated HTTPS inventory route through act
     let data;
     if(u.pathname==='/api/')data={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api};
     else if(u.pathname==='/api/schema/')data={openapi:'3.0.0',paths};
+    else if(u.pathname==='/api/company/part/manufacturer/'){
+      if(mode==='match-denied'){res.writeHead(403);res.end('synthetic secret diagnostic');return}
+      data=[{pk:11,part:1,manufacturer:2,manufacturer_detail:{pk:2,name:'Example'},MPN:'FIX-1'}];
+    }else if(u.pathname==='/api/company/part/')data=[];
     else if(u.pathname==='/api/part/'){
       if(mode==='forbidden'){res.writeHead(403);res.end('synthetic secret diagnostic');return}
       if(mode==='malformed'){res.writeHead(200);res.end('not json');return}
@@ -139,6 +143,13 @@ for(const api of [232,570])test('authenticated HTTPS inventory route through act
   const result=await call(port,'/api/v1/parts?limit=1',{headers,ca:f.ca});
   assert.equal(result.status,200,JSON.stringify(result.body));
   assert.deepEqual(result.body,{items:[{id:'1',name:'Fixture resistor',ipn:'FIX-1',description:'fixture',categoryId:'3'}],total:1,offset:0,limit:1,nextOffset:null});
+  const matchPath='/api/v1/photo-intake/match',matchBody={name:'Fixture resistor',manufacturer:'Example',mpn:'FIX-1'};
+  assert.equal((await call(port,matchPath,{method:'POST',headers:{Origin:origin,Cookie:headers.Cookie},body:matchBody,ca:f.ca})).status,403);
+  const match=await call(port,matchPath,{method:'POST',headers,body:matchBody,ca:f.ca});
+  assert.equal(match.status,200,JSON.stringify(match.body));assert.deepEqual(match.body.result,{decision:'reuse',ids:['1']});assert.equal(match.body.writeEnabled,false);
+  mode='match-denied';
+  const denied=await call(port,matchPath,{method:'POST',headers,body:matchBody,ca:f.ca});
+  assert.equal(denied.status,403);assert.equal(denied.body.code,'UPSTREAM_PERMISSION_DENIED');assert.match(denied.body.correlationId,/^[0-9a-f-]{36}$/);
   for(const [next,status,code] of [['forbidden',403,'UPSTREAM_PERMISSION_DENIED'],['malformed',502,'UPSTREAM_INVALID_RESPONSE']]){
     mode=next;const failure=await call(port,'/api/v1/parts',{headers,ca:f.ca});
     assert.equal(failure.status,status);assert.equal(failure.body.code,code);
