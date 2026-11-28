@@ -16,9 +16,9 @@ test('HTTP is explicit and limited to private/loopback literals',()=>{
   assert.throws(()=>normalizeUpstreamBase('http://127.0.0.1/'),rejected('UPSTREAM_POLICY'));
   for(const ip of ['10.0.0.1','172.16.0.1','192.168.1.1','127.0.0.1','[fd00::1]','[::1]'])
     assert.match(normalizeUpstreamBase('http://'+ip,true),/^http:/);
-  for(const ip of ['8.8.8.8','169.254.169.254','0.0.0.0','[::]','[fe80::1]','[::ffff:127.0.0.1]'])
+  for(const ip of ['8.8.8.8','169.254.169.254','0.0.0.0','[fd00:ec2::254]','[::]','[fe80::1]','[::ffff:127.0.0.1]'])
     assert.throws(()=>normalizeUpstreamBase('http://'+ip,true),rejected('UPSTREAM_POLICY'));
-  for(const ip of ['169.254.169.254','0.0.0.0','[fe80::1]'])
+  for(const ip of ['169.254.169.254','168.63.129.16','0.0.0.0','[fd00:ec2::254]','[fe80::1]'])
     assert.throws(()=>normalizeUpstreamBase('https://'+ip),rejected('UPSTREAM_POLICY'));
   assert.throws(()=>normalizeUpstreamBase('https://user:secret@example.test/'),rejected('UPSTREAM_POLICY'));
   assert.equal(normalizeUpstreamBase('https://example.test/v1'),'https://example.test/v1/');
@@ -94,4 +94,15 @@ test('cancellation and timeout include DNS resolution',async()=>{
     const timed=createUpstreamClient('inventree',inventory('https://inventory.test'),{timeoutMs:20,resolve:()=>new Promise(()=>{})});
     await assert.rejects(timed.request('api/part/'),rejected('UPSTREAM_TIMEOUT'));
   }finally{clearTimeout(keepAlive)}
+});
+
+
+test('cancellation and timeout interrupt a stalled upstream response without exposing credentials',async t=>{
+  const port=await server(t,(_req,res)=>{res.writeHead(200,{'Content-Type':'application/json'});res.write('{')});
+  const timed=createUpstreamClient('inventree',inventory('http://127.0.0.1:'+port,true),{timeoutMs:100});
+  await assert.rejects(timed.request('api/part/'),rejected('UPSTREAM_TIMEOUT'));
+  const client=createUpstreamClient('inventree',inventory('http://127.0.0.1:'+port,true));
+  const controller=new AbortController(),pending=client.request('api/part/',{signal:controller.signal});
+  setTimeout(()=>controller.abort(),20);
+  await assert.rejects(pending,rejected('UPSTREAM_CANCELLED'));
 });
