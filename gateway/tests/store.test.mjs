@@ -55,13 +55,27 @@ test('upstream secrets are encrypted at rest and never returned by status',async
   assert.equal(status.ai.model,'vision-model');
   assert.equal(status.ai.apiKeyConfigured,true);
   assert.equal(status.ai.apiKey,undefined);
-  assert.deepEqual(store.connection('inventree'),{baseUrl:'https://inventory.example/api/',token:inventorySecret});
-  assert.deepEqual(store.connection('ai'),{baseUrl:'https://agent.example/v1/',model:'vision-model',apiKey:aiSecret});
+  assert.deepEqual(store.connection('inventree'),{baseUrl:'https://inventory.example/api/',token:inventorySecret,allowInsecureHttpOnPrivateNetwork:false});
+  assert.deepEqual(store.connection('ai'),{baseUrl:'https://agent.example/v1/',model:'vision-model',apiKey:aiSecret,allowInsecureHttpOnPrivateNetwork:false});
   const database=await readFile(join(f.directory,'gateway.sqlite'));
   assert.equal(database.includes(Buffer.from(inventorySecret)),false);
   assert.equal(database.includes(Buffer.from(aiSecret)),false);
   store.deleteConnection('ai');
   assert.equal(store.connection('ai'),null);
+  store.close();
+});
+
+test('schema v1 databases migrate to explicit HTTPS-only connections',async t=>{
+  const f=await fixture(t);
+  let store=await GatewayStore.open(f.directory);
+  store.setConnection('inventree','https://inventory.example/api','legacy-secret');
+  store.db.exec('ALTER TABLE gateway_connections DROP COLUMN allow_insecure_http; PRAGMA user_version=1;');
+  store.close();
+  store=await GatewayStore.open(f.directory);
+  assert.equal(store.db.prepare('PRAGMA user_version').get().user_version,2);
+  assert.equal(store.connectionStatus().inventree.transport,'https');
+  assert.equal(store.connection('inventree').allowInsecureHttpOnPrivateNetwork,false);
+  assert.equal(store.connection('inventree').token,'legacy-secret');
   store.close();
 });
 

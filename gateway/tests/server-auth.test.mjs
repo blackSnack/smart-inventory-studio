@@ -67,6 +67,16 @@ test('setup, login, CSRF, redacted upstream settings and logout are enforced ove
   assert.equal(saved.body.connection.token,undefined);
   const insecure=await call(port,'/api/v1/admin/connections/ai',{method:'PUT',body:{baseUrl:'http://agent.example/v1',apiKey:'secret',model:'vision'},headers:{Origin:origin,Cookie:cookie,'X-CSRF-Token':firstCsrf},ca:f.ca});
   assert.equal(insecure.status,400);
+  const put=(baseUrl,extra={})=>call(port,'/api/v1/admin/connections/ai',{method:'PUT',body:{baseUrl,apiKey:'secret',model:'vision',...extra},headers:{Origin:origin,Cookie:cookie,'X-CSRF-Token':firstCsrf},ca:f.ca});
+  assert.equal((await put('http://8.8.8.8/v1',{allowInsecureHttpOnPrivateNetwork:true})).status,400);
+  assert.equal((await put('http://169.254.169.254/v1',{allowInsecureHttpOnPrivateNetwork:true})).status,400);
+  assert.equal((await put('http://192.168.1.20/v1',{allowInsecureHttpOnPrivateNetwork:'true'})).status,400);
+  assert.equal((await put('http://192.168.1.20/v1',{unexpected:true})).status,400);
+  const lan=await put('http://192.168.1.20:3000/v1',{allowInsecureHttpOnPrivateNetwork:true});
+  assert.equal(lan.status,200);
+  assert.equal(lan.body.connection.transport,'http-private-lan');
+  assert.equal(lan.body.connection.risk,'cleartext-credentials-on-private-network');
+  assert.equal(lan.body.connection.apiKey,undefined);
   const refreshed=await call(port,'/api/v1/auth/session',{headers:{Cookie:cookie},ca:f.ca});
   assert.equal(refreshed.body.authenticated,true);
   assert.notEqual(refreshed.body.csrfToken,firstCsrf);

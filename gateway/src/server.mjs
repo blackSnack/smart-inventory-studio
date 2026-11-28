@@ -69,9 +69,11 @@ async function readJson(req) {
   return value;
 }
 
-function exactKeys(value,keys) {
-  return Object.keys(value).every(key=>keys.includes(key))&&keys.every(key=>Object.hasOwn(value,key));
+function exactKeys(value,keys,optional=[]) {
+  return Object.keys(value).every(key=>keys.includes(key)||optional.includes(key))&&keys.every(key=>Object.hasOwn(value,key));
 }
+
+const transportOptions=body=>({allowInsecureHttpOnPrivateNetwork:body.allowInsecureHttpOnPrivateNetwork??false});
 
 function requireOrigin(req) {
   if(!sameOrigin(req))throw new HttpError(403,'ORIGIN_REJECTED','Same-origin request required');
@@ -148,15 +150,15 @@ async function handleRequest(req,res,store) {
     if(req.method==='PUT'&&path==='/api/v1/admin/connections/inventree'){
       requireSession(req,store,true);
       const body=await readJson(req);
-      if(!exactKeys(body,['baseUrl','token']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid Inventory connection');
-      store.setConnection('inventree',body.baseUrl,body.token);
+      if(!exactKeys(body,['baseUrl','token'],['allowInsecureHttpOnPrivateNetwork']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid Inventory connection');
+      store.setConnection('inventree',body.baseUrl,body.token,'',transportOptions(body));
       send(res,200,{saved:true,connection:store.connectionStatus().inventree});return;
     }
     if(req.method==='PUT'&&path==='/api/v1/admin/connections/ai'){
       requireSession(req,store,true);
       const body=await readJson(req);
-      if(!exactKeys(body,['baseUrl','apiKey','model']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid AI connection');
-      store.setConnection('ai',body.baseUrl,body.apiKey,body.model);
+      if(!exactKeys(body,['baseUrl','apiKey','model'],['allowInsecureHttpOnPrivateNetwork']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid AI connection');
+      store.setConnection('ai',body.baseUrl,body.apiKey,body.model,transportOptions(body));
       send(res,200,{saved:true,connection:store.connectionStatus().ai});return;
     }
     const remove=path.match(/^\/api\/v1\/admin\/connections\/(inventree|ai)$/);

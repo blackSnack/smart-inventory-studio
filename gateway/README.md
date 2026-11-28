@@ -31,9 +31,20 @@ The root CA is persistent for 10 years. Server leaves are valid for 397 days and
 - The SQLite database uses WAL and FULL synchronous durability. Operation journals are scoped by inventory instance, enforce operation-ID uniqueness and single-pending-operation admission, and use revision compare-and-set. A sent operation remains sent across restart and must be reconciled; the Gateway never blindly replays it.
 - On Windows, the data directory ACL is restricted to the current account and SYSTEM. On POSIX, the directory is mode 0700 and private files are mode 0600. The CA private key, encryption key and setup token are never served over HTTP.
 
+## Upstream transport policy (#171)
+
+HTTPS is the default for the InvenTree and AI upstreams, and certificate validation is never disabled. Plain HTTP is accepted only after an explicit per-upstream opt-in, `allowInsecureHttpOnPrivateNetwork: true`, in the authenticated `PUT /api/v1/admin/connections/{inventree|ai}` request, and only for private or loopback destinations (10/8, 172.16/12, 192.168/16, 127/8, `::1`, `fc00::/7`). Public, link-local/metadata (169.254/16, `fe80::/10`), CGNAT, multicast and unspecified addresses are rejected when the setting is saved and again when the request is made.
+
+- For a host name, every DNS answer must be private or loopback; a single public answer rejects the whole request. The connection is pinned to the validated address and the socket peer is checked again. Each request uses a new connection, so a reconnect is always resolved and validated again. This blocks DNS rebinding.
+- Redirects are never followed, and credentials are attached only to the configured origin. Provider adapters can call only fixed relative paths below the configured base through `gateway/src/upstream-connections.mjs`; the Gateway has no arbitrary-URL proxy.
+- Errors are fixed, sanitized codes (`UPSTREAM_*`) and never include URLs, headers, response bodies or credentials.
+- `GET /api/v1/admin/connections` reports `transport` (`https` or `http-private-lan`) and `risk` for each upstream; credentials are never returned. The public health endpoint does not expose upstream details.
+
+HTTP sends the InvenTree token and the AI key in cleartext on the LAN, where anyone on the same network segment can capture them. The opt-in is off by default. Before enabling it, use a dedicated least-privilege InvenTree account and keep untrusted devices off that network segment. Enabling HTTP does not authorize production writes; the existing production gates are unchanged.
+
 ## Current deployment boundary
 
-This increment still binds loopback only and exposes health, first-run setup, login/session/logout and authenticated upstream configuration endpoints. It does not yet expose LAN, PWA, Inventory/AI provider calls or business operations. Those remain #164, #166–#169 and #171. Upstream URLs must use HTTPS until the separately reviewed private-LAN HTTP policy in #171 is implemented and explicitly enabled.
+The Gateway exposes health, first-run setup, login/session/logout and authenticated upstream configuration endpoints. The upstream client and the HTTP policy are in place, but Inventory/AI provider routes, PWA serving and business operations are not yet exposed. Those remain #166–#169.
 
 ## Tests
 
