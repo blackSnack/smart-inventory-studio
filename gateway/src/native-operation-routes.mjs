@@ -10,7 +10,7 @@ const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/[A-Za-z0-9][A-Za-z0-9._:-]{0
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
 const fail=(status,code,message)=>new NativeRouteError(status,code,message);
 export class NativeRouteError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code}}
-export const isNativeOperationPath=path=>pathPattern.test(path);
+export const isNativeOperationPath=path=>{try{return pathPattern.test(decodeURIComponent(path))}catch{return false}};
 function exactKeys(value,allowed,required=[]){return object(value)&&Object.keys(value).every(k=>allowed.includes(k))&&required.every(k=>Object.hasOwn(value,k))}
 async function readBody(req){
   if(String(req.headers['content-type']??'').split(';')[0].trim().toLowerCase()!=='application/json')throw fail(415,'UNSUPPORTED_MEDIA_TYPE','JSON request body required');
@@ -76,7 +76,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
   try{
     if(url.search||url.hash)throw fail(400,'INVALID_QUERY','Native operation routes do not accept URL query parameters');
     requireSession(req,store,req.method!=='GET');
-    const path=url.pathname.slice('/api/v1/native'.length),work=store.nativeWorkStore();
+    const path=decodeURIComponent(url.pathname.slice('/api/v1/native'.length)),work=store.nativeWorkStore();
     if(req.method==='GET'&&path===''){
       const items=work.listAll(500).map(row=>({id:row.preparation.id,scope:row.scope,mode:modeOf(row.scope),state:row.state,kind:row.preparation.input.kind,result:row.result??null,createdAt:row.createdAt,updatedAt:row.updatedAt}));
       send(res,200,{items});return true;
@@ -120,6 +120,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
   }catch(error){
     const authMessages={AUTH_REQUIRED:[401,'Administrator authentication required'],ORIGIN_REJECTED:[403,'Same-origin request required'],CSRF_REJECTED:[403,'Invalid CSRF token']},auth=Object.hasOwn(authMessages,error?.code)?authMessages[error.code]:null;
     let mapped=error instanceof NativeRouteError?error:auth?fail(auth[0],error.code,auth[1]):null;
+    if(!mapped&&error?.code==='UPSTREAM_POLICY')mapped=fail(403,'NATIVE_TARGET_NOT_AUTHORIZED','Native writes require an authorized loopback disposable target or reviewed production target');
     if(!mapped){const message=String(error?.message??'');if(/ambiguous/.test(message)||/pending|duplicate ID|journal conflict/.test(message))mapped=fail(409,'NATIVE_OPERATION_CONFLICT','Another native operation is pending or this operation ID is already used');else if(/approval|confirmation|production|catalog v1\.0/.test(message))mapped=fail(403,'NATIVE_APPROVAL_REJECTED','Native operation approval or production gate rejected');else mapped=fail(502,'NATIVE_OPERATION_FAILED','Native operation could not be completed; inspect its correlated status before retrying')}
     if(!res.destroyed&&!res.headersSent)send(res,mapped.status,{code:mapped.code,message:mapped.message,correlationId:requestId});
   }finally{res.off('close',close)}
