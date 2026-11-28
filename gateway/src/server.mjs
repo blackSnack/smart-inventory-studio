@@ -45,7 +45,11 @@ async function serveStatic(req,res,url,webRoot){
   let info;
   try{info=await stat(file)}catch{
     if(extname(relativePath)||relativePath.startsWith('assets/'))return sendStaticNotFound(res);
-    file=resolve(webRoot,'index.html');try{info=await stat(file)}catch{return false}
+    // The existing PWA is a root-mounted, state-driven app with relative assets.
+    // Normalize unknown navigation to the canonical root; never rewrite the shell
+    // because the service worker verifies the exact built index.html hash.
+    try{if(!(await stat(resolve(webRoot,'index.html'))).isFile())return false}catch{return false}
+    res.writeHead(302,{'Location':'/','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end();return true;
   }
   if(info.isDirectory()){file=resolve(file,'index.html');try{info=await stat(file)}catch{return sendStaticNotFound(res)}}
   let actual;try{actual=await realpath(file)}catch{return sendStaticNotFound(res)}

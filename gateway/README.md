@@ -50,7 +50,7 @@ Server code uses `createUpstreamClient(provider, connection)` in `src/upstream-c
 
 ## Same-origin PWA hosting
 
-The Gateway serves the built React PWA from the packaged web/dist directory on the same HTTPS origin as /api/v1. Only GET/HEAD static requests are served; extensionless application routes fall back to index.html, API paths never fall back to the SPA, hashed /assets files are immutable-cacheable and the app shell/service worker/manifest are revalidated. Static path resolution rejects traversal and symlink escape. The production CSP limits connect-src to self and permits camera access only from this origin. The Windows package requires a built web/dist and includes it under app/web/dist; GitHub Pages remains demo-only.
+The Gateway serves the built React PWA from the packaged web/dist directory on the same HTTPS origin as /api/v1. Only GET/HEAD static requests are served; unknown extensionless navigation redirects to the canonical root (preserving relative build assets and the service worker's index hash), API paths never fall back to the SPA, hashed /assets files are immutable-cacheable and the app shell/service worker/manifest are revalidated. Static path resolution rejects traversal and symlink escape. The production CSP limits connect-src to self and permits camera access only from this origin. The Windows package requires a built web/dist and includes it under app/web/dist; GitHub Pages remains demo-only.
 
 ## Native operation API (server-authoritative, explicitly gated)
 

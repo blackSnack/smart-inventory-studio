@@ -399,7 +399,7 @@ for(const api of [232,570])test('Gateway native Part create is authenticated, ex
 test('Gateway serves same-origin PWA assets with SPA fallback, strict cache policy and traversal protection',async t=>{
   const f=await fixture(t),webRoot=join(f.directory,'web-dist');
   await mkdir(join(webRoot,'assets'),{recursive:true});
-  await writeFile(join(webRoot,'index.html'),'<!doctype html><html><body><div id="root"></div><script type="module" src="/assets/app-12345678.js"></script></body></html>');
+  await writeFile(join(webRoot,'index.html'),'<!doctype html><html><body><div id="root"></div><script type="module" src="./assets/app-12345678.js"></script></body></html>');
   await writeFile(join(webRoot,'assets','app-12345678.js'),'globalThis.sameOriginPwa=true;');
   await writeFile(join(webRoot,'sw.js'),'self.addEventListener("fetch",()=>{});');
   await writeFile(join(webRoot,'manifest.webmanifest'),JSON.stringify({name:'Synthetic PWA',start_url:'/',scope:'/'}));
@@ -410,7 +410,11 @@ test('Gateway serves same-origin PWA assets with SPA fallback, strict cache poli
   const port=server.address().port,home=await rawCall(port,'/',{ca:f.ca});
   assert.equal(home.status,200);assert.match(home.body,/id="root"/);assert.match(home.headers['content-type'],/text\/html/);assert.equal(home.headers['cache-control'],'no-cache');
   assert.match(home.headers['content-security-policy'],/connect-src 'self'/);assert.match(home.headers['content-security-policy'],/frame-ancestors 'none'/);
-  const spa=await rawCall(port,'/inventory/parts',{ca:f.ca});assert.equal(spa.status,200);assert.match(spa.body,/id="root"/);
+  const spa=await rawCall(port,'/inventory/parts',{ca:f.ca});assert.equal(spa.status,302);assert.equal(spa.headers.location,'/');assert.equal(spa.headers['cache-control'],'no-store');
+  const canonical=await rawCall(port,spa.headers.location,{ca:f.ca});assert.equal(canonical.status,200);assert.equal(canonical.body,home.body);
+  const script=canonical.body.match(/src="([^"]+)"/)[1],resolved=new URL(script,'https://127.0.0.1:'+port+spa.headers.location);
+  assert.equal(resolved.pathname,'/assets/app-12345678.js');assert.equal((await rawCall(port,resolved.pathname,{ca:f.ca})).status,200);
+  const nestedSlash=await rawCall(port,'/inventory/parts/',{ca:f.ca});assert.equal(nestedSlash.status,302);assert.equal(nestedSlash.headers.location,'/');
   const asset=await rawCall(port,'/assets/app-12345678.js?v=1',{ca:f.ca});assert.equal(asset.status,200);assert.match(asset.headers['content-type'],/javascript/);assert.equal(asset.headers['cache-control'],'public, max-age=31536000, immutable');
   const worker=await rawCall(port,'/sw.js',{ca:f.ca});assert.equal(worker.status,200);assert.equal(worker.headers['cache-control'],'no-cache');
   const manifest=await rawCall(port,'/manifest.webmanifest',{ca:f.ca});assert.equal(manifest.status,200);assert.match(manifest.headers['content-type'],/manifest/);
