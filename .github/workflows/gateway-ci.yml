@@ -38,7 +38,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           npm --prefix web ci --ignore-scripts --no-audit --no-fund
-          npm --prefix web run build
+          npm --prefix web run build:gateway
       - name: Build and install-test Windows x64 package
         if: runner.os == 'Windows'
         shell: pwsh

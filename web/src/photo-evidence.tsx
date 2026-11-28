@@ -29,8 +29,8 @@ export async function decodePhoto(file:File,bounds?:LabelBounds):Promise<{codes:
  const codes=normalizeCodes([...native,...fallback]);return {codes,status:codes.length?'decoded':'none'}
  }catch{return {codes:[],status:'failed'}}finally{image?.close()}
 }
-export async function recognizePhoto(file:File,gateway:GatewayConfig,catalog:Catalog,signal?:AbortSignal,progress?:(s:string)=>void){
- progress?.('读取原图及编码…');const [data,decoded]=await Promise.all([photoData(file),decodePhoto(file)]);if(signal?.aborted)throw Error('cancelled');progress?.('提取标签文字…');const provider=new PhotoIntakeProvider(gateway.url,gateway.key,gateway.model);let evidence=await provider.extract(data,catalog,decoded.codes,signal);let status=decoded.status;
+export async function recognizePhoto(file:File,gateway:GatewayConfig,catalog:Catalog,signal?:AbortSignal,progress?:(s:string)=>void,managedExtractor?:Pick<PhotoIntakeProvider,'extract'>){
+ progress?.('读取原图及编码…');const [data,decoded]=await Promise.all([photoData(file),decodePhoto(file)]);if(signal?.aborted)throw Error('cancelled');progress?.('提取标签文字…');const provider=__GATEWAY_BUILD__?managedExtractor!:new PhotoIntakeProvider(gateway.url,gateway.key,gateway.model);if(!provider)throw Error('Gateway photo extractor required');let evidence=await provider.extract(data,catalog,decoded.codes,signal);let status=decoded.status;
  if(evidence.kind==='multiple'){
   const candidates:PackageCandidate[]=[];
   for(const candidate of evidence.packages??[]){

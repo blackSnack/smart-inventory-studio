@@ -6,7 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {loadConfig} from './config.mjs';
 import {ensureLocalCertificates} from './certificates.mjs';
 import {GatewayStore} from './gateway-store.mjs';
-import {handleInventoryReadRequest} from './inventory-read-routes.mjs';
+import {handleInventoryReadRequest,handleAssociationBaseline} from './inventory-read-routes.mjs';
 import {handleAiDraftRequest} from './ai-draft-routes.mjs';
 import {handleNativeOperationRequest} from './native-operation-routes.mjs';
 import {handleConnectionTest} from './connection-test.mjs';
@@ -152,6 +152,7 @@ async function handleRequest(req,res,store,webRoot) {
     if(typeof host!=='string'||host.length>255)throw new HttpError(400,'INVALID_HOST','Invalid request host');
     const url=new URL(req.url??'/', 'https://'+host);
     if(await handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId}))return;
+    if(await handleAssociationBaseline(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleConnectionTest(req,res,{url,store,requireSession,readJson,send,requestId}))return;

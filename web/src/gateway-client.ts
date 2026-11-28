@@ -1,11 +1,12 @@
 export type Provider='inventree'|'ai';
 export type GatewaySession={authenticated:true;csrfToken:string;expiresAt:number};
-export type ConnectionStatus={configured:boolean;baseUrl:string;model?:string;tokenConfigured?:boolean;apiKeyConfigured?:boolean;allowInsecureHttpOnPrivateNetwork:boolean;transportMode:'https'|'private-http'|'unconfigured';risk:string|null};
+export type ConnectionStatus={configured:boolean;baseUrl:string;model?:string;tokenConfigured?:boolean;apiKeyConfigured?:boolean;allowInsecureHttpOnPrivateNetwork:boolean;transportMode:'https'|'private-http'|'unconfigured';risk:string|null;updatedAt?:number};
 export type Connections=Record<Provider,ConnectionStatus>;
 export class GatewayError extends Error{constructor(public status:number,public code:string,public correlationId?:string){super('Gateway request failed (HTTP '+status+')')}}
 const root='/api/v1';
 export class GatewayClient{
  private session:GatewaySession|null=null;
+ onAuthLost?:()=>void;
  private resuming:Promise<GatewaySession|null>|null=null;
  constructor(private transport:typeof fetch=fetch){}
  async request<T>(path:string,method='GET',body?:unknown,signal?:AbortSignal):Promise<T>{
@@ -15,7 +16,7 @@ export class GatewayClient{
   if(body!==undefined&&!(body instanceof FormData))headers['Content-Type']='application/json';
   const response=await this.transport(path,{method,headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000),...(body===undefined?{}:{body:body instanceof FormData?body:JSON.stringify(body)})});
   const data=await response.json().catch(()=>null);
-  if(!response.ok){if(response.status===401)this.session=null;throw new GatewayError(response.status,typeof data?.code==='string'?data.code:'GATEWAY_REQUEST_FAILED',data?.correlationId??data?.requestId)}
+  if(!response.ok){if(response.status===401){const wasAuthenticated=!!this.session;this.session=null;if(wasAuthenticated)this.onAuthLost?.()}throw new GatewayError(response.status,typeof data?.code==='string'?data.code:'GATEWAY_REQUEST_FAILED',data?.correlationId??data?.requestId)}
   if(data===null)throw Error('invalid Gateway response');return data as T;
  }
  async detect(signal?:AbortSignal){const h=await this.request<{service:string;apiVersion:number}>(root+'/health','GET',undefined,signal);return h.service==='smart-inventory-gateway'&&h.apiVersion===1}

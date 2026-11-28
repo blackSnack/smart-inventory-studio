@@ -5,8 +5,9 @@ import {OpenAIEnrichmentProvider,type EnrichmentRequest} from '../../src/ai-enri
 import {batchReview,type ReviewField,type Suggestion} from '../../src/enrichment-review';
 import {mappingCandidates,scalarReviews,prepareLiveResearch,reviewLiveResearch,publicIdentity,liveLinkKeys,type LiveBaseline,type LiveMapping} from '../../src/live-enrichment';
 import {planProviderEnrichment,type ReviewedProviderPart} from '../../src/provider-enrichment-plan';
-import type {InvenTreeCatalogReadAdapter} from '../../src/inventree-catalog-read';
-import type {InvenTreeAssociationReader,ScalarTypeReview} from '../../src/inventree-association-read';
+import type {CatalogPort,AssociationPort} from './gateway-ports';
+import type {EnrichmentProvider} from '../../src/ai-enrichment-provider';
+import type {ScalarTypeReview} from '../../src/inventree-association-read';
 import type {AssociationSnapshot} from '../../src/category-template-association';
 import type {Catalog} from '../../src/catalog';
 import type {PartSummary} from '../../src/inventory-provider';
@@ -16,7 +17,7 @@ type Gateway={url:string;key:string;model:string;tested?:'ok'|'failed';remember?
 type Row={summary:PartSummary;baseline?:LiveBaseline;config:LiveMapping;confirmed:boolean;state:'idle'|'reading'|'read-failed'|'configure'|'pending'|'ready'|'failed';request?:EnrichmentRequest;fields:ReviewField[];suggestions:Suggestion[];accepted:string[]};
 const initial=(summary:PartSummary):Row=>({summary,config:{categoryKey:'',templates:{},missingSources:[]},confirmed:false,state:'idle',fields:[],suggestions:[],accepted:[]});
 const digest=async(x:unknown)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(snapshotKey(x)))),v=>v.toString(16).padStart(2,'0')).join('');
-export function LiveEnrichmentWorkspace({parts,instanceId,openCatalog,openAssociation,initialGateway,onGatewayChange,catalog,onClose,onExecute,executionMode}:{parts:PartSummary[];instanceId:string;openCatalog:()=>Promise<InvenTreeCatalogReadAdapter>;openAssociation:()=>Promise<InvenTreeAssociationReader>;initialGateway:Gateway;onGatewayChange:(v:Gateway)=>void;catalog:Catalog;onClose:()=>void;onExecute?:(plan:ApprovedPlan)=>void;executionMode?:'disposable'|'production'}){
+export function LiveEnrichmentWorkspace({parts,instanceId,openCatalog,openAssociation,initialGateway,onGatewayChange,catalog,onClose,onExecute,executionMode,managedProvider}:{parts:PartSummary[];instanceId:string;openCatalog:()=>Promise<CatalogPort>;openAssociation:()=>Promise<AssociationPort>;initialGateway:Gateway;onGatewayChange:(v:Gateway)=>void;catalog:Catalog;onClose:()=>void;onExecute?:(plan:ApprovedPlan)=>void;executionMode?:'disposable'|'production';managedProvider?:EnrichmentProvider}){
  const gateway=initialGateway;const setGateway=(fn:(g:Gateway)=>Gateway)=>onGatewayChange({...fn(gateway),tested:undefined});
  const [rows,setRows]=useState(()=>parts.map(initial)),[association,setAssociation]=useState<AssociationSnapshot|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[permission,setPermission]=useState(false),[complete,setComplete]=useState(false),[plan,setPlan]=useState<ApprovedPlan|null>(null),[discard,setDiscard]=useState(false);
  const controller=useRef<AbortController|null>(null),running=useRef(false);useEffect(()=>()=>controller.current?.abort(),[]);
@@ -36,7 +37,7 @@ export function LiveEnrichmentWorkspace({parts,instanceId,openCatalog,openAssoci
  const pending=rows.filter(r=>r.baseline&&r.confirmed&&(r.state==='configure'||r.state==='failed')),accepted=rows.filter(r=>r.state==='ready'&&r.accepted.length),count=accepted.reduce((n,r)=>n+r.accepted.length,0);
  async function research(){if(!permission||!pending.length||!association)return;const ac=start();if(!ac)return;try{
   const reader=await openAssociation(),raw=await reader.readCandidate(instanceId);if(snapshotKey(raw)!==snapshotKey(association))throw Error('分类映射已变化，请重新读取');
-  const typed=await reader.readCandidate(instanceId,reviews(pending)),provider=new OpenAIEnrichmentProvider(gateway.url,gateway.key,gateway.model);
+  const typed=await reader.readCandidate(instanceId,reviews(pending)),provider=__GATEWAY_BUILD__?managedProvider!:new OpenAIEnrichmentProvider(gateway.url,gateway.key,gateway.model);
   if(ac.signal.aborted)return;
   await batchReview(pending,async r=>{if(ac.signal.aborted)return;update(r.summary.id,{state:'pending',accepted:[]});try{const {request}=prepareLiveResearch(catalog,r.baseline!,typed,r.config);const result=await provider.enrich(request,ac.signal);if(!ac.signal.aborted)update(r.summary.id,{state:'ready',request,suggestions:result.suggestions,fields:reviewLiveResearch(r.baseline!,request,result.suggestions)})}catch{if(!ac.signal.aborted)update(r.summary.id,{state:'failed',fields:[],suggestions:[],accepted:[]})}},3);
  }catch{if(!ac.signal.aborted)setError('参数映射未通过核验或分类已变化，请重新读取。')}finally{finish(ac)}}

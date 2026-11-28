@@ -1,6 +1,7 @@
 import {createUpstreamClient} from './upstream-client.mjs';
 import {InvenTreeReadAdapter} from '../../dist/inventory-provider.js';
 import {InvenTreeCatalogReadAdapter} from '../../dist/inventree-catalog-read.js';
+import {InvenTreeAssociationReader} from '../../dist/inventree-association-read.js';
 import {InvenTreeLocationStockReader} from '../../dist/inventree-location-stock.js';
 import {InvenTreeMetadataReadAdapter} from '../../dist/inventree-metadata-read.js';
 import {nativeApiVersion} from '../../dist/native-api-version.js';
@@ -8,7 +9,7 @@ import {probeSchema} from '../../dist/provider-schema.js';
 
 const MAX_REQUESTS=32,MAX_LIMIT=100;
 const root='/api/v1/';
-const known=/^\/api\/v1\/(?:capabilities|parts(?:\/[1-9]\d{0,17})?|categories|parameters|locations|stock|search|metadata)$/;
+const known=/^\/api\/v1\/(?:capabilities|parts(?:\/[1-9]\d{0,17})?|enrichment-baseline\/[1-9]\d{0,17}|categories|parameters|locations|stock|search|metadata)$/;
 const routePrefix=/^\/api\/v1\/(?:parts)(?:\/|$)/;
 export class InventoryReadError extends Error{
   constructor(status,code,message){super(message);this.status=status;this.code=code}
@@ -129,6 +130,9 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
     }else if(operation.startsWith('parts/')){
       if(!caps.partDetails)throw unsupported();
       result=await (await InvenTreeCatalogReadAdapter.open(bridge.base,token,request)).getPart(operation.slice(6));
+    }else if(operation.startsWith('enrichment-baseline/')){
+      if(!catalogAvailable)throw unsupported();
+      result=await (await InvenTreeCatalogReadAdapter.open(bridge.base,token,request)).readEnrichmentCandidate(operation.slice('enrichment-baseline/'.length));
     }else if(operation==='categories'){
       if(!caps.categories)throw unsupported();
       result=paginate(await (await InvenTreeCatalogReadAdapter.open(bridge.base,token,request)).getCategories(),paged);
@@ -187,6 +191,33 @@ export async function handleInventoryReadRequest(req,res,{url,store,requireSessi
   }catch(error){
     const mapped=error instanceof InventoryReadError?error:error?.code==='AUTH_REQUIRED'?new InventoryReadError(401,'AUTH_REQUIRED','Administrator authentication required'):new InventoryReadError(502,'UPSTREAM_UNAVAILABLE','Inventory service is unavailable');
     if(!res.destroyed&&!res.headersSent)send(res,mapped.status,{code:mapped.code,message:mapped.message,correlationId:requestId});
+  }finally{res.off('close',close)}
+  return true;
+}
+
+
+export async function readAssociationBaseline({baseUrl,transport,signal,instanceId,reviews}){
+  if(typeof instanceId!=='string'||!instanceId.trim()||instanceId.length>256||!Array.isArray(reviews)||reviews.length>150||reviews.some(r=>!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).some(k=>!['templateId','name','unit','type','confirmed'].includes(k))))throw invalid();
+  const active=AbortSignal.any([signal,AbortSignal.timeout(20000)]),bridge=adapterBridge(baseUrl,transport,active);
+  try{
+    const reader=await InvenTreeAssociationReader.open(bridge.base,'server-owned',bridge.fetchAdapter);
+    const result=await reader.readCandidate(instanceId,reviews);bridge.assertComplete();return result;
+  }catch(e){bridge.assertComplete();if(e instanceof InventoryReadError)throw e;throw fail()}
+}
+export async function handleAssociationBaseline(req,res,{url,store,requireSession,readJson,send,requestId}){
+  if(url.pathname!=='/api/v1/association-baseline')return false;
+  const controller=new AbortController(),close=()=>{if(!res.writableEnded)controller.abort()};res.once('close',close);
+  try{
+    requireSession(req,store,true);
+    if(req.method!=='POST'||url.search||url.hash)throw invalid();
+    const body=await readJson(req);
+    if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['instanceId','reviews'].includes(k)))throw invalid();
+    const connection=store.connection('inventree');if(!connection)throw new InventoryReadError(503,'UPSTREAM_NOT_CONFIGURED','Inventory connection is not configured');
+    const result=await readAssociationBaseline({baseUrl:connection.baseUrl,transport:createUpstreamClient('inventree',connection),signal:controller.signal,instanceId:body.instanceId,reviews:body.reviews});
+    if(!res.destroyed)send(res,200,result);
+  }catch(e){
+    const status=e instanceof InventoryReadError?e.status:e?.code==='AUTH_REQUIRED'?401:['ORIGIN_REJECTED','CSRF_REJECTED'].includes(e?.code)?403:502;
+    if(!res.destroyed&&!res.headersSent)send(res,status,{code:e instanceof InventoryReadError?e.code:status===401?'AUTH_REQUIRED':status===403?'REQUEST_REJECTED':'UPSTREAM_UNAVAILABLE',message:'Association baseline could not be verified',correlationId:requestId});
   }finally{res.off('close',close)}
   return true;
 }
