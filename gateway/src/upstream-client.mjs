@@ -6,8 +6,8 @@ import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const MAX_BYTES=16*1024*1024;
 const prohibitedV4=new BlockList(),prohibitedV6=new BlockList();
-for(const [ip,bits] of [['0.0.0.0',8],['169.254.0.0',16],['100.64.0.0',10],['192.0.0.0',24],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]])prohibitedV4.addSubnet(ip,bits,'ipv4');
-for(const [ip,bits] of [['::',128],['::ffff:0:0',96],['fe80::',10],['ff00::',8],['64:ff9b::',96],['2002::',16],['2001::',32]])prohibitedV6.addSubnet(ip,bits,'ipv6');
+for(const [ip,bits] of [['0.0.0.0',8],['169.254.0.0',16],['100.64.0.0',10],['192.0.0.0',24],['168.63.129.16',32],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]])prohibitedV4.addSubnet(ip,bits,'ipv4');
+for(const [ip,bits] of [['::',128],['::ffff:0:0',96],['fe80::',10],['fd00:ec2::254',128],['ff00::',8],['64:ff9b::',96],['2002::',16],['2001::',32]])prohibitedV6.addSubnet(ip,bits,'ipv6');
 
 export class UpstreamError extends Error {
   constructor(code,message){super(message);this.name='UpstreamError';this.code=code}
@@ -51,6 +51,7 @@ async function abortable(pending,signal){
   })])}finally{signal.removeEventListener('abort',onAbort)}
 }
 async function resolvePinned(url,resolve,signal){
+  active(signal);
   const host=hostname(url),family=isIP(host);
   let answers;
   try{answers=family?[{address:host,family}]:await abortable(resolve(host,{all:true,verbatim:true}),signal)}
