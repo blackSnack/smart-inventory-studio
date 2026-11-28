@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {request} from 'node:https';
 import {createGateway} from '../src/server.mjs';
 import {loadConfig} from '../src/config.mjs';
+import {createUpstreamClient} from '../src/upstream-client.mjs';
 
 const openssl = process.env.GATEWAY_TEST_OPENSSL || 'openssl';
 function run(dir,args) {execFileSync(openssl,args,{cwd:dir,stdio:'pipe',windowsHide:true});}
@@ -47,6 +48,8 @@ test('trusted local HTTPS, rejects unknown CA and business routes across server 
       assert.equal(ok.status,200);assert.deepEqual(ok.body,{service:'smart-inventory-gateway',apiVersion:1,status:'ok'});
       assert.equal(ok.headers['cache-control'],'no-store');
       await assert.rejects(get(port,'/api/v1/health',undefined));
+      const transport=createUpstreamClient('inventree',{baseUrl:'https://127.0.0.1:'+port,token:'synthetic-token',allowInsecureHttpOnPrivateNetwork:true});
+      await assert.rejects(transport.request('api/part/'),error=>error.code==='UPSTREAM_NETWORK'&&!error.message.includes('synthetic-token'));
       assert.equal((await get(port,'/api/v1/parts',f.ca)).status,404);
       assert.equal((await get(port,'/api/v1/health',f.ca,'POST')).status,404);
     } finally {await new Promise(resolve=>server.close(resolve));}
