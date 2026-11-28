@@ -1,3 +1,4 @@
+import {createUpstreamClient} from './upstream-client.mjs';
 import {InvenTreeReadAdapter} from '../../dist/inventory-provider.js';
 import {InvenTreeCatalogReadAdapter} from '../../dist/inventree-catalog-read.js';
 import {InvenTreeLocationStockReader} from '../../dist/inventree-location-stock.js';
@@ -38,8 +39,8 @@ function paginate(items,{limit,offset}){
   return {items:items.slice(offset,offset+limit),total:items.length,offset,limit,nextOffset:offset+limit<items.length?offset+limit:null};
 }
 function transportFailure(error,signal){
-  if(signal.aborted||error?.code==='UPSTREAM_TIMEOUT')return new InventoryReadError(504,'UPSTREAM_TIMEOUT','Inventory read did not complete before its deadline');
-  if(error?.code==='UPSTREAM_CANCELLED')return new InventoryReadError(408,'UPSTREAM_CANCELLED','Inventory read cancelled');
+  if(signal.reason?.name==='TimeoutError'||error?.code==='UPSTREAM_TIMEOUT')return new InventoryReadError(504,'UPSTREAM_TIMEOUT','Inventory read did not complete before its deadline');
+  if(signal.aborted||error?.code==='UPSTREAM_CANCELLED')return new InventoryReadError(408,'UPSTREAM_CANCELLED','Inventory read cancelled');
   return new InventoryReadError(502,'UPSTREAM_UNAVAILABLE','Inventory service is unavailable');
 }
 
@@ -107,7 +108,8 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
   const token='server-owned';
   try{
     const versionResponse=await request(new URL('api/',bridge.base),{method:'GET'});
-    let version;try{version=nativeApiVersion(await versionResponse.json())}catch{throw unsupported()}
+    let raw;try{raw=await versionResponse.json()}catch{throw fail()}
+    let version;try{version=nativeApiVersion(raw)}catch{throw unsupported()}
     const schema=await probeSchema(bridge.base,token,declarations,request);
     const declared=key=>schema.operations.some(o=>o.key===key&&o.declared);
     const legacy=version===232;
@@ -166,4 +168,25 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
     if(active.aborted)throw transportFailure(error,active);
     throw fail();
   }
+}
+
+export async function handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId}){
+  if(!isInventoryReadPath(url.pathname))return false;
+  const controller=new AbortController();
+  const close=()=>{if(!res.writableEnded)controller.abort()};
+  res.once('close',close);
+  try{
+    requireSession(req,store);
+    if(req.method!=='GET')throw new InventoryReadError(405,'METHOD_NOT_ALLOWED','Inventory routes are read-only');
+    if(url.hash)throw invalid();
+    const connection=store.connection('inventree');
+    if(!connection)throw new InventoryReadError(503,'UPSTREAM_NOT_CONFIGURED','Inventory connection is not configured');
+    const transport=createUpstreamClient('inventree',connection);
+    const result=await readInventoryRoute({path:url.pathname,searchParams:url.searchParams,baseUrl:connection.baseUrl,transport,signal:controller.signal});
+    if(!res.destroyed)send(res,200,result);
+  }catch(error){
+    const mapped=error instanceof InventoryReadError?error:error?.code==='AUTH_REQUIRED'?new InventoryReadError(401,'AUTH_REQUIRED','Administrator authentication required'):new InventoryReadError(502,'UPSTREAM_UNAVAILABLE','Inventory service is unavailable');
+    if(!res.destroyed&&!res.headersSent)send(res,mapped.status,{code:mapped.code,message:mapped.message,correlationId:requestId});
+  }finally{res.off('close',close)}
+  return true;
 }
