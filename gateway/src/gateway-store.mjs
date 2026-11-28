@@ -4,6 +4,7 @@ import {chmod,lstat,readFile,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {securePrivateDirectory,writePrivateFile} from './private-storage.mjs';
 import {SQLiteJournalStore} from './sqlite-journal.mjs';
+import {normalizeUpstreamBase} from './upstream-client.mjs';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const token=()=>randomBytes(32).toString('base64url');
@@ -13,15 +14,6 @@ const sessionLifetime=8*60*60*1000;
 function same(a,b) {
   const x=Buffer.from(a),y=Buffer.from(b);
   return x.length===y.length&&timingSafeEqual(x,y);
-}
-
-function normalizeHttpsBase(value) {
-  if(typeof value!=='string'||!value.trim()||value.length>2048)throw Error('invalid upstream URL');
-  let url;
-  try {url=new URL(value)} catch {throw Error('invalid upstream URL')}
-  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('upstream must use HTTPS without embedded credentials, query or fragment');
-  url.pathname=url.pathname.replace(/\/+$/,'')+'/';
-  return url.href;
 }
 
 function encrypt(key,value) {
@@ -64,8 +56,9 @@ export class GatewayStore {
     const db=new DatabaseSync(databasePath);
     try {
       db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+      db.exec('BEGIN IMMEDIATE');
       const schemaVersion=db.prepare('PRAGMA user_version').get().user_version;
-      if(schemaVersion>1)throw new Error('Gateway database schema is newer than this Gateway build');
+      if(schemaVersion>2)throw new Error('Gateway database schema is newer than this Gateway build');
       db.exec(`
         CREATE TABLE IF NOT EXISTS gateway_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS gateway_admin(id INTEGER PRIMARY KEY CHECK(id=1),salt BLOB NOT NULL,password_hash BLOB NOT NULL,created_at INTEGER NOT NULL);
@@ -76,7 +69,10 @@ export class GatewayStore {
         CREATE TABLE IF NOT EXISTS gateway_journals(instance_id TEXT NOT NULL,plan_id TEXT NOT NULL,revision INTEGER NOT NULL,journal_json TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(instance_id,plan_id));
         CREATE TABLE IF NOT EXISTS gateway_journal_operation_ids(instance_id TEXT NOT NULL,operation_id TEXT NOT NULL,plan_id TEXT NOT NULL,PRIMARY KEY(instance_id,operation_id),FOREIGN KEY(instance_id,plan_id) REFERENCES gateway_journals(instance_id,plan_id) ON DELETE CASCADE);
       `);
-      if(schemaVersion===0)db.exec('PRAGMA user_version=1');
+      if(schemaVersion<2){
+        db.exec('ALTER TABLE gateway_connections ADD COLUMN allow_private_http INTEGER NOT NULL DEFAULT 0 CHECK(allow_private_http IN (0,1)); PRAGMA user_version=2');
+      }
+      db.exec('COMMIT');
       if(process.platform!=='win32')await chmod(databasePath,0o600);
       const store=new GatewayStore(directory,db,key);
       await store.ensureSetupToken();
@@ -200,15 +196,17 @@ export class GatewayStore {
     if(typeof sessionToken==='string'&&sessionToken)this.db.prepare('DELETE FROM gateway_sessions WHERE token_hash=?').run(hash(sessionToken));
   }
 
-  setConnection(provider,baseUrl,secret,model='') {
+  setConnection(provider,baseUrl,secret,model='',allowInsecureHttpOnPrivateNetwork=false) {
     if(!['inventree','ai'].includes(provider)||typeof secret!=='string'||!secret.trim()||secret.length>8192||
         typeof model!=='string'||model.length>256)throw Error('invalid upstream configuration');
-    const base=normalizeHttpsBase(baseUrl);
+    const base=normalizeUpstreamBase(baseUrl,allowInsecureHttpOnPrivateNetwork);
+    // Consent is bound to this exact saved configuration, never inherited by a replacement.
+    const allowPrivateHttp=new URL(base).protocol==='http:'?1:0;
     if(provider==='ai'&&!model.trim())throw Error('AI model is required');
-    this.db.prepare(`INSERT INTO gateway_connections(provider,base_url,model,secret_ciphertext,updated_at)
-      VALUES(?,?,?,?,?) ON CONFLICT(provider) DO UPDATE SET base_url=excluded.base_url,model=excluded.model,
-      secret_ciphertext=excluded.secret_ciphertext,updated_at=excluded.updated_at`)
-      .run(provider,base,model,encrypt(this.key,secret),Date.now());
+    this.db.prepare(`INSERT INTO gateway_connections(provider,base_url,model,secret_ciphertext,updated_at,allow_private_http)
+      VALUES(?,?,?,?,?,?) ON CONFLICT(provider) DO UPDATE SET base_url=excluded.base_url,model=excluded.model,
+      secret_ciphertext=excluded.secret_ciphertext,updated_at=excluded.updated_at,allow_private_http=excluded.allow_private_http`)
+      .run(provider,base,model,encrypt(this.key,secret),Date.now(),allowPrivateHttp);
   }
 
   deleteConnection(provider) {
@@ -217,20 +215,24 @@ export class GatewayStore {
   }
 
   connectionStatus() {
-    const rows=this.db.prepare('SELECT provider,base_url,model,updated_at FROM gateway_connections').all();
-    const status={inventree:{configured:false,baseUrl:'',tokenConfigured:false},ai:{configured:false,baseUrl:'',model:'',apiKeyConfigured:false}};
+    const rows=this.db.prepare('SELECT provider,base_url,model,updated_at,allow_private_http FROM gateway_connections').all();
+    const status={inventree:{configured:false,baseUrl:'',tokenConfigured:false,allowInsecureHttpOnPrivateNetwork:false,transportMode:'unconfigured',risk:null},ai:{configured:false,baseUrl:'',model:'',apiKeyConfigured:false,allowInsecureHttpOnPrivateNetwork:false,transportMode:'unconfigured',risk:null}};
     for(const row of rows){
-      if(row.provider==='inventree')status.inventree={configured:true,baseUrl:row.base_url,tokenConfigured:true,updatedAt:row.updated_at};
-      if(row.provider==='ai')status.ai={configured:true,baseUrl:row.base_url,model:row.model,apiKeyConfigured:true,updatedAt:row.updated_at};
+      const http=row.allow_private_http===1&&new URL(row.base_url).protocol==='http:';
+      const policy={allowInsecureHttpOnPrivateNetwork:http,transportMode:http?'private-http':'https',risk:http?'Gateway-to-upstream credentials and data are unencrypted; destination policy is checked on every request.':null};
+      if(row.provider==='inventree')status.inventree={configured:true,baseUrl:row.base_url,tokenConfigured:true,updatedAt:row.updated_at,...policy};
+      if(row.provider==='ai')status.ai={configured:true,baseUrl:row.base_url,model:row.model,apiKeyConfigured:true,updatedAt:row.updated_at,...policy};
     }
     return status;
   }
 
   connection(provider) {
-    const row=this.db.prepare('SELECT base_url,model,secret_ciphertext FROM gateway_connections WHERE provider=?').get(provider);
+    const row=this.db.prepare('SELECT base_url,model,secret_ciphertext,allow_private_http FROM gateway_connections WHERE provider=?').get(provider);
     if(!row)return null;
     const secret=decrypt(this.key,row.secret_ciphertext);
-    return provider==='inventree'?{baseUrl:row.base_url,token:secret}:{baseUrl:row.base_url,model:row.model,apiKey:secret};
+    const allowInsecureHttpOnPrivateNetwork=row.allow_private_http===1;
+    const baseUrl=normalizeUpstreamBase(row.base_url,allowInsecureHttpOnPrivateNetwork);
+    return provider==='inventree'?{baseUrl,token:secret,allowInsecureHttpOnPrivateNetwork}:{baseUrl,model:row.model,apiKey:secret,allowInsecureHttpOnPrivateNetwork};
   }
 
   journalStore(instanceId) {return new SQLiteJournalStore(this.db,instanceId)}
