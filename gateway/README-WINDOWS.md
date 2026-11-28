@@ -54,6 +54,10 @@ Verify the printed SHA-256 fingerprint with the administrator through a trusted 
 
 The root CA and private key remain in the protected data directory. The iOS profile contains only the public CA certificate. Server certificates are issued for the exact configured private IP and renewed automatically; changing the bind IP reissues the leaf without replacing the root CA.
 
+## Open the local Gateway from Studio
+
+In the public Studio UI, open Settings → Local Gateway, enter the HTTPS address shown by the installer (also in `gateway.endpoint.txt`), and select Save address and connect. The browser opens the local Gateway-hosted PWA; no cross-origin API call or credentials go through the public site. Trust the exported CA before opening the local HTTPS address. On the local page, complete setup/login, then configure the upstream services. The public page remembers only the non-secret Gateway endpoint; clearing it does not change server settings.
+
 ## Configure InvenTree and AI Agent
 
 Open the Gateway HTTPS endpoint in the browser after trusting the exported public CA. Sign in, open Settings and configure the InvenTree base URL and API Token, and the AI Agent base URL, API Key and model. The same saved settings are accessible through the interactive local CLI:

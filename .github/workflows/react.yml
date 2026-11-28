@@ -42,8 +42,10 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build:core
+          npm --prefix web run build:pages
+          cp -R web/dist "$RUNNER_TEMP/studio-pages"
           npm --prefix web run build:gateway
-      - run: python tests/gateway-browser-smoke.py
+      - run: STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" python tests/gateway-browser-smoke.py
       - name: Verify the public demo is separate from the Gateway
         run: npm --prefix web run build:pages
       - run: python tests/pages-demo-smoke.py

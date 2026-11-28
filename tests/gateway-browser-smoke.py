@@ -1,6 +1,7 @@
 """Actual Gateway HTTPS + packaged-mode PWA against synthetic loopback services only."""
-import base64, hashlib, json, socket, ssl, subprocess, tempfile, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import base64, hashlib, json, socket, ssl, subprocess, tempfile, time, os, shutil
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from threading import Thread
 from urllib.parse import urlparse, parse_qs
@@ -61,6 +62,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
     origin='https://127.0.0.1:'+str(port)
     config.write_text(json.dumps({'host':'127.0.0.1','port':port,'dataDir':str(data),'tls':{'mode':'local-ca'}}))
     proc=subprocess.Popen(['node',str(ROOT/'gateway/src/server.mjs'),'--config',str(config)],cwd=ROOT,stdout=subprocess.DEVNULL)
+    public=None
     try:
         # Validate actual TLS via generated CA. Browser trust exception pins only this
         # ephemeral leaf public key; no global certificate bypass and no host trust edits.
@@ -76,9 +78,25 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
         pub=subprocess.check_output(['openssl','x509','-in',str(data/'tls/server.crt'),'-pubkey','-noout'])
         der=subprocess.check_output(['openssl','pkey','-pubin','-outform','DER'],input=pub)
         pin=base64.b64encode(hashlib.sha256(der).digest()).decode()
+        public_dir=Path(tmp)/'public';public_dir.mkdir()
+        shutil.copyfile(ROOT/'index.html',public_dir/'index.html')
+        shutil.copytree(Path(os.environ['STUDIO_PAGES_DIST']),public_dir/'react-preview')
+        public=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(public_dir)))
+        tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.load_cert_chain(str(data/'tls/server.crt'),str(data/'tls/server.key'));public.socket=tls.wrap_socket(public.socket,server_side=True)
+        Thread(target=public.serve_forever,daemon=True).start()
+        public_origin='https://127.0.0.1:'+str(public.server_port)
         with sync_playwright() as p:
             browser=p.chromium.launch(args=['--ignore-certificate-errors-spki-list='+pin])
             page=browser.new_page(viewport={'width':390,'height':844});page.set_default_timeout(25000)
+            page.goto(public_origin+'/')
+            page.locator('#bottom').get_by_text('设置').click()
+            page.get_by_role('link',name='连接本地 Gateway').click()
+            page.get_by_label('Gateway HTTPS 地址').fill(origin)
+            before=[]
+            page.on('request',lambda req:before.append(req.url) if req.url.startswith(origin+'/api/') and page.url.startswith(public_origin) else None)
+            page.get_by_role('button',name='保存地址并连接 Gateway').click()
+            page.wait_for_url(origin+'/')
+            assert not before,before
             errors=[];off_origin=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.on('request',lambda req:off_origin.append(req.url) if req.url.startswith(('http://','https://')) and not req.url.startswith(origin+'/') else None)
             diagnostics=[]
@@ -86,8 +104,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.on('requestfailed',lambda req:diagnostics.append(req.url+' '+str(req.failure)))
             page.on('response',lambda res:diagnostics.append(str(res.status)+' '+res.url) if res.status>=400 else None)
             try:
-                page.goto(origin+'/')
                 page.get_by_label('首次配置令牌').wait_for()
+                assert page.get_by_text('本地 Gateway · 未登录',exact=True).is_visible()
             except Exception:
                 print('Gateway startup diagnostics:',diagnostics,errors)
                 print('Initial page:',page.locator('body').inner_text()[:1500])
@@ -110,6 +128,9 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 panel.get_by_text('只读连接通过' if provider=='InvenTree' else '文本连接通过',exact=True).wait_for()
             configure('InvenTree',upstream+'/','synthetic-native')
             configure('AI Agent',upstream+'/v1','synthetic-agent')
+            page.get_by_role('button',name='退出登录').click()
+            page.get_by_label('管理员密码',exact=True).fill('synthetic-admin-password')
+            page.get_by_role('button',name='登录 Gateway').click()
             page.get_by_text('已连接 · 只读',exact=True).wait_for()
             page.get_by_role('button',name='首页',exact=True).click()
             page.get_by_label('全局库存搜索').fill('R-01')
@@ -156,6 +177,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             browser.close()
         print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume and explicitly approved receipt; synthetic only.')
     finally:
+        if public:public.shutdown();public.server_close()
         proc.terminate()
         try:proc.wait(timeout=10)
         except subprocess.TimeoutExpired:proc.kill();proc.wait()

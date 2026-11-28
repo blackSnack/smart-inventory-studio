@@ -64,8 +64,10 @@ jobs:
       - name: Validate the Gateway-managed browser before release
         run: |
           npm run build:core
+          npm --prefix web run build:pages
+          cp -R web/dist "$RUNNER_TEMP/studio-pages"
           npm --prefix web run build:gateway
-          python tests/gateway-browser-smoke.py
+          STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" python tests/gateway-browser-smoke.py
       - name: Build public demo without live upstream configuration
         run: npm --prefix web run build:pages
       - run: python tests/pages-demo-smoke.py
