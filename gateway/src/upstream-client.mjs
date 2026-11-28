@@ -38,6 +38,12 @@ function allowedAddress(address,privateOnly){
   return family===4||/^[23]/i.test(address);
 }
 
+export function verifyPeerAddress(peer,pinned,privateOnly){
+  if(typeof peer!=='string'||!pinned||typeof pinned.address!=='string')return false;
+  if(!allowedAddress(peer,privateOnly))return false;
+  return peer.toLowerCase()===pinned.address.toLowerCase();
+}
+
 function active(signal){
   if(signal.aborted)throw failure(signal.reason?.name==='TimeoutError'?'UPSTREAM_TIMEOUT':'UPSTREAM_CANCELLED','Upstream request interrupted');
 }
@@ -84,8 +90,9 @@ function endpoint(base,provider,fixedPath,method,query){
  * Returns a bounded Response; non-2xx is preserved for the caller, never converted into empty data.
  * The resolver seam is for synthetic tests only; never supplied by a browser.
  */
-export function createUpstreamClient(provider,connection,{resolve=dnsLookup,timeoutMs=20000}={}){
-  if(!['inventree','ai'].includes(provider)||!connection||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw blocked();
+export function createUpstreamClient(provider,connection,{resolve=dnsLookup,timeoutMs=20000,maxResponseBytes=MAX_BYTES}={}){
+  if(!['inventree','ai'].includes(provider)||!connection||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||
+      !Number.isInteger(maxResponseBytes)||maxResponseBytes<1||maxResponseBytes>MAX_BYTES)throw blocked();
   const base=normalizeUpstreamBase(connection.baseUrl,connection.allowInsecureHttpOnPrivateNetwork??false);
   const secret=provider==='inventree'?connection.token:connection.apiKey;
   if(typeof secret!=='string'||!secret.trim()||secret.length>8192||!/^[\x21-\x7e]+$/.test(secret))throw blocked();
@@ -110,21 +117,36 @@ export function createUpstreamClient(provider,connection,{resolve=dnsLookup,time
         },res=>{
           const status=res.statusCode??502;
           if(status>=300&&status<400){res.destroy();reject(failure('UPSTREAM_REDIRECT','Upstream redirect refused'));return}
-          const chunks=[];let size=0;
+          const declared=Number(res.headers['content-length']);
+          if(Number.isFinite(declared)&&declared>maxResponseBytes){res.destroy();reject(failure('UPSTREAM_RESPONSE_LIMIT','Upstream response exceeds limit'));return}
+          const chunks=[];let size=0,exceeded=false;
           res.on('data',chunk=>{
+            if(exceeded)return;
             size+=chunk.length;
-            if(size>MAX_BYTES){res.destroy();reject(failure('UPSTREAM_RESPONSE_LIMIT','Upstream response exceeds limit'));return}
+            if(size>maxResponseBytes){exceeded=true;res.destroy();reject(failure('UPSTREAM_RESPONSE_LIMIT','Upstream response exceeds limit'));return}
             chunks.push(chunk);
           });
           res.on('error',reject);
-          res.on('aborted',()=>reject(failure('UPSTREAM_NETWORK','Upstream response interrupted')));
+          res.on('aborted',()=>{if(!exceeded)reject(failure('UPSTREAM_NETWORK','Upstream response interrupted'))});
           res.on('end',()=>{
+            if(exceeded)return;
             try{
               const responseHeaders=new Headers();
               if(typeof res.headers['content-type']==='string')responseHeaders.set('content-type',res.headers['content-type']);
               resolveResponse(new Response([204,205,304].includes(status)?null:Buffer.concat(chunks),{status,headers:responseHeaders}));
             }catch{reject(failure('UPSTREAM_RESPONSE','Invalid upstream response'))}
           });
+        });
+        req.on('socket',socket=>{
+          const verify=()=>{
+            if(!verifyPeerAddress(socket.remoteAddress,pinned,!secure)){
+              const error=blocked();
+              req.destroy(error);
+              reject(error);
+            }
+          };
+          if(socket.connecting)socket.once('connect',verify);
+          else verify();
         });
         req.on('error',reject);
         req.end(body);
