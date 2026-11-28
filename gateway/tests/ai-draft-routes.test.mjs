@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {validateCatalog} from '../../dist/catalog.js';
-import {MAX_MULTIPART_BYTES,parsePhotoMultipart,runAiDraftRoute} from '../src/ai-draft-routes.mjs';
+import {MAX_MULTIPART_BYTES,parsePhotoMultipart,runAiDraftRoute,matchInventoryDraft} from '../src/ai-draft-routes.mjs';
 
 const catalog=validateCatalog(JSON.parse(await readFile(new URL('../../catalog/electronic-parts.json',import.meta.url),'utf8')));
 const baseUrl='https://agent.example/v1/',model='synthetic-model';
@@ -79,4 +79,28 @@ test('malformed provider output, permission failure, timeout and cancellation ar
   const pending=run('photo-intake/recognize',photo,transport(()=>new Promise(()=>{})),controller.signal);
   controller.abort();
   await assert.rejects(pending,e=>e.code==='AI_CANCELLED');
+});
+
+
+test('match uses full association indexes, exact identity, candidate fallback and fails closed',async()=>{
+  const input={name:'Fixture',manufacturer:'Example',mpn:'FIX-1'};
+  let mode='reuse';
+  const inv={async request(path,{method,query}){
+    assert.equal(method,'GET');
+    if(path==='api/')return Response.json({server:'InvenTree',version:'0.16.7',apiVersion:232});
+    if(path==='api/schema/')return Response.json({openapi:'3.0.0',paths:{'/api/company/part/manufacturer/':{get:{}},'/api/company/part/':{get:{}}}});
+    if(path==='api/company/part/manufacturer/'){
+      if(mode==='failed')return new Response('private failure',{status:403});
+      return Response.json(mode==='reuse'?[{pk:11,part:1,manufacturer:2,manufacturer_detail:{pk:2,name:'Example'},MPN:'FIX-1'}]:[]);
+    }
+    if(path==='api/company/part/')return Response.json([]);
+    if(path==='api/part/')return Response.json(mode==='new'?[]:[{pk:1,name:'Fixture',description:'fixture',IPN:'FIX-1',category:null}]);
+    throw Error('unexpected path');
+  }};
+  const match=body=>matchInventoryDraft({body:Buffer.from(JSON.stringify(body)),contentType:'application/json',catalog,baseUrl:'https://inventory.example/',transport:inv});
+  assert.equal((await match(input)).result.decision,'reuse');
+  mode='candidate';assert.equal((await match(input)).result.decision,'candidate');
+  mode='new';assert.equal((await match(input)).result.decision,'new');
+  mode='failed';await assert.rejects(match(input),e=>e.code==='UPSTREAM_PERMISSION_DENIED');
+  assert.equal((await match({name:'Fixture'})).result.decision,'insufficient');
 });

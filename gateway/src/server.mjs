@@ -5,8 +5,9 @@ import {pathToFileURL} from 'node:url';
 import {loadConfig} from './config.mjs';
 import {ensureLocalCertificates} from './certificates.mjs';
 import {GatewayStore} from './gateway-store.mjs';
-import {isPrivateOrLoopbackAddress} from './network-address.mjs';
+import {handleInventoryReadRequest} from './inventory-read-routes.mjs';
 import {handleAiDraftRequest} from './ai-draft-routes.mjs';
+import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const SESSION_COOKIE='gateway_session';
 const BODY_LIMIT=64*1024;
@@ -114,9 +115,10 @@ async function handleRequest(req,res,store) {
     const host=req.headers.host;
     if(typeof host!=='string'||host.length>255)throw new HttpError(400,'INVALID_HOST','Invalid request host');
     const url=new URL(req.url??'/', 'https://'+host);
+    if(await handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId}))return;
+    if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(url.search||url.hash)throw new HttpError(404,'NOT_FOUND','Not found');
     const path=url.pathname;
-    if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
 
     if(req.method==='GET'&&path==='/api/v1/health'){
       send(res,200,{service:'smart-inventory-gateway',apiVersion:1,status:'ok'});return;

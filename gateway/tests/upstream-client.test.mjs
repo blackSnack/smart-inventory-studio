@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {createUpstreamClient,normalizeUpstreamBase} from '../src/upstream-client.mjs';
+import {createUpstreamClient,normalizeUpstreamBase,verifyPeerAddress} from '../src/upstream-client.mjs';
 
 const inventory=(baseUrl,allow=false)=>({baseUrl,token:'synthetic-token',allowInsecureHttpOnPrivateNetwork:allow});
 const rejected=code=>error=>error.code===code&&!error.message.includes('synthetic-token');
@@ -105,4 +105,42 @@ test('cancellation and timeout interrupt a stalled upstream response without exp
   const controller=new AbortController(),pending=client.request('api/part/',{signal:controller.signal});
   setTimeout(()=>controller.abort(),20);
   await assert.rejects(pending,rejected('UPSTREAM_CANCELLED'));
+});
+
+test('socket peer address verification rejects mismatched or unapproved peers',()=>{
+  assert.equal(verifyPeerAddress('127.0.0.1',{address:'127.0.0.1',family:4},true),true);
+  assert.equal(verifyPeerAddress('fd00::1',{address:'FD00::1',family:6},true),true);
+  assert.equal(verifyPeerAddress('192.168.1.20',{address:'127.0.0.1',family:4},true),false);
+  assert.equal(verifyPeerAddress('8.8.8.8',{address:'8.8.8.8',family:4},true),false);
+  assert.equal(verifyPeerAddress('169.254.169.254',{address:'169.254.169.254',family:4},false),false);
+  assert.equal(verifyPeerAddress(undefined,{address:'127.0.0.1',family:4},true),false);
+});
+
+test('cross-origin redirect never contacts the redirect target or forwards credentials',async t=>{
+  let targetHits=0;
+  const targetPort=await server(t,(_req,res)=>{targetHits++;res.writeHead(200);res.end('{}')});
+  const sourcePort=await server(t,(_req,res)=>{res.writeHead(302,{Location:'http://127.0.0.1:'+targetPort+'/steal'});res.end()});
+  const client=createUpstreamClient('inventree',inventory('http://127.0.0.1:'+sourcePort,true));
+  await assert.rejects(client.request('api/part/'),rejected('UPSTREAM_REDIRECT'));
+  assert.equal(targetHits,0);
+});
+
+test('declared and chunked responses exceeding maxResponseBytes fail with UPSTREAM_RESPONSE_LIMIT',async t=>{
+  const declaredPort=await server(t,(_req,res)=>{res.writeHead(200,{'Content-Type':'application/json'});res.end('x'.repeat(2048))});
+  const chunkedPort=await server(t,(_req,res)=>{
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.write('a'.repeat(1024));
+    res.end('b'.repeat(1024));
+  });
+  await assert.rejects(createUpstreamClient('inventree',inventory('http://127.0.0.1:'+declaredPort,true),{maxResponseBytes:1500}).request('api/part/'),rejected('UPSTREAM_RESPONSE_LIMIT'));
+  await assert.rejects(createUpstreamClient('inventree',inventory('http://127.0.0.1:'+chunkedPort,true),{maxResponseBytes:1500}).request('api/part/'),rejected('UPSTREAM_RESPONSE_LIMIT'));
+});
+
+test('invalid query parameters, response bounds and header-injecting credentials are rejected',async()=>{
+  assert.throws(()=>createUpstreamClient('inventree',{baseUrl:'https://inventory.test/',token:'bad\r\nX-Injected: 1'}),rejected('UPSTREAM_POLICY'));
+  assert.throws(()=>createUpstreamClient('inventree',inventory('https://inventory.test/'),{maxResponseBytes:0}),rejected('UPSTREAM_POLICY'));
+  assert.throws(()=>createUpstreamClient('inventree',inventory('https://inventory.test/'),{maxResponseBytes:17*1024*1024}),rejected('UPSTREAM_POLICY'));
+  const client=createUpstreamClient('inventree',inventory('https://inventory.test/'),{resolve:()=>{throw Error('must not resolve')}});
+  await assert.rejects(client.request('api/part/',{query:{'bad-key':'1'}}),rejected('UPSTREAM_POLICY'));
+  await assert.rejects(client.request('api/part/',{query:{limit:10}}),rejected('UPSTREAM_POLICY'));
 });
