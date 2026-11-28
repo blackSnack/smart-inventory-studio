@@ -81,7 +81,17 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page=browser.new_page(viewport={'width':390,'height':844});page.set_default_timeout(25000)
             errors=[];off_origin=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.on('request',lambda req:off_origin.append(req.url) if req.url.startswith(('http://','https://')) and not req.url.startswith(origin+'/') else None)
-            page.goto(origin+'/')
+            diagnostics=[]
+            page.on('console',lambda msg:diagnostics.append(msg.type+': '+msg.text) if msg.type=='error' else None)
+            page.on('requestfailed',lambda req:diagnostics.append(req.url+' '+str(req.failure)))
+            page.on('response',lambda res:diagnostics.append(str(res.status)+' '+res.url) if res.status>=400 else None)
+            try:
+                page.goto(origin+'/')
+                page.get_by_label('首次配置令牌').wait_for()
+            except Exception:
+                print('Gateway startup diagnostics:',diagnostics,errors)
+                print('Initial page:',page.locator('body').inner_text()[:1500])
+                raise
             page.get_by_label('首次配置令牌').fill((data/'setup-token.txt').read_text().strip())
             page.get_by_label('设置管理员密码').fill('synthetic-admin-password')
             page.get_by_role('button',name='完成初始化').click()

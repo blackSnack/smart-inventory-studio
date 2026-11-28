@@ -8,7 +8,7 @@ export class GatewayClient{
  private session:GatewaySession|null=null;
  onAuthLost?:()=>void;
  private resuming:Promise<GatewaySession|null>|null=null;
- constructor(private transport:typeof fetch=fetch){}
+ constructor(private transport:typeof fetch=(input,init)=>fetch(input,init)){}
  async request<T>(path:string,method='GET',body?:unknown,signal?:AbortSignal):Promise<T>{
   if(!path.startsWith(root+'/')||path.includes('#')||!new URL(path,'https://gateway.invalid').pathname.startsWith(root+'/')||new URL(path,'https://gateway.invalid').origin!=='https://gateway.invalid')throw Error('invalid Gateway API route');
   const headers:Record<string,string>={Accept:'application/json'};
