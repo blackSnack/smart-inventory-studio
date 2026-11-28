@@ -342,7 +342,7 @@ for(const api of [232,570])test('Gateway native categories/templates/association
     {id:'split',kind:'transfer-stock',payload:{physicalConfirmed:true,sourceId:'2',targetId:'3',stockItemId:'9',partId:'42',quantity:'4.125',splitConfirmed:true}}
   ];
   for(const operation of ops){
-    const input={id:'op:'+operation.id,kind:'operation',payload:operation};
+    const input={id:operation.id,kind:'operation',payload:operation};
     const prepared=await call(port,'/api/v1/native/prepare',{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input}});
     assert.equal(prepared.status,201,operation.id+': '+JSON.stringify(prepared.body)+' upstream='+JSON.stringify(seen));assert.equal(prepared.body.executionAllowed,false);
     const approval={preparationSha256:await browserPreparationHash(prepared.body.preparation),disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
