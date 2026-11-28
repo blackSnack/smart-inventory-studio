@@ -113,5 +113,6 @@ test('native queues survive restart, require exact head and only advance after v
   assert.equal(db.store().resumeQueue(scope)[0].id,second.id);
   const p2=await runner.prepare(second);await db.store().savePrepared(p2,undefined,second);
   db.store().stopQueue(scope,second.id);assert.equal(db.store().getQueue(scope).length,0);
+  await assert.rejects(db.store().savePrepared(await runner.prepare({...second,id:'stale'}),undefined,{...second,id:'stale'},true),/queue head/);
   assert.equal((await db.store().status(scope,second.id)).state,'cancelled');assert.equal(f.writes.length,1);
 });

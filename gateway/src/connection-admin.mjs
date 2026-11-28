@@ -60,5 +60,5 @@ export async function administerConnections(config,{action,provider,input,caPath
     if(action==='test'){const response=await call(origin,ca,'/api/v1/admin/connections/'+provider+'/test','POST',{},session);return {provider,verified:response.result.verified,writeEnabled:false};}
     const status=await call(origin,ca,'/api/v1/admin/connections','GET',undefined,session);
     return redacted(status.result);
-  }finally{await call(origin,ca,'/api/v1/auth/logout','POST',{},session)}
+  }finally{await call(origin,ca,'/api/v1/auth/logout','POST',{},session).catch(()=>{})}
 }

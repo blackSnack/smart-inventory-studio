@@ -91,7 +91,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       if(action==='queue'||action==='history'){
         if(!exactKeys(body,['scope','action','items','head'],['scope','action']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid queue or history request');
         connectionFor(store,{scope:body.scope});
-        if(action==='history'&&body.action==='list')send(res,200,{items:await work.list(body.scope)});
+        if(action==='history'&&body.action==='list')send(res,200,{items:(await work.list(body.scope)).map(({productionEvidence,...record})=>record)});
         else if(action==='queue'&&body.action==='get')send(res,200,{items:work.getQueue(body.scope)});
         else if(action==='queue'&&body.action==='resume')send(res,200,{items:work.resumeQueue(body.scope)});
         else if(action==='queue'&&body.action==='save'){work.saveQueue(body.scope,body.items);send(res,200,{saved:true})}
@@ -119,11 +119,12 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
     }
     if(req.method==='POST'&&path==='/prepare'){
       const body=await readBody(req);
-      if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed'],['mode','input'])||!object(body.input)||!operationIdPattern.test(body.input.id??''))throw fail(400,'INVALID_OPERATION_REQUEST','Native operation ID must use 1–128 URL-safe letters, digits, dot, underscore, colon or hyphen');
+      if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed','queueScope'],['mode','input'])||!object(body.input)||!operationIdPattern.test(body.input.id??''))throw fail(400,'INVALID_OPERATION_REQUEST','Native operation ID must use 1–128 URL-safe letters, digits, dot, underscore, colon or hyphen');
       const selected=context(body,body.mode),connection=store.connection('inventree');
       if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
       const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
       const queue=work.getQueue(runner.scope);
+      if(body.queueScope!==undefined&&(body.queueScope!==runner.scope||!queue.length))throw fail(409,'NATIVE_OPERATION_CONFLICT','Native queue stopped or target changed');
       if(queue.length&&snapshotKey(queue[0])!==snapshotKey(body.input))throw fail(409,'NATIVE_OPERATION_CONFLICT','Native queue head changed');
       const existing=await work.status(runner.scope,body.input.id);
       if(existing?.state==='prepared'&&queue.length){
@@ -132,7 +133,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       }
       const resolved=await runner.resolveQueueItem(body.input,work),prepared=await runner.prepare(resolved);
       if(body.mode==='production'&&await productionEvidenceHash(selected.productionEvidence)!==prepared.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Production evidence does not bind to the prepared operation');
-      const saved=await work.savePrepared(prepared,selected.productionEvidence,body.input),preparationSha256=await browserPreparationHash(prepared);
+      const saved=await work.savePrepared(prepared,selected.productionEvidence,body.input,body.queueScope!==undefined),preparationSha256=await browserPreparationHash(prepared);
       if(saved.preparationSha256!==preparationSha256)throw fail(500,'NATIVE_JOURNAL_MISMATCH','Prepared operation binding mismatch');
       send(res,201,{id:prepared.id,mode:runner.mode,preparationSha256,preparation:prepared,executionAllowed:false});return true;
     }

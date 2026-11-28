@@ -105,14 +105,14 @@ export class SQLiteNativeWorkStore{
       this.db.prepare('DELETE FROM gateway_native_queues WHERE scope=?').run(scope);
     });
   }
-  async savePrepared(raw,productionEvidence,queueItem){
+  async savePrepared(raw,productionEvidence,queueItem,requireQueue=false){
     const preparation=structuredClone(raw);validatePreparation(preparation);
     const {scope,id}=preparation,production=scope.startsWith('production:');
     if(production?!isRecord(productionEvidence):productionEvidence!==undefined)throw Error('production evidence must be stored with its exact preparation');
     const row={preparation,state:'prepared',...(production?{productionEvidence:structuredClone(productionEvidence)}:{})};
     return transact(this.db,()=>{
       const queue=this.getQueue(scope);
-      if(queue.length&&(!queueItem||queue[0].id!==id||snapshotKey(queue[0])!==snapshotKey(queueItem)))throw Error('pending queue head changed');
+      if(requireQueue&&!queue.length||queue.length&&(!queueItem||queue[0].id!==id||snapshotKey(queue[0])!==snapshotKey(queueItem)))throw Error('pending queue head changed');
       if(this.db.prepare('SELECT 1 FROM gateway_native_work WHERE operation_id=?').get(id)||this.rows(scope).some(pending))throw Error('unresolved native operation or duplicate ID');
       this.db.prepare('INSERT INTO gateway_native_work(scope,operation_id,state,record_json,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(scope,id,row.state,encode(row),Date.now(),Date.now());
       return {id,preparationSha256:bindingHash(preparation)};
