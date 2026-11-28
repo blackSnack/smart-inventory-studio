@@ -73,6 +73,12 @@ function exactKeys(value,keys) {
   return Object.keys(value).every(key=>keys.includes(key))&&keys.every(key=>Object.hasOwn(value,key));
 }
 
+function connectionKeys(value,keys){
+  const flag='allowInsecureHttpOnPrivateNetwork';
+  return exactKeys(value,Object.hasOwn(value,flag)?[...keys,flag]:keys)&&
+    (!Object.hasOwn(value,flag)||typeof value[flag]==='boolean');
+}
+
 function requireOrigin(req) {
   if(!sameOrigin(req))throw new HttpError(403,'ORIGIN_REJECTED','Same-origin request required');
 }
@@ -89,6 +95,7 @@ function requireSession(req,store,csrf=false) {
 
 function mapError(error) {
   if(error instanceof HttpError)return error;
+  if(error?.code==='UPSTREAM_POLICY')return new HttpError(400,'INVALID_CONFIGURATION','Upstream URL or transport policy is not permitted');
   const message=error instanceof Error?error.message:'';
   if(message==='invalid setup token')return new HttpError(401,'INVALID_SETUP_TOKEN','Invalid setup token');
   if(message==='invalid credentials')return new HttpError(401,'INVALID_CREDENTIALS','Invalid credentials');
@@ -148,15 +155,15 @@ async function handleRequest(req,res,store) {
     if(req.method==='PUT'&&path==='/api/v1/admin/connections/inventree'){
       requireSession(req,store,true);
       const body=await readJson(req);
-      if(!exactKeys(body,['baseUrl','token']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid Inventory connection');
-      store.setConnection('inventree',body.baseUrl,body.token);
+      if(!connectionKeys(body,['baseUrl','token']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid Inventory connection');
+      store.setConnection('inventree',body.baseUrl,body.token,'',body.allowInsecureHttpOnPrivateNetwork??false);
       send(res,200,{saved:true,connection:store.connectionStatus().inventree});return;
     }
     if(req.method==='PUT'&&path==='/api/v1/admin/connections/ai'){
       requireSession(req,store,true);
       const body=await readJson(req);
-      if(!exactKeys(body,['baseUrl','apiKey','model']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid AI connection');
-      store.setConnection('ai',body.baseUrl,body.apiKey,body.model);
+      if(!connectionKeys(body,['baseUrl','apiKey','model']))throw new HttpError(400,'INVALID_CONFIGURATION','Invalid AI connection');
+      store.setConnection('ai',body.baseUrl,body.apiKey,body.model,body.allowInsecureHttpOnPrivateNetwork??false);
       send(res,200,{saved:true,connection:store.connectionStatus().ai});return;
     }
     const remove=path.match(/^\/api\/v1\/admin\/connections\/(inventree|ai)$/);
