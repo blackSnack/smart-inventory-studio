@@ -33,7 +33,7 @@ async function database(t){
   const dir=await mkdtemp(join(tmpdir(),'native-work-'));
   let db=await GatewayStore.open(dir);
   t.after(async()=>{db?.close();await rm(dir,{recursive:true,force:true})});
-  return {store:()=>db.nativeWorkStore(),async restart(){db.close();db=await GatewayStore.open(dir)},async downgrade(){db.close();db=null;const raw=new DatabaseSync(join(dir,'gateway.sqlite'));raw.exec('DROP TABLE gateway_native_work; PRAGMA user_version=2');raw.close();db=await GatewayStore.open(dir)}};
+  return {store:()=>db.nativeWorkStore(),async restart(){db.close();db=await GatewayStore.open(dir)},async downgrade(){db.close();db=null;const raw=new DatabaseSync(join(dir,'gateway.sqlite'));raw.exec('DROP TABLE gateway_native_queues; DROP TABLE gateway_native_work; PRAGMA user_version=2');raw.close();db=await GatewayStore.open(dir)}};
 }
 for(const legacy of [false,true])test('server-owned immutable preparation and durable native receipt API '+(legacy?232:570),async t=>{
   const db=await database(t);
@@ -98,4 +98,20 @@ test('migration v2, unapproved stop, immutable history and correlated acknowledg
   await db.store().finish(runner.scope,next.id,{status:'verified',reason:'fixture',serverAuditRequired:true,productionWriteAllowed:false});
   assert.equal((await db.store().get(runner.scope,next.id)).ack.stockId,'10');
   assert.equal(f.writes.length,0);
+});
+
+test('native queues survive restart, require exact head and only advance after verified writes',async t=>{
+  const db=await database(t),f=fixture(),runner=await BrowserNativeWorkflow.open(base,'fixture',catalog,f.request),scope=runner.scope;
+  const second={...input,id:'receipt:2'};
+  db.store().saveQueue(scope,[input,second]);await db.restart();
+  assert.equal(db.store().getQueue(scope).length,2);
+  const p=await runner.prepare(input),other=await runner.prepare(second);
+  await assert.rejects(db.store().savePrepared(other,undefined,second),/queue head/);
+  await db.store().savePrepared(p,undefined,input);assert.equal(db.store().resumeQueue(scope).length,2);
+  await assert.rejects(db.store().savePrepared(other,undefined,second),/queue head/);
+  assert.equal((await runner.execute(p,await approval(p),db.store())).status,'verified');
+  assert.equal(db.store().resumeQueue(scope)[0].id,second.id);
+  const p2=await runner.prepare(second);await db.store().savePrepared(p2,undefined,second);
+  db.store().stopQueue(scope,second.id);assert.equal(db.store().getQueue(scope).length,0);
+  assert.equal((await db.store().status(scope,second.id)).state,'cancelled');assert.equal(f.writes.length,1);
 });

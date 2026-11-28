@@ -33,12 +33,12 @@ export class GatewayClient{
  }
  async removeConnection(provider:Provider){await this.request(root+'/admin/connections/'+provider,'DELETE');return this.connections()}
  async all<T>(route:string,query:Record<string,string>={},signal?:AbortSignal):Promise<T[]>{
-  const result:T[]=[];let offset=0;
+  const result:T[]=[];let offset=0,total:number|undefined;
   for(let page=0;page<100;page++){
    const q=new URLSearchParams({...query,offset:String(offset),limit:'100'});
    const data=await this.request<{items:T[];nextOffset:number|null;total:number}>(root+'/'+route+'?'+q,'GET',undefined,signal);
    if(!Array.isArray(data.items)||!Number.isSafeInteger(data.total)||data.total<0)throw Error('invalid Gateway page');
-   result.push(...data.items);if(data.nextOffset===null){if(result.length!==data.total)throw Error('incomplete Gateway page');return result}
+   if(total!==undefined&&total!==data.total)throw Error('Gateway pagination changed');total=data.total;result.push(...data.items);if(data.nextOffset===null){if(result.length!==data.total)throw Error('incomplete Gateway page');return result}
    if(data.nextOffset!==offset+data.items.length||data.nextOffset<=offset)throw Error('invalid Gateway pagination');offset=data.nextOffset;
   }
   throw Error('Gateway pagination limit exceeded');

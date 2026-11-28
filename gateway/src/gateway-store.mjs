@@ -59,7 +59,7 @@ export class GatewayStore {
       db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
       db.exec('BEGIN IMMEDIATE');
       const schemaVersion=db.prepare('PRAGMA user_version').get().user_version;
-      if(schemaVersion>3)throw new Error('Gateway database schema is newer than this Gateway build');
+      if(schemaVersion>4)throw new Error('Gateway database schema is newer than this Gateway build');
       db.exec(`
         CREATE TABLE IF NOT EXISTS gateway_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS gateway_admin(id INTEGER PRIMARY KEY CHECK(id=1),salt BLOB NOT NULL,password_hash BLOB NOT NULL,created_at INTEGER NOT NULL);
@@ -76,6 +76,7 @@ export class GatewayStore {
       if(schemaVersion<3){
         db.exec(`CREATE TABLE IF NOT EXISTS gateway_native_work(scope TEXT NOT NULL,operation_id TEXT NOT NULL,state TEXT NOT NULL,record_json TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(scope,operation_id)); PRAGMA user_version=3`);
       }
+      if(schemaVersion<4)db.exec('CREATE TABLE IF NOT EXISTS gateway_native_queues(scope TEXT PRIMARY KEY,items_json TEXT NOT NULL); PRAGMA user_version=4');
       db.exec('COMMIT');
       if(process.platform!=='win32')await chmod(databasePath,0o600);
       const store=new GatewayStore(directory,db,key);
