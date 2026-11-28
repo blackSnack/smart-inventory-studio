@@ -1,19 +1,18 @@
 param([Parameter(Mandatory=$true)][string]$PackageDirectory,[Parameter(Mandatory=$true)][string]$Workspace)
 $ErrorActionPreference='Stop'
-$script:capturedFirewall=$null
-$script:capturedTask=$null
+$gatewaySmokeCapture=@{Firewall=$null;Task=$null}
 function Get-NetFirewallRule { [CmdletBinding()] param([string]$DisplayName) return $null }
 function Remove-NetFirewallRule { param([string]$DisplayName) }
 function New-NetFirewallRule {
   param([string]$DisplayName,[string]$Direction,[string]$Action,[string]$Enabled,[string]$Program,[string]$Protocol,[string]$LocalAddress,[int]$LocalPort,[string]$RemoteAddress,[string]$Profile)
-  $script:capturedFirewall=@{DisplayName=$DisplayName;Direction=$Direction;Action=$Action;Enabled=$Enabled;Program=$Program;Protocol=$Protocol;LocalAddress=$LocalAddress;LocalPort=$LocalPort;RemoteAddress=$RemoteAddress;Profile=$Profile}
+  $gatewaySmokeCapture.Firewall=@{DisplayName=$DisplayName;Direction=$Direction;Action=$Action;Enabled=$Enabled;Program=$Program;Protocol=$Protocol;LocalAddress=$LocalAddress;LocalPort=$LocalPort;RemoteAddress=$RemoteAddress;Profile=$Profile}
 }
 function Get-ScheduledTask { [CmdletBinding()] param([string]$TaskName) return $null }
 function New-ScheduledTaskAction { param($Execute,$Argument,$WorkingDirectory); return @{Execute=$Execute;Argument=$Argument;WorkingDirectory=$WorkingDirectory} }
 function New-ScheduledTaskTrigger { param([switch]$AtLogOn,$User); return @{AtLogOn=$AtLogOn.IsPresent;User=$User} }
 function New-ScheduledTaskPrincipal { param($UserId,$LogonType,$RunLevel); return @{UserId=$UserId;LogonType=$LogonType;RunLevel=$RunLevel} }
 function New-ScheduledTaskSettingsSet { param([switch]$StartWhenAvailable,[switch]$AllowStartIfOnBatteries,[switch]$DontStopIfGoingOnBatteries); return @{StartWhenAvailable=$StartWhenAvailable.IsPresent} }
-function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$Principal,$Settings,[switch]$Force); $script:capturedTask=@{TaskName=$TaskName;Action=$Action;Trigger=$Trigger;Principal=$Principal;Settings=$Settings} }
+function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$Principal,$Settings,[switch]$Force); $gatewaySmokeCapture.Task=@{TaskName=$TaskName;Action=$Action;Trigger=$Trigger;Principal=$Principal;Settings=$Settings} }
 function Unregister-ScheduledTask { [CmdletBinding()] param([string]$TaskName,[switch]$Confirm) }
 
 $package=(Resolve-Path $PackageDirectory).Path
@@ -84,7 +83,7 @@ if(Test-Path (Join-Path $data 'setup-token.txt')){throw 'First-run setup token w
 $endpointFile=Join-Path $data 'gateway.endpoint.txt'
 if(-not(Test-Path $endpointFile)){throw 'Configured HTTPS endpoint was not persisted.'}
 if((Get-Content $endpointFile -Raw).Trim() -ne ('https://127.0.0.1:'+ $port)){throw 'Persisted HTTPS endpoint does not match the configured listener.'}
-if($script:capturedTask){throw 'Autostart was registered despite -NoAutostart.'}
+if($gatewaySmokeCapture.Task){throw 'Autostart was registered despite -NoAutostart.'}
 
 & $stop -DataDirectory $data
 
@@ -115,13 +114,13 @@ try{
 }catch{
   if($_.Exception.Message -notmatch 'LAN binding requires the explicit -EnableLan switch'){throw}
 }
-if($script:capturedFirewall){throw 'Firewall rule was created without explicit LAN consent.'}
+if($gatewaySmokeCapture.Firewall){throw 'Firewall rule was created without explicit LAN consent.'}
 $policyInstall=Join-Path $workspace 'policy-install'
 $policyData=Join-Path $workspace 'policy-data'
-$script:capturedFirewall=$null;$script:capturedTask=$null
+$gatewaySmokeCapture.Firewall=$null;$gatewaySmokeCapture.Task=$null
 & $installer -InstallDirectory $policyInstall -DataDirectory $policyData -BindAddress '192.168.50.25' -Port 18443 -EnableLan -EnableAutostart -NoStart
-if(-not $script:capturedFirewall -or $script:capturedFirewall.LocalAddress -ne '192.168.50.25' -or $script:capturedFirewall.LocalPort -ne 18443 -or $script:capturedFirewall.Profile -ne 'Private' -or $script:capturedFirewall.RemoteAddress -ne 'LocalSubnet' -or $script:capturedFirewall.Program -ne (Join-Path $policyInstall 'runtime\node.exe')){throw 'LAN firewall rule is not restricted to the explicit private bind and local subnet.'}
-if(-not $script:capturedTask -or $script:capturedTask.TaskName -ne 'Smart Inventory Gateway' -or $script:capturedTask.Trigger.AtLogOn -ne $true){throw 'Explicit optional autostart did not register the expected per-user logon task.'}
+if(-not $gatewaySmokeCapture.Firewall -or $gatewaySmokeCapture.Firewall.LocalAddress -ne '192.168.50.25' -or $gatewaySmokeCapture.Firewall.LocalPort -ne 18443 -or $gatewaySmokeCapture.Firewall.Profile -ne 'Private' -or $gatewaySmokeCapture.Firewall.RemoteAddress -ne 'LocalSubnet' -or $gatewaySmokeCapture.Firewall.Program -ne (Join-Path $policyInstall 'runtime\node.exe')){throw 'LAN firewall rule is not restricted to the explicit private bind and local subnet.'}
+if(-not $gatewaySmokeCapture.Task -or $gatewaySmokeCapture.Task.TaskName -ne 'Smart Inventory Gateway' -or $gatewaySmokeCapture.Task.Trigger.AtLogOn -ne $true){throw 'Explicit optional autostart did not register the expected per-user logon task.'}
 $policyEndpoint=Get-Content (Join-Path $policyData 'gateway.endpoint.txt') -Raw
 if($policyEndpoint.Trim() -ne 'https://192.168.50.25:18443'){throw 'Stable configured endpoint does not match the selected bind address.'}
 Write-Output "Windows package smoke passed. Node=$nodeVersion OpenSSL=$opensslVersion CA fingerprint=$fingerprint; first-run HTTPS setup, explicit LAN policy and optional autostart verified with synthetic data and mocked OS commands."
