@@ -587,6 +587,29 @@ def run_case(chromium, api, case):
         assert not after["violations"], after["violations"]
         assert not off_origin, off_origin
         writes = [e for e in evidence["inventory"] if e["method"] != "GET"]
+        if case == "AI-06":
+            parameter_path = "/api/part/parameter/" if api == 232 else "/api/parameter/"
+            parameter_write = next(x for x in writes if x["path"] == parameter_path)
+            source_write = next(x for x in writes if x["path"] == "/api/attachment/")
+            assert len(writes) == 2 and parameter_write["status"] == 201 and source_write["status"] == 201
+            assert parameter_write["body"] == ({"part": 42, "template": 6, "data": "0.1W"}
+                                                if api == 232 else
+                                                {"model_type": "part.part", "model_id": 42,
+                                                 "template": 6, "data": "0.1W"})
+            assert source_write["body"] == {"model_type": "part", "model_id": 42,
+                                             "link": "https://example.test/datasheet.pdf",
+                                             "comment": "Reviewed datasheet link"}
+            assert len(after["state"]["parameters"]) == 1
+            assert after["state"]["parameters"][0]["template"] == 6
+            assert after["state"]["parameters"][0]["data"] == "0.1W"
+            assert len(after["state"]["attachments"]) == 1
+            assert after["state"]["attachments"][0]["link"] == "https://example.test/datasheet.pdf"
+            evidence["readback"] = {"parameters": after["state"]["parameters"],
+                                    "attachments": after["state"]["attachments"]}
+            assert len(evidence["ai"]) == 1 and evidence["ai"][0]["method"] == "POST"
+            assert evidence["ai"][0]["path"] == "/v1/chat/completions"
+            assert evidence["ai"][0]["status"] == 200 and evidence["ai"][0]["model"] == "issue200-model"
+            assert evidence["ai"][0]["hasImage"] is False
         if case == "STOCK-01":
             assert writes == [{"method": "POST", "path": "/api/stock/", "query": {},
                                "status": 201, "body": {"part": 42, "location": 2, "quantity": 3}}]
