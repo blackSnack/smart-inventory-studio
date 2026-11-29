@@ -12,6 +12,7 @@ param(
   [string]$ReadPartId='',
   [string]$ReadLocationId='',
   [switch]$SkipAI,
+  [string]$SyntheticLabelPath='',
   [switch]$EnableDisposableWrite,
   [string]$DisposableInventoryUrl='',
   [string]$WritePartId='',
@@ -40,6 +41,7 @@ try {
     dataDirectory=[IO.Path]::GetFullPath($DataDirectory);installDirectory=[IO.Path]::GetFullPath($InstallDirectory)
     password=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($secret);expectedApiVersion=$ExpectedApiVersion
     search=$Search;readPartId=$ReadPartId;readLocationId=$ReadLocationId;skipAI=$SkipAI.IsPresent
+    syntheticLabelPath=$(if($SyntheticLabelPath){[IO.Path]::GetFullPath($SyntheticLabelPath)}else{''})
     write=$EnableDisposableWrite.IsPresent;disposableInventoryUrl=$DisposableInventoryUrl
     writePartId=$WritePartId;writeLocationId=$WriteLocationId;quantity=$Quantity
   }
@@ -68,6 +70,7 @@ try {
       Write-Host 'DISPOSABLE RECEIPT ONLY. Verify this is a separate, disposable loopback instance.'
       Write-Host ('Target: {0}; API: {1}' -f $event.inventoryOrigin,$event.apiVersion)
       Write-Host ('Part: {0} / {1} / {2}; Location ID: {3}; Quantity: {4}' -f $event.partId,$event.partName,$event.partIpn,$event.locationId,$event.quantity)
+      Write-Host ('Location path: {0}' -f $event.locationPath)
       Write-Host 'Confirm complete visibility, exclusive access, physical identity/location, source and mapping, and permission to add the stated quantity. No automatic cleanup or rollback.'
       Write-Host 'If any statement is false, press Enter to cancel. Never repeat an unknown operation.'
       $answer=Read-Host ('Type exactly '+$event.challenge)
@@ -83,7 +86,7 @@ try {
   # Do not expose exception messages, paths, command arguments, response bodies or credentials.
   if($report -and -not $report.finishedAt){
     $report.finishedAt=[DateTime]::UtcNow.ToString('o')
-    foreach($c in $report.cases){if($c.required){$c.status='BLOCKED';$c.code='LOCAL_TOOL_PREREQUISITE_OR_INTERRUPTION'}}
+    foreach($c in $report.cases){if($c.required){$c.status='BLOCKED';$c.code='LOCAL_TOOL_PREREQUISITE_OR_INTERRUPTION'}elseif($c.caseId -eq 'REAL-02-disposable-write' -and -not $EnableDisposableWrite){$c.status='BLOCKED';$c.code='EXPLICIT_DISPOSABLE_AUTHORIZATION_REQUIRED'}}
     $report.summary.PASS=0;$report.summary.FAIL=0;$report.summary.BLOCKED=@($report.cases|Where-Object {$_.status -eq 'BLOCKED'}).Count
     $report.summary.'NOT RUN'=@($report.cases|Where-Object {$_.status -eq 'NOT RUN'}).Count
     $report|Add-Member -NotePropertyName exitCode -NotePropertyValue 2 -Force

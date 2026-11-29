@@ -1,6 +1,7 @@
 // #203: installed runtime only. Explicit HTTPS origin/CA, fixed routes; never inspect host or upstream secrets.
-import {readFile,stat} from 'node:fs/promises';
+import {readFile,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {release} from 'node:os';
 import {request} from 'node:https';
 import {X509Certificate,createHash,randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline';
@@ -26,7 +27,7 @@ const passed=id=>report.cases.find(c=>c.caseId===id).status==='PASS';
 let active,options,origin,ca,session=null,healthy=false,connections,selectedPart,selectedLocation,invApi,operationAttempted=false;
 async function run(id,fn,dependencies=[]){
   active=report.cases.find(c=>c.caseId===id);
-  if(dependencies.some(dep=>!passed(dep))){mark(id,'BLOCKED','PREREQUISITE_NOT_PASSED');active=null;return}
+  if(dependencies.some(dep=>!passed(dep))){mark(id,'BLOCKED','PREREQUISITE_NOT_PASSED');output({type:'progress',caseId:id,status:active.status,code:active.code});active=null;return}
   const start=performance.now();
   try{const evidence=await fn();active.evidence=evidence??{};mark(id,'PASS','OK')}
   catch(e){mark(id,e instanceof Failure?e.resultStatus:'FAIL',e instanceof Failure?stableCode(e.code):'LOCAL_CHECK_ERROR')}
@@ -119,10 +120,10 @@ async function main(){
     const root=options.installDirectory;
     const manifest=JSON.parse(await readFile(join(root,'package-manifest.json'),'utf8').then(s=>s.replace(/^\uFEFF/,'')));
     const gateway=JSON.parse(await readFile(join(root,'app','gateway','package.json'),'utf8'));
-    requireThat(manifest.architecture==='win-x64'&&gateway.name==='smart-inventory-studio-gateway'&&/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(gateway.version),'INVALID_PACKAGE_MANIFEST');
+    requireThat(manifest.architecture==='win-x64'&&manifest.node==='v'+process.versions.node&&/^OpenSSL 3\./.test(manifest.openssl)&&gateway.name==='smart-inventory-studio-gateway'&&/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(gateway.version),'INVALID_PACKAGE_MANIFEST');
     requireThat(process.arch==='x64'&&Number(process.versions.node.split('.')[0])===22&&Number(process.versions.node.split('.')[1])>=13,'UNSUPPORTED_RUNTIME');
     for(const f of ['runtime/node.exe','runtime/openssl/openssl.exe','app/gateway/src/server.mjs','app/web/dist/gateway-build.json','app/web/dist/index.html','app/web/dist/sw.js','app/web/dist/manifest.webmanifest'])requireThat((await stat(join(root,f))).isFile(),'PACKAGE_FILE_MISSING');
-    return {packageVersion:gateway.version,runtimeVersion:process.versions.node,architecture:process.arch,osRelease:process.getSystemVersion?.()??'Windows',packageManifestPresent:true};
+    return {packageVersion:gateway.version,runtimeVersion:process.versions.node,architecture:process.arch,osRelease:release(),packageManifestPresent:true};
   });
   await run('REAL-01-endpoint',async()=>{
     origin=originOf(options.gatewayUrl);const configured=(await readFile(join(options.dataDirectory,'gateway.endpoint.txt'),'utf8')).replace(/^\uFEFF/,'').trim();
@@ -184,7 +185,7 @@ async function main(){
   await run('REAL-02-detail',async()=>{
     if(!safeId(selectedPart))block('NO_PART_SELECTED');
     const p=(await call('/api/v1/parts/'+selectedPart)).body;
-    requireThat(isObject(p),'INVALID_PART_DETAIL');
+    requireThat(isObject(p)&&p.id===selectedPart&&Array.isArray(p.parameters),'INVALID_PART_DETAIL');
     // Detail DTO embeds the Part; distribution groups must reference the selected Part.
     const d=await all('/api/v1/stock?partId='+selectedPart);stockDistribution(d,selectedPart);
     return {detailRead:true,stockDistributionValidated:true};
@@ -217,7 +218,9 @@ async function main(){
   },['REAL-03-config']);
   let photo;
   await run('REAL-03-photo-dto',async()=>{
-    const png=labelPng(),form=new FormData();form.append('photo',new File([png],'qa203-label.png',{type:'image/png'}));
+    const png=labelPng();
+    if(options.syntheticLabelPath){try{await writeFile(options.syntheticLabelPath,png,{flag:'wx'})}catch{block('SYNTHETIC_LABEL_OUTPUT_UNAVAILABLE')}}
+    const form=new FormData();form.append('photo',new File([png],'qa203-label.png',{type:'image/png'}));
     const req=new Request('https://gateway.invalid',{method:'POST',body:form});
     const a=(await call('/api/v1/photo-intake/recognize',{method:'POST',body:Buffer.from(await req.arrayBuffer()),contentType:req.headers.get('content-type')})).body;
     requireThat(a.requiresReview===true&&a.writeEnabled===false&&a.retrievalVerified===false&&isObject(a.evidence)&&isObject(a.evidence.draft)&&typeof a.evidence.rawText==='string'&&['package','bare','multiple','unknown'].includes(a.evidence.kind),'INVALID_AI_PHOTO_DTO');
@@ -229,7 +232,7 @@ async function main(){
   },['REAL-03-photo-dto']);
   await run('REAL-02-disposable-write',async()=>{
     if(options.write!==true)block('EXPLICIT_DISPOSABLE_AUTHORIZATION_REQUIRED');
-    if(!passed('REAL-01-install')||!passed('REAL-02-version'))block('WRITE_PREREQUISITE_NOT_PASSED');
+    if(['REAL-01-install','REAL-02-version','REAL-02-detail','REAL-02-locations','REAL-02-categories'].some(id=>!passed(id)))block('WRITE_PREREQUISITE_NOT_PASSED');
     const target=normalizeBase(options.disposableInventoryUrl);
     const current=(await call('/api/v1/admin/connections')).body.inventree;
     if(!current?.configured||normalizeBase(current.baseUrl)!==target)block('DISPOSABLE_TARGET_MISMATCH');
@@ -237,6 +240,7 @@ async function main(){
     if(!safeId(part)||!safeId(location)||!Number.isSafeInteger(q)||q<1||q>100)block('EXPLICIT_TEST_PART_LOCATION_QUANTITY_REQUIRED');
     const before=stockDistribution(await all('/api/v1/stock?partId='+part),part);
     const id='qa203-'+randomUUID(),path='/api/v1/native/'+id;
+    active.evidence={operationId:id,executeAttempted:false,journalState:'unconfirmed'};
     const p=(await call('/api/v1/native/prepare',{method:'POST',expect:201,body:{mode:'disposable',disposableConfirmed:true,input:{id,kind:'receive-existing-part',payload:{partId:part,locationId:location,quantity:q}}}})).body;
     // Do not approve a different target, version, part, location or quantity.
     const candidate=p.preparation?.prepared?.value?.candidate,scope=p.preparation?.scope;
@@ -245,14 +249,14 @@ async function main(){
     }
     const challenge='WRITE '+id;
     const clean=x=>typeof x==='string'?x.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,160):'';
-    output({type:'review',challenge,partId:part,partName:clean(candidate?.part?.name),partIpn:clean(candidate?.part?.ipn),locationId:location,quantity:q,operationId:id,inventoryOrigin:target,apiVersion:invApi});
+    output({type:'review',challenge,partId:part,partName:clean(candidate?.part?.name),partIpn:clean(candidate?.part?.ipn),locationId:location,locationPath:clean(candidate?.paths?.[location]?.map(x=>x.name).join(' / ')),quantity:q,operationId:id,inventoryOrigin:target,apiVersion:invApi});
     const answer=await lines.next();
     let approval;try{approval=answer.done?null:JSON.parse(answer.value)}catch{approval=null}
     if(approval?.confirmation!==challenge){
       const stopped=(await call(path+'/stop',{method:'POST',body:{}})).body;
-      requireThat(stopped.state==='cancelled','UNSENT_STOP_NOT_CONFIRMED');active.evidence={operationId:id,journalState:'cancelled',executeSent:false};block('OPERATOR_DECLINED_WRITE');
+      requireThat(stopped.state==='cancelled','UNSENT_STOP_NOT_CONFIRMED');active.evidence={operationId:id,journalState:'cancelled',executeAttempted:false};block('OPERATOR_DECLINED_WRITE');
     }
-    active.evidence={operationId:id,executeSent:true,journalState:'unknown',neverRetry:true};operationAttempted=true;
+    active.evidence={operationId:id,executeAttempted:true,journalState:'unknown',neverRetry:true};operationAttempted=true;
     const a={preparationSha256:p.preparationSha256,disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
     let executed;
     try{executed=(await call(path+'/execute',{method:'POST',body:{approval:a,disposableConfirmed:true}})).body}catch(e){
@@ -283,5 +287,5 @@ finally{
   report.summary=Object.fromEntries(['PASS','FAIL','BLOCKED','NOT RUN'].map(s=>[s,report.cases.filter(c=>c.status===s).length]));
   report.exitCode=report.cases.some(c=>c.status==='FAIL')?1:report.cases.some(c=>c.required&&c.status!=='PASS')||options?.write===true&&!passed('REAL-02-disposable-write')?2:0;
   report.inventoryMutationAttempted=operationAttempted;
-  output({type:'report',report});input.close();
+  output({type:'report',report});input.close();process.stdin.destroy();
 }
