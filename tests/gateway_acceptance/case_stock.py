@@ -106,6 +106,24 @@ def _expected(case, api):
             "response": {"httpStatus": 200, "state": "blocked", "result": "blocked"},
             "journal": {"state": "blocked", "result": "blocked"},
         }
+    if case == "STOCK-09":
+        return {
+            "initial": [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1", "parent": None}],
+            "operation": {"kind": "transfer-stock", "stockItemId": 9, "sourceId": 2,
+                          "targetId": 3, "quantity": 10, "split": False, "lostAcknowledgement": True},
+            "final": [{"pk": 9, "part": 42, "location": 3, "quantity": "10", "batch": "B1", "parent": None}],
+            "ui": {"state": "结果未知", "recoveryAction": "仅重新读回", "noReplay": True},
+            "writes": [{"method": "POST", "path": "/api/stock/transfer/", "status": None,
+                        "body": {"items": [transfer_item(9, 10)], "location": 3}}],
+            "executions": 1,
+            "gateway": [
+                {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+                {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+                {"method": "POST", "path": "/api/v1/native/:redacted/recover", "status": 200},
+            ],
+            "response": {"httpStatus": 200, "state": "unknown", "result": "unknown"},
+            "journal": {"state": "unknown", "result": "unknown"},
+        }
     raise ValueError("unsupported stock case")
 
 
@@ -136,7 +154,7 @@ def _run(ctx, case):
     for row in evidence["gateway"]:
         if row["method"] == "POST" and (
             row["path"] == "/api/v1/native/prepare" or
-            re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"])
+            re.fullmatch(r"/api/v1/native/[^/]+/(?:execute|recover)", row["path"])
         ):
             gateway.append({"method": row["method"], "path": row["path"], "status": row["status"]})
     expected_gateway = expected.get("gateway", [])
@@ -148,7 +166,8 @@ def _run(ctx, case):
             ])
     actual_gateway_for_compare = [
         {"method": row["method"],
-         "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
+         "path": ("/api/v1/native/:redacted/" + row["path"].rsplit("/", 1)[-1])
+                 if row["path"].endswith(("/execute", "/recover")) else row["path"],
          "status": row["status"]}
         for row in gateway
     ]
@@ -191,6 +210,6 @@ def _run(ctx, case):
 
 
 def register(registry):
-    for case in ("STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08"):
+    for case in ("STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09"):
         registry.add(case, 232, lambda ctx, selected=case: _run(ctx, selected))
         registry.add(case, 570, lambda ctx, selected=case: _run(ctx, selected))
