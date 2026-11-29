@@ -10,20 +10,31 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
+export const lifecycle={supplier_part:null,purchase_order:null,sales_order:null,owner:null,customer:null,parent:null,belongs_to:null,consumed_by:null,packaging:'',expiry_date:null,allocated:'0',in_stock:true,is_building:false,child_items:0,installed_items:0};
 export const initialStock={pk:9,part:42,location:2,quantity:'10',batch:'B',serial:null,status:10};
-const part={pk:42,name:'Fixture resistor',IPN:'P42',description:'Fixture',category:11,active:true,trackable:false,virtual:false};
-const locations=[{pk:1,name:'Root',parent:null,structural:true,external:false},{pk:2,name:'A',parent:1,structural:false,external:false},{pk:3,name:'B',parent:1,structural:false,external:false}];
+const initialPart={pk:42,name:'Fixture resistor',IPN:'P42',description:'Fixture',category:11,active:true,trackable:false,virtual:false};
+const initialLocations=[{pk:1,name:'Root',parent:null,structural:true,external:false},{pk:2,name:'A',parent:1,structural:false,external:false},{pk:3,name:'B',parent:1,structural:false,external:false}];
 const listen=async s=>{s.listen(0,'127.0.0.1');await once(s,'listening');return s.address().port};
 const close=async s=>{const done=once(s,'close');s.close();s.closeAllConnections();await done};
 const send=(res,status,value,raw=false)=>{if(res.destroyed)return;res.writeHead(status,{'Content-Type':'application/json'});res.end(raw?value:JSON.stringify(value))};
 
 // One rule per request, exact method/path, optional Nth matching request.
 // A held request exposes an explicit arrival barrier, not timing-based sleeps.
-export async function faultProvider(t,api,kind){
+export async function faultProvider(t,api,kind,options={}){
   const legacy=api===232,parameters=legacy?'/api/part/parameter/':'/api/parameter/';
-  const stock=[structuredClone(initialStock)],events=[],errors=[],rules=[];
+  const stock=structuredClone(options.stock??[initialStock]),parts=[structuredClone(initialPart)],locations=structuredClone(initialLocations);
+  const metadata={unrelated:'preserve'},categories=[{pk:7,name:'Resistors',parent:null,description:'',structural:false}];
+  const events=[],errors=[],rules=[],external=[];
+  const metadataPath=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
+  const stockRow=x=>legacy?{...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='in_stock')),quantity:Number(x.quantity),...(x.allocated===undefined?{}:{allocated:Number(x.allocated),build:null})}:x;
   const schema={openapi:'3.0.3',paths:Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/',parameters,parameters+'template/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/'].map(p=>[p,{get:{}}]))};
   schema.paths['/api/stock/'].post={};
+  schema.paths['/api/part/'].post={};
+  schema.paths['/api/part/category/{id}/']={get:{}};
+  schema.paths['/api/stock/location/{id}/'].patch={};
+  schema.paths['/api/stock/transfer/']={post:{}};
+  schema.paths['/api/stock/merge/']={post:{}};
+  schema.paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/']={get:{},patch:{}};
   const server=createServer(async(req,res)=>{
     let event;
     try{
@@ -50,26 +61,62 @@ export async function faultProvider(t,api,kind){
         if(path==='/api/')value={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api};
         else if(path==='/api/schema/')value=schema;
         else if(path==='/api/user/me/')value={pk:1};
-        else if(path==='/api/part/')value=[part];
-        else if(path==='/api/part/42/')value=part;
+        else if(path==='/api/part/')value=parts.filter(x=>(!u.searchParams.has('IPN')||x.IPN===u.searchParams.get('IPN'))&&(!u.searchParams.has('search')||x.IPN.includes(u.searchParams.get('search'))||x.name.includes(u.searchParams.get('search'))));
+        else if(/^\/api\/part\/\d+\/$/.test(path))value=parts.find(x=>x.pk===Number(path.split('/').at(-2)));
+        else if(path==='/api/part/category/7/')value=categories[0];
+        else if(path==='/api/part/category/')value=categories;
         else if(path==='/api/stock/location/')value=locations;
         else if(/^\/api\/stock\/location\/[123]\/$/.test(path))value=locations.find(x=>x.pk===Number(path.split('/').at(-2)));
-        else if(path==='/api/stock/')value=stock.filter(x=>(!u.searchParams.has('location')||String(x.location)===u.searchParams.get('location'))&&(!u.searchParams.has('part')||String(x.part)===u.searchParams.get('part')));
-        else if(path===parameters+'template/'||path===parameters||['/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/'].includes(path))value=[];
+        else if(path===metadataPath)value={metadata};
+        else if(/^\/api\/(?:metadata\/stockitem\/\d+|stock\/\d+\/metadata)\/$/.test(path))value={metadata:{}};
+        else if(/^\/api\/stock\/\d+\/$/.test(path)){
+          const row=stock.find(x=>x.pk===Number(path.split('/').at(-2)));
+          assert.ok(row,'unknown StockItem');
+          value={...stockRow(row),build:null,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:10,delete_on_deplete:true};
+        }
+        else if(path==='/api/stock/')value=stock.filter(x=>(!u.searchParams.has('location')||String(x.location)===u.searchParams.get('location'))&&(!u.searchParams.has('part')||String(x.part)===u.searchParams.get('part'))&&(!u.searchParams.has('in_stock')||String(x.in_stock??true)===u.searchParams.get('in_stock'))).map(x=>options.lifecycle?stockRow(x):x);
+        else if(path===parameters+'template/'||path===parameters||['/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/test/','/api/note/'].includes(path))value=[];
         else throw Error('undeclared fixture GET '+path);
       }else{
-        assert.equal(method,'POST');assert.equal(path,'/api/stock/');
-        assert.equal(Number(body.part),42);assert.equal(Number(body.location),2);assert.equal(Number(body.quantity),3);
-        const row={pk:10+stock.length,...body,batch:null,serial:null,status:10};stock.push(row);event.applied=true;
-        value=legacy?row:[row];status=201;
+        if(method==='POST'&&path==='/api/stock/'){
+          assert.deepEqual(body,{part:42,location:2,quantity:3});
+          const row={pk:Math.max(...stock.map(x=>x.pk),9)+1,...body,batch:null,serial:null,status:10};stock.push(row);
+          value=legacy?row:[row];
+        }else if(method==='POST'&&path==='/api/stock/transfer/'){
+          assert.equal(body.items.length,1);assert.equal(Number(body.location),3);
+          const move=body.items[0],item=stock.find(x=>x.pk===move.pk),q=Number(move.quantity);
+          assert.equal(legacy?Object.hasOwn(move,'merge'):move.merge, false);
+          assert.ok(item&&item.location===2&&q>0&&q<=Number(item.quantity));
+          if(q===Number(item.quantity))item.location=body.location;
+          else{stock.push({...item,pk:Math.max(...stock.map(x=>x.pk))+1,location:body.location,quantity:String(q),parent:item.pk,child_items:0});item.quantity=String(Number(item.quantity)-q);item.child_items++}
+          value=body;
+        }else if(method==='POST'&&path==='/api/stock/merge/'){
+          assert.equal(body.allow_mismatched_suppliers,false);assert.equal(body.allow_mismatched_status,false);
+          assert.deepEqual(body.items,[{item:10},{item:9}]);assert.equal(body.location,3);
+          const keep=stock.find(x=>x.pk===10),remove=stock.find(x=>x.pk===9);
+          keep.quantity=String(Number(keep.quantity)+Number(remove.quantity));stock.splice(stock.indexOf(remove),1);value=body;
+        }else if(method==='POST'&&path==='/api/part/'){
+          assert.equal(body.IPN,'FIX-001');assert.equal(body.copy_category_parameters,false);
+          if(legacy)assert.equal(body.minimum_stock,0);
+          assert.ok(!parts.some(x=>x.IPN===body.IPN));
+          const {copy_category_parameters,...rest}=body;
+          value={pk:43,...rest};parts.push(value);
+        }else if(method==='PATCH'&&path===metadataPath){
+          assert.equal(body.metadata.unrelated,'preserve');Object.assign(metadata,body.metadata);value={metadata};
+        }else throw Error('undeclared fixture mutation '+method+' '+path);
+        event.applied=true;status=method==='POST'?201:200;
       }
+      if(action?.type==='hold-after-apply'){assert.equal(event.applied,true);event.outcome='held-after-apply';action.applied(event);await action.gate;if(res.destroyed){event.outcome='lost-ack';return}}
       if(action?.type==='lost-ack'){assert.equal(event.applied,true);event.outcome='lost-ack';req.socket.destroy();return}
       event.outcome=status;send(res,status,value);
     }catch(error){errors.push(String(error));if(event)event.outcome=400;send(res,400,{error:'fixture rejected'})}
   });
   const port=await listen(server);
   t.after(async()=>{for(const r of rules)r.action.release?.();await close(server);assert.deepEqual(errors,[])});
-  return {url:'http://127.0.0.1:'+port,stock,events,errors,
+  return {url:'http://127.0.0.1:'+port,stock,parts,metadata,locations,events,errors,external,
+    changeStock(pk,patch){const row=stock.find(x=>x.pk===pk);assert.ok(row);external.push({type:'concurrent-stock-change',before:structuredClone(row),patch:structuredClone(patch)});Object.assign(row,patch)},
+    state:()=>structuredClone({stock,parts,locations,metadata,categories}),
+    
     arm(method,path,action,n=1){
       let arrived;const hit=new Promise(resolve=>{arrived=resolve});
       rules.push({method,path,action,remaining:n,arrived});return hit;
@@ -77,6 +124,9 @@ export async function faultProvider(t,api,kind){
     writes:()=>events.filter(e=>kind==='inventory'&&e.method!=='GET'),
     snapshot:()=>structuredClone(stock)
   };
+}
+export function holdAfterApply(){
+  const barrier=hold();let applied;const committed=new Promise(resolve=>{applied=resolve});return {...barrier,type:'hold-after-apply',applied,committed};
 }
 export function hold(){
   let release;const gate=new Promise(resolve=>{release=resolve});return {type:'hold',gate,release};
@@ -108,11 +158,11 @@ export async function reliabilityGateway(t,inventory,ai){
     return {promise,cancel:()=>req.destroy()};
   }
   const call=(path,options)=>startCall(path,options).promise;
-  async function stop(){
+  async function stop(crash=false){
     if(!child)return;
     const current=child;child=null;
     if(current.exitCode!==null||current.signalCode!==null)return;
-    const exited=once(current,'exit');current.kill();await exited;
+    const exited=once(current,'exit');current.kill(crash?'SIGKILL':'SIGTERM');await exited;
   }
   async function start(){
     child=spawn(process.execPath,[fileURLToPath(new URL('../src/server.mjs',import.meta.url)),'--config',config],{stdio:['ignore','ignore','pipe'],windowsHide:true});
@@ -133,5 +183,5 @@ export async function reliabilityGateway(t,inventory,ai){
   for(const [provider,body] of [['inventree',{baseUrl:inventory.url,token:'synthetic-inventory'}],['ai',{baseUrl:ai.url+'/v1',apiKey:'synthetic-ai',model:'fixture-model'}]]){
     assert.equal((await call('/api/v1/admin/connections/'+provider,{method:'PUT',body:{...body,allowInsecureHttpOnPrivateNetwork:true}})).status,200);
   }
-  return {call,startCall,events,headers,async secondClient(){const res=await call('/api/v1/auth/login',{method:'POST',auth:{Origin:origin},body:{password:'synthetic-admin-password'}});assert.equal(res.status,200);return session(res)},async restart(){await stop();await start()}};
+  return {call,startCall,events,headers,async secondClient(){const res=await call('/api/v1/auth/login',{method:'POST',auth:{Origin:origin},body:{password:'synthetic-admin-password'}});assert.equal(res.status,200);return session(res)},async restart(crash=false){await stop(crash);await start()}};
 }
