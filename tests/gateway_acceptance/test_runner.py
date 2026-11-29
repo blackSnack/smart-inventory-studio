@@ -78,6 +78,22 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(row["status"], "PASS")
         self.assertEqual(row["http"]["gateway"][0]["path"], "/api/v1/native/:redacted/execute")
 
+    def test_lost_upstream_acknowledgement_is_recorded_without_inventing_status(self):
+        registry = Registry()
+        def lost_ack(ctx):
+            for stage in CHECKS:
+                ctx.equal(stage, 0, 0)
+            ctx.observe("upstream", "POST", "/api/stock/transfer/", None,
+                        body={"items": [{"pk": 9, "quantity": "10"}], "location": 3})
+            ctx.expect_http("upstream", [{"method": "POST", "path": "/api/stock/transfer/",
+                                         "status": None,
+                                         "body": {"items": [{"pk": 9, "quantity": "10"}], "location": 3}}])
+        registry.add("STOCK-09", 570, lost_ack)
+        result = self.run_report(registry)
+        row = next(r for r in result["cases"] if r["case"] == "STOCK-09" and r["apiVersion"] == 570)
+        self.assertEqual(row["status"], "PASS")
+        self.assertIsNone(row["http"]["upstream"][0]["status"])
+
     def test_observed_http_mismatch_and_extra_write(self):
         for method, path, status, body in (
             ("GET", "/api/stock/", 201, {"quantity": 3}),
