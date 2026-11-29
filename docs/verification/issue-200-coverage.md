@@ -1,13 +1,13 @@
 # Issue #200 — dual-version coverage ledger (initial audit)
 
-Baseline main: `1cbb1bca5c8361894496a8ecb7fed1afbbb27be0`. Source: `docs/GATEWAY-E2E-PLAN.md`. This is a static audit, not a test result. All 42 automatic cases are retained; REAL-01/02/03 remain external/manual. B/P/N are source-plan coverage labels, not observed PASS/FAIL. No current-head browser execution has been observed. No production services, credentials or data are used.
+Baseline main: `1cbb1bca5c8361894496a8ecb7fed1afbbb27be0`. Source: `docs/GATEWAY-E2E-PLAN.md`. This is a static audit, not a test result. All 42 automatic cases are retained; REAL-01/02/03 remain external/manual. B/P/N are source-plan coverage labels, not observed PASS/FAIL. No current-head complete dual-version browser execution has been observed; prior-head scoped CI results are recorded below. No production services, credentials or data are used.
 
 ## Evidence conventions
 
 - PASS requires observed UI → actual HTTPS Gateway → upstream → exact request/state → journal/readback → UI (or documented zero writes for rejection/local-only). HTTP-only pass is scoped to the HTTP layer and never promotes the full case.
 - FAIL = observed test assertion failure; BLOCKED = required capability/prerequisite absent (baseline assessment, must recheck after feature merge); NOT RUN = no observed current-head full case. No synthetic expected result is actual evidence.
 - `gateway/tests/issue200-contract.test.mjs` emits `ISSUE200_HTTP` with actual method/path/status, upstream query/body, initial/final state. The AI record excludes raw image and prompt. No credential/session headers are recorded. Compound HTTP case labels are not full case IDs or acceptance results.
-- Existing `tests/gateway-browser-smoke.py` and `tests/gateway_case_evidence.py` remain untouched (570, 13 baseline scenarios); #201/#202 own shared runner/report and smoke work. Feature issue owners retain implementation. Do not close #200 until both version columns have real evidence for every case.
+- Existing `tests/gateway-browser-smoke.py` and `tests/gateway_case_evidence.py` remain untouched (570, 13 baseline scenarios); #201 owns fault/recovery integration; #202 owns shared runner/report and smoke work. Feature issue owners retain implementation. Do not close #200 until both version columns have real evidence for every case.
 
 ## Full E2E ledger
 
@@ -76,3 +76,80 @@ node --test --test-timeout=60000 gateway/tests/issue200-contract.test.mjs
 Existing Gateway CI includes `gateway/tests/*.test.mjs` on Windows and Linux; no workflow change required. Capture TAP output and diagnostics for the exact commit/run. For each direct HTTP test, the source contains synthetic inputs, expected Gateway response fields, exact upstream method/path/query/payload and state assertions. `ISSUE200_HTTP` records actual results including failures; setup failures are reported by TAP, not mislabelled as case passes. No browser test is performed by this command.
 
 Remaining integration: independent browser operations and per-case evidence for both APIs; additional writes (definition, transfers, cabinet, association), timeout/cancellation/restart/concurrency; feature PR links and actual CI evidence. Native platform installation/visual acceptance remain separate.
+
+## Existing test inventory (candidate traceability, not full case acceptance)
+
+These paths exist at the audited main baseline. They are candidate core/HTTP/browser coverage for follow-up review, not a claim that every condition in the plan is already asserted. Feature and fault owners should link their exact implementation PR and Case evidence here before final acceptance.
+
+| Case | Existing test paths |
+|---|---|
+| GW-01 | `tests/gateway-browser-smoke.py`; `gateway/tests/server-auth.test.mjs` |
+| GW-02 | `gateway/tests/server-auth.test.mjs`; `gateway/tests/store.test.mjs` |
+| GW-03 | `gateway/tests/server-auth.test.mjs`; `gateway/tests/upstream-client.test.mjs`; `gateway/tests/windows-package-smoke.ps1` |
+| READ-01 | `tests/gateway-browser-smoke.py`; `gateway/tests/inventory-read-routes.test.mjs` |
+| READ-02 | `tests/parameter-search.test.mjs`; `tests/provider-parameter-search.test.mjs`; `gateway/tests/inventory-read-routes.test.mjs` |
+| READ-03 | `tests/inventree-location-stock.test.mjs`; `tests/inventree-metadata-read.test.mjs` |
+| STOCK-01 | `tests/gateway-browser-smoke.py`; `tests/isolated-stock-receipt.test.mjs`; `gateway/tests/server-auth.test.mjs` |
+| STOCK-02 | `tests/gateway-browser-smoke.py`; `tests/isolated-stock-transfer.test.mjs` |
+| STOCK-03 | `tests/gateway-browser-smoke.py`; `tests/isolated-stock-transfer.test.mjs` |
+| STOCK-04 | `tests/gateway-browser-smoke.py`; `tests/native-operations-acceptance.test.mjs` |
+| STOCK-05 | `tests/gateway-browser-smoke.py`; `tests/browser-native-workflow.test.mjs` |
+| STOCK-06 | `tests/native-receipt-acceptance.test.mjs`; `tests/receipt-search.test.mjs` |
+| STOCK-07 | `tests/warehouse-transfer.test.mjs`; `tests/isolated-stock-transfer.test.mjs` |
+| STOCK-08 | `tests/journal.test.mjs`; `gateway/tests/sqlite-native-work-store.test.mjs` |
+| STOCK-09 | `tests/native-production-authorization.test.mjs` |
+| DEF-01 | `tests/gateway-browser-smoke.py`; `tests/isolated-part-create.test.mjs` |
+| DEF-02 | `tests/gateway-browser-smoke.py`; `tests/isolated-template-sync.test.mjs` |
+| DEF-03 | `tests/gateway-browser-smoke.py`; `tests/batch-creation.test.mjs` |
+| DEF-04 | `tests/category-template-association.test.mjs`; `tests/isolated-category-association.test.mjs` |
+| DEF-05 | `tests/native-part-create-acceptance.test.mjs`; `tests/identity-resolution.test.mjs` |
+| DEF-06 | `tests/batch-catalog.test.mjs`; `tests/batch-creation.test.mjs` |
+| DEF-07 | `tests/inventree-association-read.test.mjs`; `tests/identity-resolution.test.mjs` |
+| CAB-01 | `tests/gateway-browser-smoke.py`; `tests/cabinet.test.mjs`; `tests/cabinet-metadata.test.mjs` |
+| CAB-02 | `tests/gateway-browser-smoke.py`; `tests/isolated-location-create.test.mjs` |
+| CAB-03 | `tests/isolated-location-create.test.mjs`; `tests/isolated-location-transport.test.mjs` |
+| CAB-04 | `tests/cabinet.test.mjs`; `tests/ux-layout.test.mjs` |
+| CAB-05 | `tests/cabinet.test.mjs`; `tests/ux-layout.test.mjs` |
+| CAB-06 | `tests/legacy-location-migration.test.mjs`; `tests/warehouse-transfer.test.mjs` |
+| CAB-07 | `tests/journal.test.mjs`; `tests/legacy-location-migration.test.mjs` |
+| AI-01 | `tests/gateway-browser-smoke.py`; `gateway/tests/ai-draft-routes.test.mjs` |
+| AI-02 | `tests/photo-intake.test.mjs`; `tests/receipt-search.test.mjs` |
+| AI-03 | `tests/identity-resolution.test.mjs`; `tests/photo-create-inheritance.test.mjs`; `gateway/tests/ai-draft-routes.test.mjs` |
+| AI-04 | `tests/photo-intake-multiple.test.mjs`; `tests/react-smoke.py` |
+| AI-05 | `tests/ai-enrichment-provider.test.mjs`; `tests/provider-enrichment-flow.test.mjs` |
+| AI-06 | `tests/isolated-parameter-write.test.mjs`; `tests/isolated-source-link.test.mjs` |
+| AI-07 | `tests/ai-photo-acceptance.test.mjs`; `tests/part-enrichment.test.mjs` |
+| AI-08 | `tests/ai-http.test.mjs`; `gateway/tests/ai-draft-routes.test.mjs` |
+| ERR-01 | `gateway/tests/server-auth.test.mjs`; `gateway/tests/journal.test.mjs` |
+| ERR-02 | `gateway/tests/server-auth.test.mjs`; `gateway/tests/journal.test.mjs` |
+| ERR-03 | `gateway/tests/sqlite-native-work-store.test.mjs`; `tests/journal-browser.py` |
+| UPG-01 | `gateway/tests/windows-package-smoke.ps1`; `tests/update-smoke.py` |
+| VIS-01 | `tests/design-evidence.py`; `tests/mobile-layout.py` |
+
+## Observed CI evidence (2026-11-29)
+
+The following results are for **measured heads only**, not a claim about later commits.
+
+- Head `2210f9f266eb10aba6fd54ac4a2076a715279ad1`: [Gateway CI](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237082658), [CI](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237082665) and [React preview](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237082698) completed successfully. [React job log](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237082698/job/141265386055) emits `CASE PASS` for the 13 API 570 baseline cases and `CASE SUMMARY suitePassed:true`. Those are normal-path baseline assertions, not full acceptance of all variants.
+- Head `391e755d38e700572521e2c3352f8f05b5ad020b`: [Gateway CI](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237341707) succeeded on [Linux](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237341707/job/141266181884) and [Windows](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237341707/job/141266182130). Both logs were inspected: 74 tests, 74 pass, 0 fail; the five `ISSUE200_HTTP` groups per API all PASS. The Windows job includes existing package smoke. [Core CI](https://github.com/blackSnack/smart-inventory-studio/actions/runs/46237341796) succeeded. The direct HTTP evidence includes actual requests, upstream queries and status; fixture stock 9 retained, new ID 10, exact POST {part:42,location:2,quantity:3}, total 13 and replay 409.
+
+| Scope at measured head | API 232 | API 570 |
+|---|---|---|
+| New direct HTTPS groups on Linux | 5 PASS / 0 FAIL | 5 PASS / 0 FAIL |
+| New direct HTTPS groups on Windows | 5 PASS / 0 FAIL | 5 PASS / 0 FAIL |
+| Existing browser normal-path baseline on head 2210f9f | NOT RUN | 13 scoped PASS |
+| New standalone browser increments (3 per API) | NOT RUN | NOT RUN |
+| Full acceptance | 0 PASS / 6 BLOCKED / 36 NOT RUN | 0 PASS / 6 BLOCKED / 36 NOT RUN |
+
+### Independent browser increments
+
+`tests/issue200-browser-contract.py` + `tests/issue200-browser-host.mjs` use a separate Gateway/SQLite/loopback inventory/AI per API and per scenario. The existing managed PWA build and CA verification are required. No public or production service is contacted. The browser only pins the generated ephemeral leaf public key; the HTTPS health request validates the generated CA. No route.fulfill. Run after the existing core and managed PWA builds, with the already-provisioned Playwright Chromium:
+
+```sh
+python tests/issue200-browser-contract.py --api 232
+python tests/issue200-browser-contract.py --api 570
+# or a targeted increment
+python tests/issue200-browser-contract.py --api 232 --case STOCK-01
+```
+
+READ-01, AI-01 and STOCK-01 are currently authored targeted increments, not observed results. For stock, the test asserts the prepare request payload, approval, one upstream mutation, journal verification, readback and subsequent UI search quantity. The script emits `ISSUE200_BROWSER` per attempted case, exits nonzero on any failure, and does not stop other selected cases after a failure. #202 is responsible for adding this independent entry into the shared CI runner and artifact capture; #201 covers failure/recovery. Collaboration comments were posted on both issues. Existing workflows intentionally unchanged.
