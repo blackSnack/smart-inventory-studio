@@ -90,9 +90,9 @@ class Fixture(BaseHTTPRequestHandler):
                 assert body['model']=='fixture-model';ai_calls.append(body)
                 if ai_overrides:
                     mode,payload,status,entered,release=ai_overrides.pop(0)
-                    if mode=='delay':
+                    if mode in ('delay','timeout'):
                         entered.set()
-                        assert release.wait(20),'synthetic delay was not released'
+                        assert release.wait(80 if mode=='timeout' else 20),'synthetic delay was not released'
                         try:self.reply(payload,status)
                         except (BrokenPipeError,ConnectionResetError):pass # expected cancelled socket
                     else:self.reply(payload,status)

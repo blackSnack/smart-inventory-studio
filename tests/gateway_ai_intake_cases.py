@@ -45,7 +45,21 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     finally:
         release.set()
     no_write()
-    print('CASE SLICE '+json.dumps({'case':'AI-08','apiVersion':570,'coverage':'malformed JSON, empty choices, 401, 429, cancel; timeout not run','results':failures,'inventoryWrites':0}),flush=True)
+    # Exercise the unchanged real 60 s server timeout, not a shortened test-only gate.
+    entered,release=Event(),Event()
+    ai_overrides.append(('timeout',completion(response_label()),200,entered,release))
+    try:
+        with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize',timeout=75000) as event:
+            page.get_by_role('button',name='发送照片并获取草稿').click()
+            assert entered.wait(10),'synthetic AI did not receive timeout request'
+        r=event.value
+        assert r.status==504 and r.json()['code']=='AI_TIMEOUT',(r.status,r.text())
+        page.get_by_text('识别超时：未生成审核草稿，请重试。',exact=True).wait_for()
+        assert page.get_by_role('heading',name='元件资料审核').count()==0
+        failures.append({'http':r.status,'code':'AI_TIMEOUT'})
+    finally:release.set()
+    no_write()
+    print('CASE SLICE '+json.dumps({'case':'AI-08','apiVersion':570,'coverage':'malformed JSON, empty choices, 401, 429, cancel, actual server timeout','results':failures,'inventoryWrites':0}),flush=True)
     ai_overrides.append(('reply',completion(multi_label()),200,None,None))
     with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as event:
         page.get_by_role('button',name='发送照片并获取草稿').click()

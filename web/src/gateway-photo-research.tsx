@@ -5,6 +5,7 @@ import type {Catalog} from '../../src/catalog';
 import type {EnrichmentProvider} from '../../src/ai-enrichment-provider';
 import type {Suggestion} from '../../src/enrichment-review';
 import {Button} from './ui';
+import {GatewayError} from './gateway-client';
 
 // Chat completion is not retrieval. Suggestions are never adopted as evidence.
 export function GatewayPhotoResearch({draft,catalog,provider,enabled}:{draft:PhotoDraft;catalog:Catalog;provider?:EnrichmentProvider;enabled:boolean}){
@@ -24,7 +25,7 @@ export function GatewayPhotoResearch({draft,catalog,provider,enabled}:{draft:Pho
    if(result.requiresReview!==true||result.retrievalVerified!==false||!Array.isArray(result.suggestions)||result.suggestions.some(s=>!allowed.includes(s.key)||!Array.isArray(s.evidence)||s.evidence.length))throw Error('unexpected Gateway suggestion contract');
    const found=result.suggestions.filter(s=>typeof s.value==='string'&&s.value.trim()&&!/https?:\/\//i.test(s.value));
    setRows(found);setNotice(found.length?'以下仅为未验证参数建议；请查阅原厂资料后手动填写、确认。':'没有获得参数建议。外部检索仍未配置。');
-  }catch{if(active.current===ac&&!ac.signal.aborted)setNotice('参数建议请求失败，不能视为检索无结果。可重试或手动填写。')}
+  }catch(e){if(active.current===ac&&!ac.signal.aborted)setNotice((e instanceof GatewayError&&e.code==='AI_TIMEOUT'||e instanceof Error&&e.name==='TimeoutError')?'参数建议超时，未获得结果。可重试或手动填写。':'参数建议请求失败，不能视为检索无结果。可重试或手动填写。')}
   finally{if(active.current===ac){active.current=null;setBusy(false)}}
  }
  return <section className="studio-surface space-y-3" aria-label="商品资料补全">
