@@ -9,6 +9,7 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png, response_label, completion
 from gateway_case_evidence import CaseEvidence, PREPARE, EXECUTE
+from gateway_ai_intake_cases import ai_intake_slices
 
 case_evidence=CaseEvidence()
 suite_passed=False
@@ -33,7 +34,7 @@ schema['paths']['/api/stock/location/{id}/']={'get':{},'patch':{}}
 location_writes=[]; extra_metadata={}
 schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
 metadata={'unrelated':'preserve'}; metadata_writes=[]
-writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
+writes=[]; transfers=[]; ai_calls=[]; ai_overrides=[]; upstream_errors=[]
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def reply(self,data,status=200):
@@ -70,6 +71,15 @@ class Fixture(BaseHTTPRequestHandler):
             if self.path=='/v1/chat/completions':
                 assert self.headers.get('Authorization')=='Bearer synthetic-agent'
                 assert body['model']=='fixture-model';ai_calls.append(body)
+                if ai_overrides:
+                    mode,payload,status,entered,release=ai_overrides.pop(0)
+                    if mode=='delay':
+                        entered.set()
+                        assert release.wait(20),'synthetic delay was not released'
+                        try:self.reply(payload,status)
+                        except (BrokenPipeError,ConnectionResetError):pass # expected cancelled socket
+                    else:self.reply(payload,status)
+                    return
                 if isinstance(body['messages'][-1]['content'],list):self.reply(completion(response_label()))
                 else:self.reply(completion('OK'))
                 return
@@ -226,6 +236,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert len(ai_calls)>=2
             assert any(isinstance(c['messages'][-1]['content'],list) and any(x.get('type')=='image_url' and x['image_url']['url'].startswith('data:image/jpeg;base64,') for x in c['messages'][-1]['content']) for c in ai_calls)
             case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize')],upstream=[('POST','/v1/chat/completions')],inventory_writes=0)
+            ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_writes)
             case_evidence.begin('STOCK-01')
             def activate():
                 page.get_by_role('button',name='设置',exact=True).click()
