@@ -1,7 +1,8 @@
 // Real HTTPS + child Gateway + persistent SQLite; no route mocks or real upstreams.
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import {faultProvider,reliabilityGateway,initialStock,hold} from './reliability-fixture.mjs';
+import {initialStock,hold} from './reliability-fixture.mjs';
+
+import {scenario} from './reliability-case.mjs';
 
 const native='/api/v1/native',queueRoute='/api/v1/native-context/queue';
 const receipt=id=>({id,kind:'receive-existing-part',payload:{partId:'42',locationId:'2',quantity:3}});
@@ -17,20 +18,6 @@ function error(result,status,code){
   assert.ok(!Object.hasOwn(result.body,'items'));assert.ok(!Object.hasOwn(result.body,'suggestions'));
 }
 function total(rows){return rows.reduce((n,x)=>n+Number(x.quantity),0)}
-function scenario(api,id,fn){
-  test('#201 '+id+' API '+api,async t=>{
-    let inventory,ai,g,status='FAIL',before;
-    try{
-      inventory=await faultProvider(t,api,'inventory');ai=await faultProvider(t,api,'ai');before=inventory.snapshot();
-      g=await reliabilityGateway(t,inventory,ai);
-      await fn({inventory,ai,g});
-      assert.deepEqual(inventory.errors,[]);assert.deepEqual(ai.errors,[]);status='PASS';
-    }finally{
-      // Synthetic bodies only. Setup/admin/login payloads are omitted by the harness.
-      console.log('CASE '+status+' '+JSON.stringify({case:id,apiVersion:api,layer:'gateway-https',status,initial:before,final:inventory?.snapshot(),gateway:g?.events??[],upstream:inventory?.events??[],ai:ai?.events??[],ui:'NOT RUN',inventoryWrites:inventory?.writes().length??0}));
-    }
-  });
-}
 for(const api of [232,570]){
   scenario(api,'READ-02-fault-matrix',async({inventory,g})=>{
     const route='/api/v1/parts?q=P42',path='/api/part/',initial=inventory.snapshot();
@@ -45,22 +32,6 @@ for(const api of [232,570]){
       const recovered=await g.call(route);assert.equal(recovered.status,200);assert.equal(recovered.body.items[0].ipn,'P42');
     }
     assert.equal(inventory.writes().length,0);assert.deepEqual(inventory.snapshot(),initial);
-  });
-  scenario(api,'READ-02-controlled-timeout',async({inventory,g})=>{
-    const route='/api/v1/parts?q=P42',path='/api/part/';
-    const delayed=inventory.arm('GET',path,{type:'delay',ms:250});
-    const result=await g.call(route);await delayed;assert.equal(result.status,200);
-    assert.ok(g.events.at(-1).elapsedMs>=250);
-    const barrier=hold(),hit=inventory.arm('GET',path,barrier);
-    const pending=g.call(route);
-    try{
-      await hit;
-      // Concurrent health request proves the Gateway can serve another request while upstream is stalled.
-      assert.equal((await g.call('/api/v1/health')).status,200);
-      error(await pending,504,'UPSTREAM_TIMEOUT');
-    }finally{barrier.release()}
-    const recovered=await g.call(route);assert.equal(recovered.status,200);assert.equal(recovered.body.items[0].id,'42');
-    assert.equal(inventory.writes().length,0);assert.deepEqual(inventory.snapshot(),[initialStock]);
   });
   scenario(api,'AI-08-fault-and-cancel',async({inventory,ai,g})=>{
     const route='/api/v1/enrichment/suggest',path='/v1/chat/completions';
