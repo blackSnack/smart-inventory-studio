@@ -43,7 +43,7 @@ The API 232 and API 570 contracts are intentionally tested separately. The API 2
 ### AI-03 — Unbranded Partial Part, missing category/template, explicit mapping
 
 - **Initial state:** clear synthetic label with MPN and package value but no manufacturer/supplier; no matching Part; no InvenTree category named for the catalog category; no matching parameter template or relation.
-- **UI action:** confirm the Partial draft; verify no automatic identity reuse; create the missing category, create the string template, explicitly associate it with the catalog field; create the Part and choose which recognized fields to inherit.
+- **UI action:** confirm the Partial draft; verify matching returns insufficient rather than reusing inventory; explicitly choose independent Partial Part creation and acknowledge duplicate risk; create the missing category, create the string template, explicitly associate it with the catalog field; create the Part and choose which recognized fields to inherit.
 - **Gateway requests:** `POST /api/v1/photo-intake/match`; repeated `POST /api/v1/native/prepare` and `POST /api/v1/native/<operation-id>/execute` for category, template, relation and Part/enrichment operations.
 - **Upstream requests:**
   - `POST /api/part/category/` to create the synthetic category.
@@ -51,7 +51,7 @@ The API 232 and API 570 contracts are intentionally tested separately. The API 2
   - API 232 relation body: `{category, parameter_template, default_value}`; API 570: `{category, template, default_value}`, both at `POST /api/part/category/parameters/`.
   - `POST /api/part/` to create the Partial Part.
   - API 232 parameter body: `{part, template, data}`; API 570: `{model_type:'part.part', model_id, template, data}`.
-- **Expected response:** every definition/mapping/Part/enrichment action has its own prepared review; no operation is executable before the isolated-instance, permission, identity and explicit-write approvals.
+- **Expected response:** identity matching returns `insufficient` with no candidate ID; it does not attempt reuse. The user must explicitly choose the Partial Part path and acknowledge duplicate-identity risk. Every definition/mapping/Part/enrichment action has its own prepared review; no operation is executable before the isolated-instance, permission, identity and explicit-write approvals.
 - **Expected data change:** one category, one parameter template, one category-template relation, one Part with no manufacturer/supplier identity links, and only the explicitly included `package=0603` parameter. Unmapped `resistance` is explicitly skipped rather than guessed.
 - **Readback/UI:** category, template and relation are read back; the new Part retains the chosen category; the package parameter is read back and echoed in the UI.
 - **Evidence:** AI-03 assertions, synthetic upstream write arrays, parameter readback and the per-version relation-body assertion.

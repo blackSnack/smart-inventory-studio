@@ -217,6 +217,8 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
         assert page.get_by_role('button',name='确认执行本项').is_disabled()
         for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
             page.get_by_label(label,exact=False).check()
+        partial=page.get_by_label('我已确认缺少完整身份匹配，接受独立 Partial Part 可能造成重复料号',exact=True)
+        if partial.count():partial.check()
         with page.expect_response(lambda r:r.url.startswith(origin+'/api/v1/native/') and r.url.endswith('/execute') and r.request.method=='POST') as event:
             page.get_by_role('button',name='确认执行本项').click()
         r=event.value
@@ -295,10 +297,10 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     page.get_by_label('Datasheet 链接',exact=True).fill(sheet)
     page.get_by_label('产品图片链接',exact=True).fill(image)
     page.get_by_label('来源链接（每行一个）',exact=True).fill(sheet)
-    data=match('new','FIX-NEW-AI')
+    data=match('insufficient','FIX-NEW-AI')
     assert data['result']['ids']==[]
-    page.get_by_role('heading',name='未找到关联身份 · 建议新建').wait_for()
-    assert data['categoryStatus']=='unmapped',data['categoryStatus']
+    page.get_by_role('heading',name='身份信息不足').wait_for()
+    assert data.get('categoryStatus')!='unavailable',data
     page.get_by_role('button',name='创建缺失分类',exact=True).click()
     page.get_by_label('分类名称',exact=True).fill('贴片电阻')
     page.get_by_label('描述',exact=True).fill('Synthetic unmapped category fixture')
@@ -324,7 +326,9 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     assert association_writes[-1]==('/api/part/category/parameters/',expected_association)
     assert relations[-1]['category']==created_category['pk']
     page.get_by_role('button',name='返回库存',exact=True).click()
-    page.get_by_role('button',name='新建元件并入库',exact=True).click()
+    page.get_by_role('button',name='按 Partial 元件独立建档',exact=True).click()
+    page.get_by_text('当前标签缺少完整制造商/供应商身份',exact=False).wait_for()
+    page.get_by_label('我已确认缺少完整身份匹配，接受独立 Partial Part 可能造成重复料号',exact=True).wait_for()
     page.get_by_label('分类',exact=True).select_option(str(created_category['pk']))
     page.get_by_label('新 IPN',exact=True).fill('FIX-NEW-AI')
     page.get_by_label('库位',exact=True).select_option('6')
@@ -375,7 +379,7 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     assert writes[-1]=={'part':created['pk'],'location':6,'quantity':11}
     assert len(writes)==count+3
     assert any(s['part']==created['pk'] and s['location']==6 and int(s['quantity'])==11 for s in stocks)
-    print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':api_version,'coverage':'conflicting associations, failed index, insufficient bare identity, reviewed new Partial Part and ID-bound receipt; manufacturer relation writes not covered','partAndStockWrites':2,'partId':created['pk']}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':api_version,'coverage':'conflicting associations, failed index, explicit insufficient-identity Partial Part creation, approved category/template relation, package inheritance and ID-bound receipt','partAndStockWrites':2,'partId':created['pk']}),flush=True)
     page.get_by_role('button',name='返回库存',exact=True).click()
     page.get_by_label('全局库存搜索').fill('FIX-NEW-AI')
     page.get_by_role('button',name='搜索',exact=True).click()
