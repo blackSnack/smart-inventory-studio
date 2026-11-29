@@ -53,7 +53,7 @@ def _run(ctx):
     actual_final_stock = _stock_projection(evidence["final"]["stock"])
     actual_metadata = _cabinet_summary(evidence["readback"])
     expected_metadata = {"unrelated": "preserve", "compartmentCount": 2,
-                         "equalWidths": True, "heightRatio": 2, "bindingIds": ["2", "3"]}
+                         "equalWidths": True, "heightRatio": 2.0, "bindingIds": ["2", "3"]}
     metadata_path = ("/api/stock/location/1/metadata/" if ctx.version == 232
                      else "/api/metadata/stocklocation/1/")
     write = evidence["sideEffects"]
