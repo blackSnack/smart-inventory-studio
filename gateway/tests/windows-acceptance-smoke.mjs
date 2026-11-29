@@ -86,8 +86,8 @@ async function configure(){
 const pwsh=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
 const wrapper=fileURLToPath(new URL('./windows-acceptance-invoke.ps1',import.meta.url));
 const casesOf=r=>Object.fromEntries(r.cases.map(c=>[c.caseId,c]));
-async function run(mode,{expectedExit=0,expectedApi=api,fp=fingerprint,cert=caPath,writeTarget=target,label=false}={}){
-  const reportPath=join(out,api+'-'+mode+'.json'),labelPath=label?join(out,api+'-label.png'):'';
+async function run(mode,{expectedExit=0,expectedApi=api,fp=fingerprint,cert=caPath,writeTarget=target,label=false,suffix=mode}={}){
+  const reportPath=join(out,api+'-'+suffix+'.json'),labelPath=label?join(out,api+'-label.png'):'';
   const args=['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',wrapper,'-InstallDirectory',install,'-DataDirectory',data,'-GatewayUrl',origin,'-CaCertificate',cert,'-CaSha256',fp,'-ReportPath',reportPath,'-ApiVersion',String(expectedApi),'-Mode',mode,'-Target',writeTarget];
   if(labelPath)args.push('-LabelPath',labelPath);
   const proc=spawn(pwsh,args,{windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -144,7 +144,7 @@ try{
   loseAck=true;
   const lost=await run('lost-ack',{expectedExit:1});assert.equal(lost.cs['REAL-02-disposable-write'].evidence.journalState,'unknown');assert.equal(writes.length,prior+1);
   assert.equal(lost.r.inventoryMutationAttempted,true);assert.equal(stock.length,4);
-  const retry=await run('write',{expectedExit:1});assert.equal(retry.cs['REAL-02-disposable-write'].status,'FAIL');assert.equal(writes.length,prior+1);
+  const retry=await run('write',{expectedExit:1,suffix:'unknown-blocks-new-write'});assert.equal(retry.cs['REAL-02-disposable-write'].status,'FAIL');assert.equal(writes.length,prior+1);
   console.log('PASS: #203 installed Windows PowerShell acceptance, dual API versions, read-only, explicit review/decline, exact writes, TLS rejection, version/target mismatch, AI malformed response, wrong password and unknown-write gate. Synthetic only.');
 }finally{
   provider.closeAllConnections();await new Promise(resolve=>provider.close(resolve));
