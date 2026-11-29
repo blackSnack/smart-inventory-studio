@@ -40,12 +40,13 @@ export async function inventoryFixture(t,api,scenario='default'){
   const categories=[{pk:1,name:'Root',parent:null,description:'',structural:true},{pk:11,name:'Resistors',parent:1,description:'',structural:false},...(['DEF-03','DEF-04','DEF-05','DEF-06','DEF-07'].includes(scenario)?[{pk:12,name:'Fixture components',parent:1,description:'',structural:false}]:[])];
   let metadataValue={unrelated:'preserve'};
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
-  const templates=[template];
-  const relations=[];
+  const templates=[template,...(scenario==='AI-06'?[{pk:6,name:'Rated power',units:'W',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}]:[])];
+  const relations=[],parameters=[],attachments=[];
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
   paths['/api/part/category/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
+  paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
   let fault=null,dropTransferAck=scenario==='STOCK-09';
   const f=await listenFixture(t,(e,headers)=>{
@@ -132,7 +133,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path===metadata){exact({});return ok({metadata:metadataValue})}
     throw Error('undeclared inventory path '+path);
   });
-  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null}};
+  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,parameters,attachments,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null}};
 }
 
 export async function aiFixture(t){
