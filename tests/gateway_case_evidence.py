@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 BASELINE_CASES = (
     "GW-01", "READ-01", "AI-01", "STOCK-01", "DEF-01", "DEF-02",
     "DEF-03", "DEF-06", "STOCK-02", "STOCK-03", "CAB-01", "STOCK-04",
-    "STOCK-05", "CAB-02",
+    "STOCK-05", "CAB-02", "CAB-03", "CAB-04", "CAB-05", "CAB-06", "CAB-07", "READ-03",
 )
 PREPARE = ("POST", r"/api/v1/native/prepare")
 EXECUTE = ("POST", r"/api/v1/native/[^/]+/execute")

@@ -34,6 +34,7 @@ schema['paths']['/api/stock/location/{id}/']={'get':{},'patch':{}}
 location_writes=[]; extra_metadata={}
 schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
 metadata={'unrelated':'preserve'}; metadata_writes=[]
+rename_writes=[]; fail_stock_locations=set()
 writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -60,6 +61,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path.startswith('/api/metadata/stockitem/'):data={'metadata':{}}
             elif path=='/api/stock/test/' or path=='/api/note/':data=[]
             elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
+            elif path=='/api/stock/' and q.get('location',[''])[0] in fail_stock_locations:self.reply({'error':'injected stock read failure'},503);return
             elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
             elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
             elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
@@ -107,6 +109,10 @@ class Fixture(BaseHTTPRequestHandler):
     def do_PATCH(self):
         try:
             assert self.headers.get('Authorization')=='Token synthetic-native'
+            if self.path.startswith('/api/stock/location/'):
+                body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                assert set(body)=={'name'}
+                row=next(x for x in locations if str(x['pk'])==self.path.split('/')[-2]);row['name']=body['name'];rename_writes.append((row['pk'],body));self.reply(row);return
             assert self.path.startswith('/api/metadata/stocklocation/')
             root=self.path.split('/')[-2]
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -386,7 +392,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_label('A-L1-R1-C1 · 1 库位',exact=True).select_option('2')
             page.get_by_label('A-L1-R1-C1 · 2 库位',exact=True).select_option('3')
             page.get_by_role('button',name='读取库存并分配迁移').click()
-            page.get_by_role('heading',name='库存重新分配').wait_for()
+            page.get_by_text('无需库存迁移',exact=True).wait_for()
             assert not metadata_writes
             with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
                 page.get_by_role('button',name='读取基线并生成审核').click()
@@ -495,7 +501,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             expect(page.get_by_label('柜体根库位',exact=True)).to_have_value('4')
             expect(page.get_by_label('A-L1-R1-C1 · 1 库位',exact=True)).to_have_value('@new')
             page.get_by_role('button',name='读取库存并分配迁移').click()
-            page.get_by_role('heading',name='库存重新分配').wait_for()
+            page.get_by_text('无需库存迁移',exact=True).wait_for()
             for i in range(2):
                 with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
                     page.get_by_role('button',name='读取基线并生成审核' if i==0 else '读取并审核下一项').click()
@@ -510,6 +516,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert extra_metadata['4']['smart_inventory']['cabinet']['leafBindings'][0]['locationId']=='5'
             assert not any(x['location'] in (4,5) for x in stocks)
             case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH','/api/metadata/stocklocation/4/'),('GET','/api/metadata/stocklocation/4/')],inventory_writes=3)
+            from gateway_cabinet_cases import run_cabinet_cases
+            run_cabinet_cases(page,origin,case_evidence,stocks,locations,extra_metadata,location_writes,transfers,rename_writes,fail_stock_locations,lifecycle)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors

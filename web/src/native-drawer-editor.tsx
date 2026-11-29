@@ -23,8 +23,8 @@ export function NativeDrawerEditor({drawer,busy,onApply}:{drawer:Drawer;busy:boo
  {custom&&<label>各格比例<input value={ratio} onChange={e=>setRatio(e.target.value)} placeholder="1:2:1"/></label>}
  {!split&&!error&&<p className="text-sm text-warn">数量与比例项数需一致，每项为正整数。</p>}
  {split&&<section aria-label="拆分预览"><h4>拆分预览 · {split.compartments.length} 格</h4><DrawerDiagram drawer={split}/></section>}
- <Button disabled={!split||busy} onClick={()=>apply('split')}>应用拆分</Button></>}
- {chosen.length>=2&&<>{merged&&<section aria-label="合并预览"><h4>合并预览 · {merged.compartments.length} 格</h4><DrawerDiagram drawer={merged}/></section>}<Button disabled={!merged||busy} onClick={()=>apply('merge')}>应用合并</Button></>}
+ <div className="flex gap-2"><Button variant="secondary" onClick={()=>setSelected([])}>取消拆分</Button><Button disabled={!split||busy} onClick={()=>apply('split')}>应用拆分</Button></div></>}
+ {chosen.length>=2&&<>{merged&&<section aria-label="合并预览"><h4>合并预览 · {merged.compartments.length} 格</h4><DrawerDiagram drawer={merged}/></section>}<div className="flex gap-2"><Button variant="secondary" onClick={()=>setSelected([])}>取消合并</Button><Button disabled={!merged||busy} onClick={()=>apply('merge')}>应用合并</Button></div></>}
  {error&&<p role="alert" className="text-warn text-sm">{error}</p>}
  </fieldset>
 }
