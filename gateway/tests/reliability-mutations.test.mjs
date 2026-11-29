@@ -34,10 +34,12 @@ for(const api of [232,570]){
     assert.equal(r.status,200);assert.equal(r.body.state,'blocked');assert.equal(r.body.ackBinding,null);
     assert.equal(inventory.writes().length,0);assert.deepEqual(inventory.state(),changed);
     assert.equal((await execute(g,p)).status,409);
-    assert.equal((await post(g,native+'/'+p.body.id+'/stop',{})).status,200);
+    // A blocked record with no reservation is terminal, not a pending write to stop.
+    assert.equal((await journal(g,p.body.id)).body.state,'blocked');
     const fresh=await prepare(g,receipt('fresh-review'));assert.equal(fresh.status,201);
     assert.equal((await execute(g,fresh)).body.state,'verified');
     assert.equal(total(inventory.stock),14);assert.deepEqual(inventory.stock[0],{...initialStock,quantity:'11'});
+    assert.equal((await journal(g,p.body.id)).body.state,'blocked');assert.equal(inventory.writes().length,1);
   });
   scenario(api,'ERR-02-crash-after-apply-before-ack',async({inventory,g})=>{
     const p=await prepare(g,receipt('crash-receipt'));assert.equal(p.status,201);
