@@ -543,6 +543,8 @@ def run_case(chromium, api, case):
             assert all(x["body"]["items"][0].get("merge", False) is False for x in writes)
             assert sorted((x["pk"], x["location"], str(x["quantity"])) for x in after["state"]["stock"]) == [
                 (9, 3, "5"), (10, 3, "7")]
+        elif case == "STOCK-07":
+            assert not writes and after["state"] == before["state"]
         elif case == "DEF-06":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
