@@ -1,3 +1,4 @@
+import {assertProductionStockMerge} from './native-production-authorization.js';
 import {assertLocalOperationContext,type LocalOperationContext} from './local-operation-context.js';
 import {InvenTreeReadProvider} from './domain.js';
 import {InvenTreeReadAdapter} from './inventory-provider.js';
@@ -71,8 +72,7 @@ export class NativeStockMergeTransport implements OperationTransport{
  private constructor(private ctx:LocalOperationContext,private evidence:FixtureEvidenceStore){}
  static async openLocalAcceptance(ctx:LocalOperationContext,evidence:FixtureEvidenceStore){
   assertLocalOperationContext(ctx,evidence);
-  // Until merge-specific production contract/permission evidence and real reference checks are reviewed, do not enable production.
-  if(ctx.production)throw Error('production stock merge is not yet authorized');
+  assertProductionStockMerge(ctx.production);
   const e=await probeSchema(ctx.base,ctx.token,[{key:'locations',path:'/api/stock/location/',method:'get'},{key:'stock',path:'/api/stock/',method:'get'},{key:'merge',path:'/api/stock/merge/',method:'post'}],ctx.request);
   if(e.operations.some(x=>!x.declared))throw Error('merge API not declared');
   return new NativeStockMergeTransport(ctx,evidence);

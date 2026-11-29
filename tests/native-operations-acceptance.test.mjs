@@ -4,6 +4,8 @@ import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {authorizeProductionNativeTarget,nativeCatalogHash} from '../dist/native-production-authorization.js';
+import {contractWrites,contractWrites232} from '../dist/inventree-contract-evidence.js';
 import {NativeOperationsAcceptance,nativeOperationsPreparationHash} from '../dist/native-operations-acceptance.js';
 import {LocalNativeOperationEvidence} from '../tools/native-operation-evidence.mjs';
 import {IsolatedStockTransferTransport} from '../dist/isolated-stock-transfer.js';
@@ -25,7 +27,7 @@ const ops={
  whole:{id:'whole',kind:'transfer-stock',payload:{physicalConfirmed:true,sourceId:'2',targetId:'3',stockItemId:'9',partId:'42',quantity:'10.25'}},
  split:{id:'split',kind:'transfer-stock',payload:{physicalConfirmed:true,sourceId:'2',targetId:'3',stockItemId:'9',partId:'42',quantity:'4.125',splitConfirmed:true}}
 };
-function fixture(legacy=false){
+function fixture(legacy=false,origin=base){
  const categories=[{pk:1,name:'Root',description:'',parent:null,structural:true},{pk:2,name:'Resistors',description:'',parent:1,structural:false},{pk:5,name:'Other',description:'',parent:1,structural:false}];
  const templates=[{pk:3,name:'Resistance',description:'',units:'Ω',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}];
  const templatePath=legacy?'/api/part/parameter/template/':'/api/parameter/template/';
@@ -35,7 +37,7 @@ function fixture(legacy=false){
  const stocks=structuredClone([stock,dest]),writes=[];let metadata={other:4},lost=false,actor=1,ignoreLifecycleFilter=false;
  const schema={openapi:'3.0.3',paths:{'/api/part/category/':{get:{},post:{}},[templatePath]:{get:{},post:{}},'/api/part/category/parameters/':{get:{},post:{}},'/api/stock/location/':{get:{},post:{}},'/api/stock/location/{id}/':{get:{},patch:{}},[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/']:{get:{},patch:{}},'/api/stock/':{get:{}},'/api/stock/transfer/':{post:{}},'/api/stock/merge/':{post:{}}}};
  const request=async(u,i={})=>{
-  const url=new URL(u),method=i.method??'GET',path=url.pathname;assert.equal(url.origin,'http://127.0.0.1:8123');assert.equal(i.redirect,'error');assert.equal(new Headers(i.headers).get('Authorization'),'Token fixture');
+  const url=new URL(u),method=i.method??'GET',path=url.pathname;assert.equal(url.origin,new URL(origin).origin);assert.equal(i.redirect,'error');assert.equal(new Headers(i.headers).get('Authorization'),'Token fixture');
   if(path==='/api/')return Response.json({server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:legacy?232:570});
   if(path==='/api/user/me/')return Response.json({pk:actor});
   if(path==='/api/schema/')return Response.json(schema);
@@ -70,7 +72,7 @@ function fixture(legacy=false){
   if(lost)throw Error('lost acknowledgement');
   return Response.json(result,{status:method==='POST'?201:200});
  };
- return {runner:NativeOperationsAcceptance.open(base,'fixture',catalog,hash,request),categories,templates,relations,locations,stocks,writes,get metadata(){return metadata},setMetadata(m){metadata=structuredClone(m)},schema,lose(){lost=true},changeActor(){actor=2},ignoreFilter(){ignoreLifecycleFilter=true}};
+ return {runner:origin===base?NativeOperationsAcceptance.open(base,'fixture',catalog,hash,request):undefined,request,categories,templates,relations,locations,stocks,writes,get metadata(){return metadata},setMetadata(m){metadata=structuredClone(m)},schema,lose(){lost=true},changeActor(){actor=2},ignoreFilter(){ignoreLifecycleFilter=true}};
 }
 function journal(t){const dir=mkdtempSync(join(tmpdir(),'studio-native-ops-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));return ()=>new LocalNativeOperationEvidence(dir)}
 async function run(f,op,e){
@@ -218,3 +220,28 @@ for(const legacy of [false,true])test('standalone merge: exact survivor, quantit
  const {p}=await run(f,op,e);assert.deepEqual(p.wire.body,{items:[{item:10},{item:9}],location:3,allow_mismatched_suppliers:false,allow_mismatched_status:false});assert.equal(f.stocks.length,1);assert.equal(f.stocks[0].pk,10);assert.equal(f.stocks[0].quantity,'11.2500');
 });
 test('standalone merge refuses mismatch and lost acknowledgement',async t=>{const f=fixture(),e=journal(t);for(const r of f.stocks)r.purchase_order=null;const op={id:'merge',kind:'merge-stock',payload:{physicalConfirmed:true,historyLossConfirmed:true,partId:'42',targetId:'3',items:[{stockItemId:'10',locationId:'3',quantity:'1'},{stockItemId:'9',locationId:'2',quantity:'10.25'}]}};await assert.rejects(f.runner.prepare('fixture',op));assert.equal(f.writes.length,0);f.stocks[1].batch='B1';const p=await f.runner.prepare('fixture',op),a=await approval(p);f.lose();assert.equal((await f.runner.execute(p,a,e())).status,'unknown');assert.equal((await f.runner.observe(p,a,e())).status,'unknown');assert.equal(f.writes.length,1);});
+
+// STOCK-09: synthetic dispatch only; never contacts an actual HTTPS inventory.
+for(const legacy of [false,true])test('STOCK-09 production merge requires separate exact evidence / API '+(legacy?232:570),async t=>{
+ const origin='https://inventory.example.test/',f=fixture(legacy,origin),e=journal(t);
+ for(const r of f.stocks){r.purchase_order=null;r.batch='B1'}
+ const frozen={...catalog,status:'approved_for_production',catalogVersion:'1.0.0'},catalogSha256=await nativeCatalogHash(frozen);
+ const schemaSha256=createHash('sha256').update(JSON.stringify(f.schema)).digest('hex'),apiVersion=legacy?232:570;
+ const profile={version:1,targetBase:origin,softwareVersion:legacy?'0.16.7':'1.7.4',apiVersion,actorId:'1',schemaSha256,catalogVersion:'1.0.0',catalogSha256,approvalId:'synthetic-merge',productionWriteAuthorized:true,exclusiveWindowConfirmed:true,evidence:Object.fromEntries(['environment','backupRestore','catalogFreeze','isolatedAcceptance','permissionsVisibility','referencesAndAudit'].map(k=>[k,'a'.repeat(64)])),operationPermissions:Object.fromEntries((legacy?contractWrites232:contractWrites).map(w=>[w.key,true]))};
+ const op={id:'production-merge',kind:'merge-stock',payload:{physicalConfirmed:true,historyLossConfirmed:true,partId:'42',targetId:'3',items:[{stockItemId:'10',locationId:'3',quantity:'1'},{stockItemId:'9',locationId:'2',quantity:'10.25'}]}};
+ const open=async x=>{const authority=await authorizeProductionNativeTarget(origin,frozen,x,true);return {authority,runner:NativeOperationsAcceptance.open(origin,'fixture',frozen,catalogSha256,f.request,authority)}};
+ const ordinary=await open(profile);
+ await assert.rejects(ordinary.runner.prepare('fixture',op),/production stock merge authorization/);
+ const authorizedProfile={...profile,operationPermissions:{...profile.operationPermissions,'stock-merge':true},stockMergeAuthorization:{version:1,targetBase:origin,apiVersion,actorId:'1',schemaSha256,catalogSha256,approvalId:profile.approvalId,historyLossReviewed:true,contractSha256:'b'.repeat(64),permissionsSha256:'c'.repeat(64),referencesAndAuditSha256:'d'.repeat(64),isolatedAcceptanceSha256:'e'.repeat(64)}};
+ for(const patch of [{apiVersion:legacy?570:232},{actorId:'2'},{schemaSha256:'0'.repeat(64)},{historyLossReviewed:false},{contractSha256:''},{approvalId:'different'},{targetBase:'https://other.example.test/'}])await assert.rejects(open({...authorizedProfile,stockMergeAuthorization:{...authorizedProfile.stockMergeAuthorization,...patch}}),/production stock merge authorization/);
+ await assert.rejects(open({...authorizedProfile,operationPermissions:profile.operationPermissions}),/production stock merge authorization/);
+ assert.equal(f.writes.length,0);
+ const {authority,runner}=await open(authorizedProfile);
+ const prepared=await runner.prepare('fixture',op);assert.equal(f.writes.length,0);
+ const a={...await approval(prepared),disposableInstanceConfirmed:false,productionOperationConfirmed:true,productionEvidenceSha256:authority.evidenceSha256};
+ await assert.rejects(runner.execute(prepared,{...a,productionEvidenceSha256:ordinary.authority.evidenceSha256},e()));assert.equal(f.writes.length,0);
+ assert.equal((await runner.execute(prepared,a,e())).status,'verified');
+ assert.deepEqual(f.writes,[{path:'/api/stock/merge/',method:'POST',body:{items:[{item:10},{item:9}],location:3,allow_mismatched_suppliers:false,allow_mismatched_status:false}}]);
+ assert.equal(f.stocks.length,1);assert.equal(f.stocks[0].pk,10);assert.equal(f.stocks[0].quantity,'11.2500');
+ await assert.rejects(runner.execute(prepared,a,e()));assert.equal(f.writes.length,1);
+});
