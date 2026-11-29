@@ -351,6 +351,37 @@ def run_case(chromium, api, case):
             evidence["ui"] = {"stock9": "stock-9-5", "stock10": "stock-10-7",
                               "visibleText": target.inner_text()}
             target.get_by_role("button", name="关闭").click()
+        elif case == "DEF-01":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="元件", exact=True).click()
+            page.get_by_role("button", name="创建分类", exact=True).click()
+            page.get_by_label("上级分类").select_option("1")
+            page.get_by_label("分类名称").fill("Fixture components")
+            evidence["operation"] = {"kind": "create-category", "parentId": 1,
+                                      "name": "Fixture components"}
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            result = approve_operation(page, origin)
+            evidence["response"] = result
+            evidence["journal"] = {"state": result["state"], "result": result["result"]}
+            page.get_by_text("Fixture components", exact=True).wait_for()
+            evidence["ui"] = {"createdCategoryVisible": True}
+        elif case == "DEF-02":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="创建参数模板", exact=True).click()
+            page.get_by_label("模板名称").fill("Fixture rating")
+            page.get_by_label("单位").fill("V")
+            evidence["operation"] = {"kind": "create-parameter-template",
+                                      "name": "Fixture rating", "units": "V"}
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            result = approve_operation(page, origin)
+            evidence["response"] = result
+            evidence["journal"] = {"state": result["state"], "result": result["result"]}
+            page.get_by_text("Fixture rating", exact=True).wait_for()
+            evidence["ui"] = {"createdTemplateVisible": True}
         elif case == "DEF-06":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
