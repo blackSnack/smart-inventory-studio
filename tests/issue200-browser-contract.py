@@ -392,9 +392,9 @@ def run_case(chromium, api, case):
             evidence["response"] = {"httpStatus": sent.value.status, "state": result["state"],
                                     "result": result["result"]["status"]}
             evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
-            page.get_by_text("已阻止", exact=True).wait_for()
+            page.get_by_text("操作被阻止，未通过读回校验。", exact=True).wait_for()
             assert page.get_by_text("本项已读回验证。", exact=True).count() == 0
-            evidence["ui"] = {"state": "已阻止", "verifiedMessageAbsent": True}
+            evidence["ui"] = {"state": "blocked", "error": "操作被阻止，未通过读回校验。"}
         elif case == "STOCK-09":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
