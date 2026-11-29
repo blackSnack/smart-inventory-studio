@@ -178,11 +178,23 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
         with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as event:
             page.get_by_role('button',name='发送照片并获取草稿').click()
         assert event.value.ok,event.value.text()
-    def match(expected,mpn):
+    match_requests=[]
+    page.on('request',lambda req:match_requests.append(req) if req.method=='POST' and req.url.split('?',1)[0].endswith('/api/v1/photo-intake/match') else None)
+    def match(expected,mpn,duplicate=False):
         page.get_by_role('button',name='全部确认',exact=True).click()
-        with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/match') as event:
-            page.get_by_role('button',name='核对已有库存',exact=True).click()
-        r=event.value
+        if duplicate:
+            identity['entered']=Event();identity['release']=Event();identity['mode']='delay';before=len(match_requests)
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/match') as event:
+                page.evaluate("""()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('核对已有库存'));if(!b)throw Error('match button missing');b.click();b.click()}""")
+                assert identity['entered'].wait(5),'first match did not reach synthetic upstream'
+                page.wait_for_timeout(100);identity['release'].set()
+            r=event.value;page.wait_for_timeout(200)
+            assert len(match_requests)-before==1,{'duplicateMatchRequests':len(match_requests)-before}
+            identity['mode']='normal'
+        else:
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/match') as event:
+                page.get_by_role('button',name='核对已有库存',exact=True).click()
+            r=event.value
         assert r.ok,r.text()
         assert r.request.post_data_json['mpn']==mpn
         data=r.json()
@@ -220,7 +232,7 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     for i,mpn,qty,part_id,location in [(1,'FIX-10K',7,42,2),(2,'FIX-OTHER',13,other['pk'],5)]:
         page.get_by_role('button',name='选择包装 '+str(i),exact=True).click()
         page.get_by_text('包装标记数量：'+str(qty)+' 件 · 待确认',exact=True).wait_for()
-        data=match('reuse',mpn)
+        data=match('reuse',mpn,duplicate=(i==1))
         assert data['result']['ids']==[str(part_id)]
         page.get_by_role('heading',name='已找到相同身份').wait_for()
         assert len(writes)==count+i-1
