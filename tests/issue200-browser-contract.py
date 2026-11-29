@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("READ-01", "AI-01", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05")
+CASES = ("READ-01", "AI-01", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "DEF-06")
 
 def snapshot(proc):
     proc.stdin.write("snapshot\n")
@@ -321,6 +321,71 @@ def run_case(chromium, api, case):
             evidence["ui"] = {"stock9": "stock-9-5", "stock10": "stock-10-7",
                               "visibleText": target.inner_text()}
             target.get_by_role("button", name="关闭").click()
+        elif case == "DEF-06":
+            page.get_by_role("button", name="元件", exact=True).click()
+            page.get_by_role("button", name="新元件 / 批量建档", exact=True).click()
+            page.get_by_label("分类", exact=True).select_option("12")
+            csv = ('PN,Name,description\\nR-01,Existing,\\nDUP,Duplicate,\\n'
+                   'DUP,Duplicate again,\\nNO-NAME,,\\nFIX-CSV-1,CSV accepted,"a,b"\\n'
+                   'FIX-CSV-2,CSV not selected,\\nFAIL-LOOKUP,Unknown,')
+            def preview():
+                page.get_by_role("button", name="导入 CSV 批量建档").click()
+                page.get_by_label("真实批量 CSV 内容").fill(csv)
+                page.get_by_role("button", name="映射 CSV 字段").click()
+                page.get_by_label("CSV 字段 PN", exact=True).select_option("ipn")
+                page.get_by_role("button", name="查询真实 IPN 并预览").click()
+                page.get_by_text("查询失败，身份未知", exact=True).wait_for()
+                assert page.get_by_text("已有 IPN", exact=True).count() == 1
+                for row in (2, 3, 4, 5, 8):
+                    assert page.get_by_label("审核导入第 " + str(row) + " 行", exact=True).is_disabled()
+                current = snapshot(proc)
+                assert current["state"] == before["state"]
+                assert not [e for e in current["inventory"][len(before["inventory"]):]
+                            if e["method"] != "GET"]
+            preview()
+            page.get_by_label("审核导入第 6 行", exact=True).check()
+            page.get_by_role("button", name="取消 CSV 导入").click()
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            preview()
+            page.get_by_label("审核导入第 6 行", exact=True).check()
+            page.get_by_role("button", name="加入逐项审核（1）").click()
+            page.get_by_text("FIX-CSV-1 · CSV accepted", exact=True).wait_for()
+            evidence["operation"] = {"kind": "csv-import", "selectedRows": [6], "categoryId": 12}
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as prep:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert prep.value.ok, prep.value.text()
+            page.get_by_role("heading", name="本次变更审核").wait_for()
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            assert page.get_by_role("button", name="确认执行本项").is_disabled()
+            for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                          "已核对元件身份", "允许对该测试实例执行"]:
+                page.get_by_label(label, exact=False).check()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/execute")
+                                      and r.request.method == "POST") as sent:
+                page.get_by_role("button", name="确认执行本项").click()
+            result = sent.value.json()
+            assert sent.value.ok and result["state"] == "verified"
+            assert result["result"]["status"] == "verified"
+            evidence["response"] = {"httpStatus": sent.value.status, "state": result["state"],
+                                    "result": result["result"]["status"]}
+            evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
+            page.get_by_text("本项已读回验证。", exact=True).wait_for()
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="新元件 / 批量建档", exact=True).click()
+            page.get_by_label("分类", exact=True).select_option("12")
+            page.get_by_role("button", name="导入 CSV 批量建档").click()
+            page.get_by_label("真实批量 CSV 内容").fill("ipn,name\\nFIX-CSV-1,CSV accepted")
+            page.get_by_role("button", name="映射 CSV 字段").click()
+            page.get_by_role("button", name="查询真实 IPN 并预览").click()
+            page.get_by_text("已有 IPN", exact=True).wait_for()
+            duplicate_disabled = page.get_by_label("审核导入第 2 行", exact=True).is_disabled()
+            assert duplicate_disabled
+            page.get_by_role("button", name="取消 CSV 导入").click()
+            evidence["ui"] = {"acceptedPart": "FIX-CSV-1", "duplicateRowDisabled": duplicate_disabled}
         after = snapshot(proc)
         evidence["final"] = after["state"]
         evidence["inventory"] = after["inventory"][len(before["inventory"]):]
@@ -370,6 +435,17 @@ def run_case(chromium, api, case):
             assert all(x["body"]["items"][0].get("merge", False) is False for x in writes)
             assert sorted((x["pk"], x["location"], str(x["quantity"])) for x in after["state"]["stock"]) == [
                 (9, 3, "5"), (10, 3, "7")]
+        elif case == "DEF-06":
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
+            body = writes[0]["body"]
+            assert body["IPN"] == "FIX-CSV-1" and body["name"] == "CSV accepted"
+            assert body["description"] == "a,b" and body["category"] == 12
+            assert body["units"] == "" and body["component"] is True
+            assert len([p for p in after["state"]["parts"] if p["IPN"] == "FIX-CSV-1"]) == 1
+            assert not any(p["IPN"] in ("FIX-CSV-2", "DUP", "FAIL-LOOKUP", "NO-NAME")
+                           for p in after["state"]["parts"])
+            assert after["state"]["stock"] == before["state"]["stock"]
         else:
             assert not writes and after["state"] == before["state"]
         if case == "READ-01":
@@ -377,14 +453,19 @@ def run_case(chromium, api, case):
             require(evidence["inventory"], "GET", "/api/stock/", {"location": "2", "cascade": "false"})
         if case == "AI-01":
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["hasImage"]
-        if case.startswith("STOCK-"):
+        if case.startswith(("STOCK-", "DEF-")):
             evidence["sideEffects"] = [{"method": x["method"], "path": x["path"],
                                         "status": x["status"], "body": x.get("body")}
                                        for x in writes]
+        if case.startswith("STOCK-"):
             evidence["readback"] = [{"pk": x["pk"], "part": x["part"], "location": x["location"],
                                      "quantity": str(x["quantity"]), "batch": x.get("batch"),
                                      "parent": x.get("parent")}
                                     for x in after["state"]["stock"]]
+        if case == "DEF-06":
+            evidence["readback"] = [{"pk": x["pk"], "IPN": x["IPN"], "name": x["name"],
+                                     "category": x["category"], "description": x.get("description", "")}
+                                    for x in after["state"]["parts"]]
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
