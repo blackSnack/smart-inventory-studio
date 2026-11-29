@@ -108,7 +108,7 @@ for(const api of [232,570])test('issue200 API '+api+' independent HTTPS contract
       assert.equal(success(await g.call('locations')).items.length,2);
       const leaf=success(await g.call('stock?locationId=2'));
       assert.equal(leaf.hasPositiveQuantity,true);
-      assert.deepEqual(leaf.items,[{id:'9',partId:'42',locationId:'2',quantity:'10'}]);
+      assert.deepEqual(leaf.items,[{id:'9',partId:'42',locationId:'2',quantity:'10',batch:null}]);
       assert.deepEqual(success(await g.call('metadata?locationId=1')),{locationId:'1',cabinet:null});
       assert.ok(inv.events.some(e=>e.path===inv.metadata));
       inv.fail('/api/stock/',403);error(await g.call('stock?locationId=2'),403,'UPSTREAM_PERMISSION_DENIED');inv.clear();

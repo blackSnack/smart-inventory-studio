@@ -1,6 +1,7 @@
 // Separate from the normal-path acceptance suite. Every test starts with fresh state.
 import assert from 'node:assert/strict';
-import {newCabinet} from '../../dist/cabinet-layout.js';
+import {newCabinet,replaceDrawer} from '../../dist/cabinet-layout.js';
+import {splitByRatio} from '../../dist/storage-layout.js';
 import {nativeLayoutMigration} from '../../dist/native-layout-migration.js';
 import {initialStock,lifecycle,holdAfterApply} from './reliability-fixture.mjs';
 import {scenario} from './reliability-case.mjs';
@@ -111,10 +112,14 @@ for(const api of [232,570]){
     assert.deepEqual(inventory.state(),after);assert.equal(inventory.writes().length,1);
   });
   scenario(api,'CAB-07-finalize-rejection',async({inventory,g})=>{
-    const layout=structuredClone(cabinetLayout);
+    const initial=structuredClone(cabinetLayout),cell=initial.cells[0];
+    const targetIds=[cell.id+':left',cell.id+':right'];
+    const layout=replaceDrawer(initial,cell.id,splitByRatio(cell.drawer,compartmentId,'vertical',[1,1],targetIds));
     const tree=inventory.locations.map(x=>({id:String(x.pk),name:x.name,parentId:x.parent===null?null:String(x.parent),structural:x.structural}));
-    const items=nativeLayoutMigration({rootId:'1',expectedMetadata:structuredClone(inventory.metadata),layout,tree,bindings:{[layout.cells[0].drawer.compartments[0].id]:'3'},stocks:{'2':[seed],'3':[]},moves:[{stockItemId:'9',targetCompartmentId:layout.cells[0].drawer.compartments[0].id,quantity:'10'}]},(()=>{let n=0;return ()=> 'cabinet-'+(++n)})());
-    assert.ok(items.length>=2);
+    const input={rootId:'1',expectedMetadata:structuredClone(inventory.metadata),layout,tree,bindings:{[targetIds[0]]:'3',[targetIds[1]]:'4'},stocks:{'2':[seed],'3':[],'4':[]},moves:[{stockItemId:'9',targetCompartmentId:targetIds[0],quantity:'10'}]};
+    assert.throws(()=>nativeLayoutMigration({...input,layout:initial,bindings:{[compartmentId]:'3'}},()=> 'invalid'),/unchanged compartment binding/);
+    const items=nativeLayoutMigration(input,(()=>{let n=0;return ()=> 'cabinet-'+(++n)})());
+    assert.equal(items.length,3);
     const c=await post(g,'/api/v1/native-context',{mode:'disposable',disposableConfirmed:true});assert.equal(c.status,200);
     const scope=c.body.scope,queue=(action,extra={})=>post(g,'/api/v1/native-context/queue',{scope,action,...extra});
     assert.equal((await queue('save',{items})).status,200);
@@ -132,5 +137,5 @@ for(const api of [232,570]){
     assert.deepEqual(inventory.metadata,cabinetBefore);
     const after=inventory.state();await g.restart();await noReplay(g,p,inventory,3);
     assert.deepEqual(inventory.state(),after);assert.equal((await journal(g,items[0].id)).body.state,'verified');
-  },{lifecycle:true,stock:[seed],metadata:cabinetBefore});
+  },{lifecycle:true,stock:[seed],metadata:cabinetBefore,extraLocations:[{pk:4,name:'C',parent:1,structural:false,external:false}]});
 }

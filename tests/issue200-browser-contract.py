@@ -3,6 +3,7 @@ Run after build:core and web build:gateway, with existing Playwright Chromium.
 No route mocks, real credentials, global TLS bypass, or host environment changes.
 """
 import argparse
+import os
 import json
 import re
 import ssl
@@ -123,6 +124,9 @@ def run_case(chromium, api, case):
             require(evidence["gateway"], "GET", "/api/v1/parts")
             require(evidence["gateway"], "GET", "/api/v1/parts/42")
             require(evidence["gateway"], "GET", "/api/v1/stock")
+            evidence["operation"] = {"part": 42, "stock": 9, "writeEnabled": False}
+            evidence["response"] = {"partFound": True, "stockId": 9, "quantity": 10}
+            evidence["ui"] = {"locationStockVisible": True, "partDetailVisible": True, "writeDisabled": True}
         elif case == "AI-01":
             page.get_by_role("button", name="首页", exact=True).click()
             page.get_by_test_id("receipt-file").set_input_files(
@@ -137,6 +141,9 @@ def run_case(chromium, api, case):
             page.get_by_role("heading", name="标签识别证据").wait_for()
             assert not page.get_by_label("已核对草稿和来源，不代表确认库存身份").is_checked()
             assert require(evidence["gateway"], "POST", "/api/v1/photo-intake/recognize")[0]["multipart"]
+            evidence["operation"] = {"hasImage": True, "writeEnabled": False}
+            evidence["response"] = {"requiresReview": draft["requiresReview"], "writeEnabled": draft["writeEnabled"], "quantity": draft["evidence"]["quantity"]}
+            evidence["ui"] = {"draftVisible": True, "reviewUnchecked": True}
         elif case == "STOCK-01":
             activate(page)
             page.get_by_label("查找真实元件").fill("R-01")
@@ -171,6 +178,9 @@ def run_case(chromium, api, case):
             page.get_by_label("全局库存搜索").fill("R-01")
             page.get_by_role("button", name="搜索", exact=True).click()
             page.get_by_text("13 件", exact=True).wait_for()
+            evidence["operation"] = {"part": 42, "location": 2, "quantity": 3}
+            evidence["response"] = {"journalState": result["state"], "operationStatus": result["result"]["status"]}
+            evidence["ui"] = {"reviewVisible": True, "executeInitiallyDisabled": True, "verifiedNotice": True, "refreshedQuantity": 13}
         after = snapshot(proc)
         evidence["final"] = after["state"]
         evidence["inventory"] = after["inventory"][len(before["inventory"]):]
@@ -191,9 +201,17 @@ def run_case(chromium, api, case):
             require(evidence["inventory"], "GET", "/api/stock/", {"location": "2", "cascade": "false"})
         if case == "AI-01":
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["hasImage"]
+        evidence["readback"] = {"stock": after["state"]["stock"], "inventoryWrites": len(writes)}
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
+        if page is not None and os.environ.get("STUDIO_CASE_FAILURE_SCREENSHOT"):
+            try:
+                page.screenshot(path=os.environ["STUDIO_CASE_FAILURE_SCREENSHOT"],
+                                full_page=True, timeout=5000,
+                                mask=[page.locator("input, textarea, img, canvas, video, [contenteditable=true]")])
+            except Exception:
+                pass
         evidence["failure"] = type(exc).__name__ + ": " + str(exc)[:1000]
         if proc.poll() is None and before is not None:
             try:

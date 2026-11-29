@@ -150,9 +150,10 @@ class Context:
             path=str(self.artifacts / "failure.png"), full_page=True, mask=mask)
 
     def verify(self):
+        stages = [c["stage"] for c in self.checks]
         if (any(not c["passed"] for c in self.checks)
-                or {c["stage"] for c in self.checks} != set(CHECKS)):
-            raise AssertionError("missing contract checks")
+                or len(stages) != len(CHECKS) or set(stages) != set(CHECKS)):
+            raise AssertionError("missing, duplicate, or failed contract checks")
         if set(self._expected) != set(LAYERS):
             raise AssertionError("missing independent HTTP expectations")
         for layer in LAYERS:
@@ -234,6 +235,12 @@ def execute(case, version, run, out):
 def baseline_evidence(stdout, returncode):
     records, begun, summary = {}, [], None
     for line in stdout.splitlines():
+        # Independent fault/browser suites appended after the shared smoke have
+        # their own evidence schema. Do not treat their scoped PASS as baseline.
+        if summary is not None:
+            if line.startswith("CASE SUMMARY "):
+                raise ValueError("duplicate baseline summary")
+            continue
         if line.startswith("CASE BEGIN "):
             case = line.removeprefix("CASE BEGIN ")
             if case not in BASELINE or case in begun:
@@ -276,9 +283,17 @@ def run_baseline(screenshot):
         proc = subprocess.run([sys.executable, str(ROOT / "tests/gateway-browser-smoke.py")],
                               cwd=ROOT, capture_output=True, text=True, timeout=600,
                               env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot)})
-        return baseline_evidence(proc.stdout, proc.returncode)
+        result = baseline_evidence(proc.stdout, proc.returncode)
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
+    try:
+        from integration_evidence import fault_slices
+        result["faultSlices"] = fault_slices(proc.stdout)
+    except (ValueError, KeyError, TypeError):
+        # Keep valid shared-case evidence even if an appended suite's
+        # evidence cannot be decoded. The overall evidence gate still fails.
+        result.update(suitePassed=False, faultEvidenceError="fault-evidence-invalid")
+    return result
 
 
 def report(registry, out, *, cases=None, versions=None, baseline=None, registered_only=False):
@@ -366,15 +381,23 @@ def main():
             if screenshot.is_file():
                 baseline["failureScreenshot"] = screenshot.name
             report(Registry(), args.out, baseline=baseline)
+            print(json.dumps({"scope": "baseline-only", "suitePassed": baseline["suitePassed"],
+                              "sharedCases": len(baseline.get("cases", [])),
+                              "faultSlices": len(baseline.get("faultSlices", [])),
+                              "reason": baseline.get("reason", baseline.get("faultEvidenceError"))}),
+                  flush=True)
             if screenshot.is_file():
                 shutil.copyfile(screenshot, args.out / screenshot.name)
         return 0 if baseline["suitePassed"] else 1
     result = report(registry, args.out, cases=selected, versions=args.api,
                     registered_only=args.registered_only)
+    print(json.dumps({"scope": result["scope"], "counts": result["counts"],
+                      "softwareAccepted": result["softwareAccepted"],
+                      "missingRegistrations": len(result["missingRegistrations"])}), flush=True)
     rows = [r for r in result["cases"] if r["reason"] != "filtered"]
     if args.registered_only and not rows:
         print("NOT RUN: no independent adapters registered; full acceptance remains false")
-        return 0
+        return 1
     return 0 if rows and all(r["status"] == "PASS" for r in rows) else 1
 
 

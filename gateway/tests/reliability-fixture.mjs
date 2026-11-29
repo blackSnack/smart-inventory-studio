@@ -23,7 +23,7 @@ const send=(res,status,value,raw=false)=>{if(res.destroyed)return;res.writeHead(
 // A held request exposes an explicit arrival barrier, not timing-based sleeps.
 export async function faultProvider(t,api,kind,options={}){
   const legacy=api===232,parameters=legacy?'/api/part/parameter/':'/api/parameter/';
-  const stock=structuredClone(options.stock??[initialStock]),parts=[structuredClone(initialPart)],locations=structuredClone(initialLocations);
+  const stock=structuredClone(options.stock??[initialStock]),parts=[structuredClone(initialPart)],locations=structuredClone([...initialLocations,...(options.extraLocations??[])]);
   const metadata=structuredClone(options.metadata??{unrelated:'preserve'}),categories=[{pk:7,name:'Resistors',parent:null,description:'',structural:false}];
   const events=[],errors=[],rules=[],external=[];
   const metadataPath=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
@@ -68,7 +68,7 @@ export async function faultProvider(t,api,kind,options={}){
         else if(path==='/api/part/category/7/')value=categories[0];
         else if(path==='/api/part/category/')value=categories;
         else if(path==='/api/stock/location/')value=locations;
-        else if(/^\/api\/stock\/location\/[123]\/$/.test(path))value=locations.find(x=>x.pk===Number(path.split('/').at(-2)));
+        else if(/^\/api\/stock\/location\/\d+\/$/.test(path)){value=locations.find(x=>x.pk===Number(path.split('/').at(-2)));assert.ok(value,'unknown fixture location')}
         else if(path===metadataPath)value={metadata};
         else if(/^\/api\/(?:metadata\/stockitem\/\d+|stock\/\d+\/metadata)\/$/.test(path))value={metadata:{}};
         else if(/^\/api\/stock\/\d+\/$/.test(path)){

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from runner import (BASELINE, CHECKS, REQUIRED, Blocked, Registry, baseline_evidence,
-                    report, verify_matrix)
+                    discover, report, verify_matrix)
 
 
 def valid(ctx):
@@ -27,6 +27,13 @@ class RunnerTests(unittest.TestCase):
     def test_matrix(self):
         verify_matrix()
         self.assertEqual(len(REQUIRED), 42)
+
+    def test_independent_browser_adapters_are_registered_by_version(self):
+        registry = Registry()
+        discover(registry, Path(__file__).parent)
+        expected = {(case, api) for case in ("READ-01", "AI-01", "STOCK-01")
+                    for api in (232, 570)}
+        self.assertEqual(set(registry.cases), expected)
 
     def test_missing_and_filtered_never_accept(self):
         registry = Registry()
@@ -106,6 +113,14 @@ class RunnerTests(unittest.TestCase):
             registry.add("GW-01", 232, valid)
         self.assertEqual(self.run_report(registry)["counts"]["FAIL"], 1)
 
+    def test_duplicate_contract_stage_fails(self):
+        registry = Registry()
+        def duplicate(ctx):
+            valid(ctx)
+            ctx.equal("ui", True, True)
+        registry.add("GW-01", 232, duplicate)
+        self.assertEqual(self.run_report(registry)["counts"]["FAIL"], 1)
+
     def test_cleanup_and_isolation(self):
         registry = Registry()
         paths, cleaned = [], []
@@ -157,6 +172,10 @@ class RunnerTests(unittest.TestCase):
         lines.append("CASE SUMMARY " + json.dumps({"suitePassed": True, "passed": list(BASELINE),
                       "notPassed": [], "activeAtFailure": None}))
         self.assertTrue(baseline_evidence("\n".join(lines), 0)["suitePassed"])
+        appended = lines + ['CASE PASS {"case":"ERR-02-lost-ack-restart-ui","apiVersion":232}']
+        self.assertTrue(baseline_evidence("\n".join(appended), 0)["suitePassed"])
+        with self.assertRaises(ValueError):
+            baseline_evidence("\n".join(lines + [lines[-1]]), 0)
         self.assertFalse(baseline_evidence("\n".join(lines), 1)["suitePassed"])
         self.assertFalse(baseline_evidence("\n".join(lines[2:]), 0)["suitePassed"])
         self.assertFalse(baseline_evidence("", 0)["suitePassed"])

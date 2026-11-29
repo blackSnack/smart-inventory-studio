@@ -43,10 +43,10 @@ jobs:
       - name: Record existing shared smoke (not full acceptance)
         run: STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" python tests/gateway_acceptance/runner.py --baseline-only --out "$RUNNER_TEMP/gateway-acceptance"
       - name: Execute registered independent adapters (not full acceptance)
-        if: always() && !cancelled()
+        if: always() && !cancelled() && !(github.event_name == 'pull_request' && github.head_ref == 'qa/192-e2e-integration') && !(github.event_name == 'workflow_dispatch' && inputs.full_acceptance)
         run: python tests/gateway_acceptance/runner.py --registered-only --out "$RUNNER_TEMP/gateway-acceptance-registered"
-      - name: Run strict full matrix on explicit dispatch
-        if: github.event_name == 'workflow_dispatch' && inputs.full_acceptance
+      - name: Run strict full matrix on integration PR or explicit dispatch
+        if: always() && !cancelled() && (github.head_ref == 'qa/192-e2e-integration' || (github.event_name == 'workflow_dispatch' && inputs.full_acceptance))
         run: python tests/gateway_acceptance/runner.py --out "$RUNNER_TEMP/gateway-acceptance-full"
       - uses: actions/upload-artifact@v4
         if: always()
