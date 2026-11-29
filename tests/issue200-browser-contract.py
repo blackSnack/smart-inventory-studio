@@ -25,7 +25,7 @@ def snapshot(proc):
     return json.loads(line)
 
 def mutate_stock(proc):
-    proc.stdin.write("mutate-stock\\n")
+    proc.stdin.write("mutate-stock" + chr(10))
     proc.stdin.flush()
     line = proc.stdout.readline()
     assert line and json.loads(line).get("mutated") is True, "fixture stock mutation failed"
