@@ -15,6 +15,9 @@ const receipt=id=>({id,kind:'receive-existing-part',payload:{partId:'42',locatio
 const op=(id,kind,payload)=>({id,kind:'operation',payload:{id,kind,payload}});
 const move=(id,quantity,extra={})=>op(id,'transfer-stock',{physicalConfirmed:true,sourceId:'2',targetId:'3',stockItemId:'9',partId:'42',quantity,splitConfirmed:true,...extra});
 const seed={...initialStock,...lifecycle},two={...seed,pk:10,location:3,quantity:'4'};
+const cabinetLayout=newCabinet('cabinet-12345678-1234-1234-1234-123456789abc','Fixture cabinet',{layers:1,rows:1,cols:1},'FIX');
+const compartmentId=cabinetLayout.cells[0].drawer.compartments[0].id;
+const cabinetBefore={unrelated:'preserve',smart_inventory:{cabinet:{schemaVersion:1,revision:0,layout:{...cabinetLayout,cells:cabinetLayout.cells.map(x=>({...x,locationId:'2'}))},leafBindings:[{compartmentId,locationId:'2'}]}}};
 const total=rows=>rows.reduce((n,r)=>n+Number(r.quantity),0);
 const unknown=r=>{assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.state,'unknown');assert.match(r.body.ackBinding,/^[a-f0-9]{64}$/)};
 async function noReplay(g,p,inventory,writes){
@@ -106,7 +109,7 @@ for(const api of [232,570]){
     assert.deepEqual(inventory.state(),after);assert.equal(inventory.writes().length,1);
   });
   scenario(api,'CAB-07-finalize-rejection',async({inventory,g})=>{
-    const layout=newCabinet('cabinet-12345678-1234-1234-1234-123456789abc','Fixture cabinet',{layers:1,rows:1,cols:1},'FIX');
+    const layout=structuredClone(cabinetLayout);
     const tree=inventory.locations.map(x=>({id:String(x.pk),name:x.name,parentId:x.parent===null?null:String(x.parent),structural:x.structural}));
     const items=nativeLayoutMigration({rootId:'1',expectedMetadata:structuredClone(inventory.metadata),layout,tree,bindings:{[layout.cells[0].drawer.compartments[0].id]:'3'},stocks:{'2':[seed],'3':[]},moves:[{stockItemId:'9',targetCompartmentId:layout.cells[0].drawer.compartments[0].id,quantity:'10'}]},(()=>{let n=0;return ()=> 'cabinet-'+(++n)})());
     assert.ok(items.length>=2);
@@ -117,13 +120,15 @@ for(const api of [232,570]){
     assert.equal((await execute(g,first)).body.state,'verified');
     assert.equal(total(inventory.stock),10);assert.equal(inventory.stock[0].location,3);
     const rest=(await queue('resume')).body.items;
-    assert.equal(rest.length,1);assert.equal(rest[0].kind,'cabinet-finalize');
-    const p=await prepare(g,rest[0],scope);assert.equal(p.status,201,JSON.stringify(p.body));
+    assert.equal(rest.length,2);assert.equal(rest[0].payload.kind,'rename-location');
+    const retired=await prepare(g,rest[0],scope);assert.equal(retired.status,201,JSON.stringify(retired.body));assert.equal((await execute(g,retired)).body.state,'verified');
+    const remaining=(await queue('resume')).body.items;assert.equal(remaining.length,1);assert.equal(remaining[0].kind,'cabinet-finalize');
+    const p=await prepare(g,remaining[0],scope);assert.equal(p.status,201,JSON.stringify(p.body));
     const metadataPath=api===232?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
     const hit=inventory.arm('PATCH',metadataPath,{type:'status',status:503});
     unknown(await execute(g,p));await hit;
-    assert.deepEqual(inventory.metadata,{unrelated:'preserve'});
-    const after=inventory.state();await g.restart();await noReplay(g,p,inventory,2);
+    assert.deepEqual(inventory.metadata,cabinetBefore);
+    const after=inventory.state();await g.restart();await noReplay(g,p,inventory,3);
     assert.deepEqual(inventory.state(),after);assert.equal((await journal(g,items[0].id)).body.state,'verified');
-  },{lifecycle:true,stock:[seed]});
+  },{lifecycle:true,stock:[seed],metadata:cabinetBefore});
 }
