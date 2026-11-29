@@ -5,13 +5,14 @@ from gateway_case_evidence import PREPARE, EXECUTE
 
 WIDTHS=(320,375,390,430,768,1024,1280,1440,1920)
 
-def capture(page,state):
+def capture(page,state,anchor=None):
     original=page.viewport_size
     try:
         for width in WIDTHS:
             page.set_viewport_size({'width':width,'height':844 if width<768 else 900})
             page.evaluate('document.fonts.ready')
-            page.evaluate('window.scrollTo(0,0)')
+            if anchor is None:page.evaluate('window.scrollTo(0,0)')
+            else:anchor.evaluate("e=>e.scrollIntoView({block:'start'})")
             assert page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth+1'),(state,width)
             image=page.screenshot(type='jpeg',quality=45,animations='disabled')
             print('CABINET_IMAGE:'+state+'-'+str(width)+':'+base64.b64encode(image).decode('ascii'),flush=True)
@@ -45,10 +46,11 @@ def run_cabinet_cases(page,origin,evidence,stocks,locations,extra_metadata,locat
         button('读取现有布局 / 创建绑定草稿').click()
         if entry in ('扩容柜体','编辑布局'):page.get_by_role('region',name='柜体编辑矩阵').wait_for()
         else:button('读取库存并分配迁移').wait_for()
-    def expand(rows,cols):
+    def expand(rows,cols,screenshot=False):
         open_layout('扩容柜体')
         page.get_by_label('层数',exact=True).fill(str(rows));page.get_by_label('列数',exact=True).fill(str(cols))
         button('1 格').click();button('扩容草稿').click()
+        if screenshot:capture(page,'expand',page.get_by_role('region',name='柜体编辑矩阵'))
         button('读取库存并分配迁移').click();page.get_by_text('无需库存迁移',exact=True).wait_for()
     back()
     evidence.begin('CAB-03')
@@ -75,7 +77,7 @@ def run_cabinet_cases(page,origin,evidence,stocks,locations,extra_metadata,locat
     back()
     evidence.begin('CAB-04')
     old=copy.deepcopy(extra_metadata['4']['smart_inventory']['cabinet']);before=copy.deepcopy(stocks);count=len(location_writes)
-    expand(3,3);capture(page,'expand')
+    expand(3,3,True)
     for i in range(6):approve(i==0)
     current=extra_metadata['4']['smart_inventory']['cabinet']
     assert len(current['layout']['cells'])==9 and len(location_writes)==count+5 and stocks==before
@@ -88,7 +90,7 @@ def run_cabinet_cases(page,origin,evidence,stocks,locations,extra_metadata,locat
     matrix.get_by_role('button',name='编辑抽屉 '+cell['name']).click();button('子格 1').click();button('自定义').click();page.get_by_label('自定义格数').fill('7');button('上下排列').click();button('应用拆分').click()
     expect(matrix.get_by_text('11 格',exact=True)).to_be_visible()
     matrix.get_by_role('button',name='编辑抽屉 '+cell['name']).click();button('子格 1').click();button('子格 3').click();expect(button('应用合并')).to_be_disabled()
-    capture(page,'recursive')
+    capture(page,'recursive',page.get_by_role('group',name='抽屉分隔'))
     back();assert stocks==before and extra_metadata['4']['smart_inventory']['cabinet']==old
     evidence.finish(gateway=[('POST','/api/v1/native-context/metadata')],upstream=[('GET','/api/metadata/stocklocation/4/')],inventory_writes=0)
     evidence.begin('CAB-06')
