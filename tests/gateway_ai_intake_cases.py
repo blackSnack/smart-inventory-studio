@@ -55,6 +55,11 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     failures.append(request_response({'choices':[]},200,502,'AI_INVALID_RESPONSE'))
     failures.append(request_response({'private':'synthetic'},401,403,'AI_PERMISSION_DENIED'))
     failures.append(request_response({'private':'synthetic'},429,503,'AI_RATE_LIMITED'))
+    ai_calls_before_unauthorized=len(ai_calls)
+    unauthorized=page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',body:new FormData()});return {status:r.status}}""")
+    assert unauthorized['status']==401,unauthorized
+    assert len(ai_calls)==ai_calls_before_unauthorized
+    no_write()
     entered,release=Event(),Event()
     late_response_sent=Event()
     ai_overrides.append(('delay',completion(response_label()),200,entered,release,late_response_sent))
