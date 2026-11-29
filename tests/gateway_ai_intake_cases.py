@@ -206,6 +206,13 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
                 'name':name,'manufacturer':'Fixture Maker','mpn':mpn,'supplier':None,'sku':None,
                 'category':'resistor.smd','parameters':{}}
     def approve(label='读取基线并生成审核',kind=None,expected_payload=None):
+        partial=page.get_by_label('我已确认缺少完整身份匹配，接受独立 Partial Part 可能造成重复料号',exact=True)
+        if partial.count():
+            before=len(native_prepare_requests)
+            page.get_by_role('button',name=label,exact=True).click()
+            page.get_by_text('操作未完成。请检查连接、接口权限、当前记录与审核基线。若已发送，请先读回恢复，不要重复提交。',exact=True).wait_for()
+            assert len(native_prepare_requests)==before,'partial identity acknowledgement must gate Gateway preparation'
+            partial.check()
         with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as event:
             page.get_by_role('button',name=label,exact=True).click()
         r=event.value
@@ -218,13 +225,6 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
         assert page.get_by_role('button',name='确认执行本项').is_disabled()
         for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
             page.get_by_label(label,exact=False).check()
-        partial=page.get_by_label('我已确认缺少完整身份匹配，接受独立 Partial Part 可能造成重复料号',exact=True)
-        if partial.count():
-            before=len(native_prepare_requests)
-            page.get_by_role('button',name='读取基线并生成审核',exact=True).click()
-            page.get_by_text('操作未完成。请检查连接、接口权限、当前记录与审核基线。若已发送，请先读回恢复，不要重复提交。',exact=True).wait_for()
-            assert len(native_prepare_requests)==before,'partial identity acknowledgement must gate Gateway preparation'
-            partial.check()
         with page.expect_response(lambda r:r.url.startswith(origin+'/api/v1/native/') and r.url.endswith('/execute') and r.request.method=='POST') as event:
             page.get_by_role('button',name='确认执行本项').click()
         r=event.value
