@@ -19,6 +19,9 @@ part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','ca
 schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/','/api/parameter/','/api/parameter/template/','/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']}}
 schema['paths']['/api/stock/']['post']={}
 schema['paths']['/api/stock/transfer/']={'post':{}}
+schema['paths']['/api/stock/location/{id}/']={'patch':{}}
+schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
+metadata={'unrelated':'preserve'}; metadata_writes=[]
 writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -33,6 +36,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/user/me/':data={'pk':1}
             elif path=='/api/schema/':data=schema
             elif path=='/api/stock/location/':data=locations
+            elif path=='/api/metadata/stocklocation/1/':data={'metadata':metadata}
             elif path=='/api/part/category/':data=categories
             elif path=='/api/parameter/template/':data=templates
             elif path=='/api/part/':data=[part]
@@ -67,6 +71,16 @@ class Fixture(BaseHTTPRequestHandler):
                 self.reply(body,201);return
             assert self.path=='/api/stock/'
             writes.append(body);row={'pk':100+len(writes),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply([row],201)
+        except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
+
+    def do_PATCH(self):
+        try:
+            assert self.headers.get('Authorization')=='Token synthetic-native'
+            assert self.path=='/api/metadata/stocklocation/1/'
+            body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            assert body['metadata']['unrelated']=='preserve'
+            metadata_writes.append(body)
+            metadata.clear();metadata.update(body['metadata']);self.reply({'metadata':metadata})
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
 
 with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
@@ -237,12 +251,59 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             target.get_by_text('库存 #9 · 10 件',exact=True).wait_for()
             target.get_by_text('库存 #102 · 1 件',exact=True).wait_for()
             target.get_by_role('button',name='关闭').click()
+            page.get_by_role('button',name='柜体布局绑定').click()
+            page.get_by_label('柜体根库位').select_option('1')
+            page.get_by_role('button',name='1 格',exact=True).click()
+            page.get_by_role('button',name='读取现有布局 / 创建绑定草稿').click()
+            matrix=page.get_by_role('region',name='柜体编辑矩阵')
+            matrix.get_by_role('button',name='编辑抽屉 A-L1-R1-C1').click()
+            page.get_by_role('button',name='子格 1',exact=True).click()
+            page.get_by_role('button',name='上下排列').click()
+            page.get_by_label('自定义分隔比例').check()
+            page.get_by_label('各格比例').fill('1:2')
+            page.get_by_role('heading',name='拆分预览 · 2 格').wait_for()
+            page.get_by_role('button',name='应用拆分').click()
+            expect(matrix.get_by_text('2 格',exact=True)).to_be_visible()
+            page.get_by_role('button',name='撤销布局').click()
+            expect(matrix.get_by_text('1 格',exact=True)).to_be_visible()
+            page.get_by_role('button',name='重做布局').click()
+            expect(matrix.get_by_text('2 格',exact=True)).to_be_visible()
+            matrix.get_by_role('button',name='编辑抽屉 A-L1-R1-C1').click()
+            page.get_by_role('button',name='子格 1',exact=True).click()
+            page.get_by_role('button',name='子格 2',exact=True).click()
+            page.get_by_role('heading',name='合并预览 · 1 格').wait_for()
+            page.get_by_role('button',name='应用合并').click()
+            expect(matrix.get_by_text('1 格',exact=True)).to_be_visible()
+            page.get_by_role('button',name='撤销布局').click()
+            expect(matrix.get_by_text('2 格',exact=True)).to_be_visible()
+            page.get_by_label('A-L1-R1-C1 · 1 库位',exact=True).select_option('2')
+            page.get_by_label('A-L1-R1-C1 · 2 库位',exact=True).select_option('3')
+            page.get_by_role('button',name='读取库存并分配迁移').click()
+            page.get_by_role('heading',name='库存重新分配').wait_for()
+            assert not metadata_writes
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
+                page.get_by_role('button',name='读取基线并生成审核').click()
+            assert prep.value.ok,prep.value.text()
+            page.get_by_role('heading',name='本次变更审核').wait_for()
+            assert not metadata_writes
+            for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                page.get_by_label(label,exact=False).check()
+            with page.expect_response(lambda r:r.url.startswith(origin+'/api/v1/native/') and r.url.endswith('/execute') and r.request.method=='POST') as sent:
+                page.get_by_role('button',name='确认执行本项').click()
+            assert sent.value.ok,sent.value.text()
+            page.get_by_text('本项已读回验证。',exact=True).wait_for()
+            assert len(metadata_writes)==1
+            saved=metadata['smart_inventory']['cabinet']
+            compartments=saved['layout']['cells'][0]['drawer']['compartments']
+            assert len(compartments)==2 and compartments[0]['width']==compartments[1]['width'] and compartments[1]['height']==2*compartments[0]['height']
+            assert [b['locationId'] for b in saved['leafBindings']]==['2','3']
+            assert len(transfers)==2
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
             assert not upstream_errors,upstream_errors
             browser.close()
-        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, whole transfer and partial split through contextual stock entry; synthetic only.')
+        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, whole transfer, partial split, cabinet ratio preview/undo/redo/merge and reviewed metadata readback; synthetic only.')
     finally:
         if public:public.shutdown();public.server_close()
         proc.terminate()
