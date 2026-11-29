@@ -96,7 +96,8 @@ class Context:
             path=str(self.artifacts / "failure.png"), full_page=True, mask=mask)
 
     def verify(self):
-        if {c["stage"] for c in self.checks if c["passed"]} != set(CHECKS):
+        if (any(not c["passed"] for c in self.checks)
+                or {c["stage"] for c in self.checks} != set(CHECKS)):
             raise AssertionError("missing contract checks")
         if not self.http["gateway"] and not any(
             c["stage"] == "requests" and c["expected"] == 0 and c["actual"] == 0
