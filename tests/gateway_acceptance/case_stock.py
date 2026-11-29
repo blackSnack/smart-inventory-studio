@@ -95,6 +95,17 @@ def _expected(case, api):
             "response": {"httpStatus": 502, "code": "NATIVE_OPERATION_FAILED"},
             "journal": {"state": "not-created", "writeReserved": False},
         }
+    if case == "STOCK-08":
+        return {
+            "initial": [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1", "parent": None}],
+            "operation": {"kind": "transfer-stock", "stockItemId": 9, "sourceId": 2,
+                          "targetId": 3, "quantity": 10, "split": False, "staleBaseline": True},
+            "final": [{"pk": 9, "part": 42, "location": 2, "quantity": "11", "batch": "B1", "parent": None}],
+            "ui": {"state": "已阻止", "verifiedMessageAbsent": True},
+            "writes": [], "executions": 1,
+            "response": {"httpStatus": 200, "state": "blocked", "result": "blocked"},
+            "journal": {"state": "blocked", "result": "blocked"},
+        }
     raise ValueError("unsupported stock case")
 
 
@@ -180,6 +191,6 @@ def _run(ctx, case):
 
 
 def register(registry):
-    for case in ("STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05"):
+    for case in ("STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08"):
         registry.add(case, 232, lambda ctx, selected=case: _run(ctx, selected))
         registry.add(case, 570, lambda ctx, selected=case: _run(ctx, selected))
