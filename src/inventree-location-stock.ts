@@ -2,7 +2,7 @@ import {legacyStockDecimal} from './native-legacy-stock.js';
 import {InvenTreeReadProvider} from './domain.js';
 import {InvenTreeReadAdapter,type LocationSummary} from './inventory-provider.js';
 import {probeSchema} from './provider-schema.js';
-export interface LocationStockRow {id:string;partId:string;locationId:string;quantity:string}
+export interface LocationStockRow {id:string;partId:string;locationId:string;quantity:string;batch?:string|null}
 export interface LocationStockReadback {locationId:string;items:LocationStockRow[];hasPositiveQuantity:boolean}
 const id=(v:unknown):string=>{const s=typeof v==='number'&&Number.isSafeInteger(v)?String(v):v;if(typeof s!=='string'||!(/^[1-9][0-9]{0,17}$/).test(s))throw Error('invalid stock ID');return s};
 const decimal=(v:unknown):string=>{const s=typeof v==='number'&&Number.isSafeInteger(v)?String(v):v;if(typeof s!=='string'||s.length>128||!/^\d+(?:\.\d+)?$/.test(s))throw Error('invalid stock quantity');return s};
@@ -35,7 +35,8 @@ export class InvenTreeLocationStockReader{
    if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid stock row');
    const r=raw as Record<string,unknown>,stockId=id(r.pk),partId=id(r.part);
    if(id(r.location)!==locationId||seen.has(stockId))throw Error('unexpected or duplicate stock row');
-   seen.add(stockId);return {id:stockId,partId,locationId,quantity:this.legacy?legacyStockDecimal(r.quantity):decimal(r.quantity)};
+   const batch=r.batch;if(batch!==undefined&&batch!==null&&typeof batch!=='string')throw Error('invalid stock batch');
+   seen.add(stockId);return {id:stockId,partId,locationId,quantity:this.legacy?legacyStockDecimal(r.quantity):decimal(r.quantity),...(batch===undefined?{}:{batch})};
   });
   return {locationId,items,hasPositiveQuantity:items.some(i=>/[1-9]/.test(i.quantity))};
  }
