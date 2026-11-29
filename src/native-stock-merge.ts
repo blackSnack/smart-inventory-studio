@@ -21,7 +21,7 @@ function sum(qs:string[]){const scale=Math.max(...qs.map(x=>x.split('.')[1]?.len
 function selected(o:Operation){
  if(o.kind!=='merge-stock'||!o.id.trim()||o.payload.physicalConfirmed!==true||o.payload.historyLossConfirmed!==true)throw Error('explicit merge and history confirmation required');
  const p=o.payload;if(!Array.isArray(p.items)||p.items.length<2||p.items.length>100)throw Error('select two or more StockItems');
- const items=p.items.map(x=>{const r=obj(x);return {id:receiptId(r.stockItemId),location:receiptId(r.locationId)}});
+ const items=p.items.map(x=>{const r=obj(x);return {id:receiptId(r.stockItemId),location:receiptId(r.locationId),quantity:receiptDecimal(r.quantity)}});
  if(new Set(items.map(x=>x.id)).size!==items.length)throw Error('duplicate selected StockItem');
  const target=receiptId(p.targetId),part=receiptId(p.partId);if(items[0].location!==target)throw Error('retain a StockItem already at the destination');
  return {items,target,part,locations:[...new Set(items.map(x=>x.location))].sort()};
@@ -42,7 +42,7 @@ export async function hydrateNativeStockMerge(ctx:LocalOperationContext,o:Operat
 function plan(o:Operation,legacy:boolean){
  const p=selected(o),baseline=obj(o.payload.baseline);if(!Array.isArray(baseline.rows)||!Array.isArray(baseline.partIds))throw Error('reviewed merge baseline required');
  const before=baseline.rows as Stock[],partIds=baseline.partIds.map(receiptId);if(new Set(partIds).size!==partIds.length||new Set(before.map(x=>x.id)).size!==before.length)throw Error('invalid merge baseline');
- const items=p.items.map(x=>{const r=before.find(y=>y.id===x.id);if(!r||r.location!==x.location||r.part!==p.part||!partIds.includes(r.id)||!r.inStock||r.isBuilding||r.quantity==='0'||r.allocated!=='0'||r.status!=='10'||!emptyText(r.serial)||r.parent!==null||r.children!=='0'||r.installed!=='0'||r.customer!==null||r.belongsTo!==null||r.consumedBy!==null||r.sales!==null||r.purchase!==null||r.owner!==null)throw Error('only ordinary unallocated nonserialized stock without lifecycle references may merge');return r});
+ const items=p.items.map(x=>{const r=before.find(y=>y.id===x.id);if(!r||r.location!==x.location||r.quantity!==x.quantity||r.part!==p.part||!partIds.includes(r.id)||!r.inStock||r.isBuilding||r.quantity==='0'||r.allocated!=='0'||r.status!=='10'||!emptyText(r.serial)||r.parent!==null||r.children!=='0'||r.installed!=='0'||r.customer!==null||r.belongsTo!==null||r.consumedBy!==null||r.sales!==null||r.purchase!==null||r.owner!==null)throw Error('only ordinary unallocated nonserialized stock without lifecycle references may merge');return r});
  const base=items[0];if(items.some(x=>x.batch!==base.batch||x.supplier!==base.supplier||x.packaging!==base.packaging||x.expiry!==base.expiry))throw Error('merge identity or batch mismatch');
  const quantity=sum(items.map(x=>x.quantity));if(legacy)legacyStockDecimal(quantity);
  const removed=new Set(items.slice(1).map(x=>x.id)),after=sort(before.filter(x=>!removed.has(x.id)).map(x=>x.id===base.id?{...x,quantity}:x));
