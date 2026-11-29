@@ -36,12 +36,14 @@ export async function inventoryFixture(t,api,scenario='default'){
   if(scenario==='STOCK-07')stock.splice(0,1,makeStock(9,2,4,'B1'),makeStock(10,3,6,'B2'));
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false},{pk:3,name:'A-02',parent:1,structural:false,external:false}];
-  const categories=[{pk:11,name:'Resistors',parent:null},...(scenario==='DEF-06'?[{pk:12,name:'Fixture components',parent:null}]:[])];
+  const categories=[{pk:1,name:'Root',parent:null,description:'',structural:true},{pk:11,name:'Resistors',parent:1,description:'',structural:false},...(['DEF-03','DEF-04','DEF-05','DEF-06','DEF-07'].includes(scenario)?[{pk:12,name:'Fixture components',parent:1,description:'',structural:false}]:[])];
   let metadataValue={unrelated:'preserve'};
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
+  const templates=[template];
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
+  paths['/api/part/category/'].post={};paths[parameter+'template/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
   let fault=null;
   const f=await listenFixture(t,(e,headers)=>{
@@ -84,6 +86,8 @@ export async function inventoryFixture(t,api,scenario='default'){
         for(const id of ids.slice(1))stock.splice(stock.findIndex(x=>x.pk===id),1);
         return [201,body];
       }
+      if(path==='/api/part/category/'){const row={pk:Math.max(...categories.map(x=>x.pk))+1,...body,structural:false};categories.push(row);return [201,row]}
+      if(path===parameter+'template/'){const row={pk:Math.max(...templates.map(x=>x.pk))+1,...body};templates.push(row);return [201,row]}
       if(path==='/api/part/'){
         assert.ok(typeof body.name==='string'&&typeof body.IPN==='string'&&body.IPN);
         assert.ok(!parts.some(x=>x.IPN===body.IPN));
@@ -102,7 +106,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(/^\/api\/part\/\d+\/$/.test(path)){exact({});const part=parts.find(p=>String(p.pk)===path.split('/')[3]);return part?ok(part):[404,{}]}
     if(path==='/api/part/category/'){exact({});return ok(categories)}
     if(path==='/api/part/category/parameters/'){exact({});return ok([])}
-    if(path===parameter+'template/'){exact(legacy?{}:{for_model:'part.part'});return ok([template])}
+    if(path===parameter+'template/'){exact(legacy?{}:{for_model:'part.part'});return ok(templates)}
     if(path===parameter){
       const base=legacy?{}:{model_type:'part.part'};
       assert.ok([ {...base,template:'5'}, {...base,[legacy?'part':'model_id']:'42'} ].some(expected=>Object.keys(expected).length===Object.keys(q).length&&Object.entries(expected).every(([k,v])=>q[k]===v)));
