@@ -470,6 +470,49 @@ def run_case(chromium, api, case):
                                         "screenshot": bool(artifact_dir)})
             evidence["ui"] = {"compartmentCount": 2, "bindingIds": ["2", "3"],
                               "viewportChecks": viewport_checks}
+        elif case == "CAB-05":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="柜体布局绑定", exact=True).click()
+            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_role("button", name="1 格", exact=True).click()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST") as read:
+                page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
+            assert read.value.ok
+            matrix = page.get_by_role("region", name="柜体编辑矩阵")
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("button", name="上下排列").click()
+            page.get_by_label("自定义分隔比例").check()
+            page.get_by_label("各格比例").fill("1:1:1:1:1")
+            page.get_by_role("heading", name="拆分预览 · 5 格").wait_for()
+            page.get_by_role("button", name="应用拆分").click()
+            matrix.get_by_text("5 格", exact=True).wait_for()
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("button", name="上下排列").click()
+            page.get_by_label("自定义分隔比例").check()
+            page.get_by_label("各格比例").fill("1:1:1:1:1:1:1")
+            page.get_by_role("heading", name="拆分预览 · 7 格").wait_for()
+            page.get_by_role("button", name="应用拆分").click()
+            matrix.get_by_text("11 格", exact=True).wait_for()
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("button", name="子格 3", exact=True).click()
+            page.get_by_role("heading", name="合并预览 · 2 格").wait_for()
+            assert page.get_by_role("button", name="应用合并").is_disabled()
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            if page.get_by_role("dialog", name="未保存更改").count():
+                page.get_by_role("button", name="放弃更改", exact=True).click()
+            evidence["operation"] = {"kind": "recursive-layout-draft", "firstSplit": 5,
+                                      "recursiveSplit": 7, "expectedLeafCount": 11,
+                                      "nonAdjacentMerge": "disabled"}
+            evidence["response"] = {"httpStatus": read.value.status, "state": "draft-only"}
+            evidence["journal"] = {"state": "not-created", "writeReserved": False}
+            evidence["ui"] = {"compartmentCount": 11, "nonAdjacentMergeDisabled": True,
+                              "cancelled": True}
         after = snapshot(proc)
         evidence["final"] = after["state"]
         evidence["inventory"] = after["inventory"][len(before["inventory"]):]
