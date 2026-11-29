@@ -107,6 +107,9 @@ class Fixture(BaseHTTPRequestHandler):
                 if 'in_stock' in q:data=[x for x in data if str(bool(x.get('in_stock'))).lower()==q['in_stock'][0]]
             elif path=='/api/company/part/manufacturer/':
                 if identity_fixture['mode']=='fail':self.reply({'error':'synthetic identity index unavailable'},503);return
+                if identity_fixture['mode']=='delay':
+                    identity_fixture['entered'].set()
+                    if not identity_fixture['release'].wait(10):self.reply({'error':'synthetic identity delay expired'},504);return
                 data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'},*identity_fixture['extra']]
                 if 'part' in q:data=[x for x in data if str(x['part'])==q['part'][0]]
             elif path=='/api/part/category/parameters/':data=relations
