@@ -439,8 +439,9 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('dialog',name='库位库存详情').get_by_role('button',name='关闭').click()
             case_evidence.finish(gateway=[PREPARE,EXECUTE,('GET','/api/v1/stock')],upstream=[('POST','/api/stock/merge/'),('GET','/api/stock/')],inventory_writes=1)
             case_evidence.begin('STOCK-05')
-            # Batch transfer must queue individually reviewed whole moves, never merge.
-            stocks.extend([{'pk':301,'part':42,'location':2,'quantity':'5','batch':'B3','serial':None,'status':10,**lifecycle},{'pk':302,'part':42,'location':2,'quantity':'7','batch':'B4','serial':None,'status':10,**lifecycle}])
+            # Batch transfer from a leaf can contain different Parts; each write is separately reviewed.
+            other_part=next(x['pk'] for x in parts if x['pk']!=42)
+            stocks.extend([{'pk':301,'part':42,'location':2,'quantity':'5','batch':'B3','serial':None,'status':10,**lifecycle},{'pk':302,'part':other_part,'location':2,'quantity':'7','batch':'B4','serial':None,'status':10,**lifecycle}])
             page.get_by_role('button',name='A-01 (2) 查看库存').click()
             dialog=page.get_by_role('dialog',name='库位库存详情')
             dialog.get_by_text('库存 #301 · 5 件',exact=True).locator('../..').get_by_role('button',name='批量移库',exact=True).click()
@@ -464,7 +465,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 page.get_by_text('本项已读回验证。',exact=True).wait_for()
                 assert len(transfers)==count+i+1
                 assert transfers[-1]=={'items':[{'pk':stock_id,'quantity':'5' if i==0 else '7','merge':False}],'location':3}
-            assert sorted((x['pk'],x['location'],x['quantity']) for x in stocks if x['pk'] in (301,302))==[(301,3,'5'),(302,3,'7')]
+            assert sorted((x['pk'],x['part'],x['location'],x['quantity']) for x in stocks if x['pk'] in (301,302))==[(301,42,3,'5'),(302,other_part,3,'7')]
             assert len(merges)==1
             page.get_by_role('button',name='返回库存',exact=True).click()
             page.get_by_role('button',name='A-02 (3) 查看库存').click()

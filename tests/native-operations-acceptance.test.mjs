@@ -245,3 +245,24 @@ for(const legacy of [false,true])test('STOCK-09 production merge requires separa
  assert.equal(f.stocks.length,1);assert.equal(f.stocks[0].pk,10);assert.equal(f.stocks[0].quantity,'11.2500');
  await assert.rejects(runner.execute(prepared,a,e()));assert.equal(f.writes.length,1);
 });
+
+for(const legacy of [false,true])test('STOCK-05 mixed-Part leaf moves preserve every other row, each identity and quantity / API '+(legacy?232:570),async t=>{
+ const f=fixture(legacy),e=journal(t);f.stocks.push({...stock,pk:20,part:43,location:2,quantity:'7',batch:'B3'});
+ const other=structuredClone(f.stocks[1]),first={...ops.whole,id:'mixed-first'},second={id:'mixed-second',kind:'transfer-stock',payload:{physicalConfirmed:true,sourceId:'2',targetId:'3',stockItemId:'20',partId:'43',quantity:'7',splitConfirmed:false}};
+ await assert.rejects(f.runner.prepare('fixture',{...second,payload:{...second.payload,partId:'42'}}));assert.equal(f.writes.length,0);
+ await run(f,first,e);assert.equal(f.stocks.find(r=>r.pk===20).location,2);
+ await run(f,second,e);assert.deepEqual(f.stocks.find(r=>r.pk===10),other);
+ assert.deepEqual(f.stocks.filter(r=>r.pk!==10).map(r=>[r.pk,r.part,r.location,r.quantity]),[[9,42,3,'10.2500'],[20,43,3,'7']]);
+ assert.equal(f.writes.length,2);
+});
+for(const legacy of [false,true])test('STOCK-07/08 merge rejects Part-wide quantity drift and preserves unrelated locations / API '+(legacy?232:570),async t=>{
+ const f=fixture(legacy),e=journal(t);for(const r of f.stocks){r.purchase_order=null;r.batch='B1'}
+ f.locations.push({pk:4,name:'Other leaf',parent:1,structural:false,...(legacy?{external:false}:{})});
+ f.stocks.push({...stock,pk:30,location:4,quantity:'5'});
+ const op={id:'merge-conservation',kind:'merge-stock',payload:{physicalConfirmed:true,historyLossConfirmed:true,partId:'42',targetId:'3',items:[{stockItemId:'10',locationId:'3',quantity:'1'},{stockItemId:'9',locationId:'2',quantity:'10.25'}]}};
+ const p=await f.runner.prepare('fixture',op),a=await approval(p);f.stocks[2].quantity='6';
+ await assert.rejects(f.runner.execute(p,a,e()),/baseline changed/);assert.equal(f.writes.length,0);
+ f.stocks[2].quantity='5';assert.equal((await f.runner.execute(p,a,e())).status,'verified');assert.equal(f.writes.length,1);
+ assert.equal(f.stocks.find(r=>r.pk===30).quantity,'5');f.stocks.find(r=>r.pk===30).quantity='4';
+ assert.equal((await f.runner.observe(p,a,e())).status,'blocked');assert.equal(f.writes.length,1);
+});
