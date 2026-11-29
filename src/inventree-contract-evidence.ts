@@ -50,7 +50,6 @@ export const contractReads232:readonly ReadSpec[]=contractReads.map(r=>{
  case 'category-bindings':return read(r.key,r.path,'pk category parameter_template default_value parameter_template_detail');
  case 'parameters':return read(r.key,'/api/part/parameter/','pk part template data','part template');
  case 'stock-list':return {...r,fields:[...r.fields.filter(k=>k!=='in_stock'),'build'],filters:[...(r.filters??[]),'in_stock']};
- case 'location-list':case 'location-detail':return {...r,fields:r.fields.filter(k=>k!=='exclude_from_stock')};
  case 'location-metadata':return detail(r.key,'/api/stock/location/{id}/metadata/','metadata');
  default:return r;
  }
@@ -62,7 +61,6 @@ export const contractWrites232:readonly WriteSpec[]=contractWrites.map(w=>{
  case 'category-association':return write(w.key,w.path,'POST','category parameter_template default_value');
  case 'parameter-create':return write(w.key,'/api/part/parameter/','POST','part template data');
  case 'parameter-update':return write(w.key,'/api/part/parameter/{id}/','PATCH','data');
- case 'location-create':return {...w,fields:w.fields.filter(k=>k!=='exclude_from_stock')};
  case 'metadata-update':return write(w.key,'/api/stock/location/{id}/metadata/','PATCH','metadata');
  case 'stock-transfer':return {...w,fields:w.fields.filter(k=>k!=='items[].merge')};
  default:return w;
