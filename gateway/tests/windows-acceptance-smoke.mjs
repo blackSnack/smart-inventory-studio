@@ -19,7 +19,7 @@ const out=join(workspace,'acceptance');await mkdir(out);
 const part={pk:42,name:'QA203 secret fixture name',IPN:'QA203',description:'Synthetic detail never in report',category:7,active:true,trackable:false,virtual:false};
 const locations=[{pk:1,name:'Synthetic root',parent:null,structural:true,external:false},{pk:2,name:'Synthetic leaf never in report',parent:1,structural:false,external:false},{pk:3,name:'Other leaf',parent:1,structural:false,external:false}];
 const initial=[{pk:9,part:42,location:2,quantity:'10',batch:'B',serial:null,status:10},{pk:8,part:42,location:3,quantity:'4',batch:null,serial:null,status:10}];
-let api=232,stock=structuredClone(initial),writes=[],requests=[],aiCalls=[],errors=[],loseAck=false,aiFault=false;
+let api=232,stock=structuredClone(initial),writes=[],requests=[],aiCalls=[],errors=[],loseAck=false,aiFault=false,denyRead=false,badSchema=false;
 const send=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value))};
 const provider=createServer(async(req,res)=>{
   try{
@@ -42,6 +42,8 @@ const provider=createServer(async(req,res)=>{
     assert.equal(req.headers.authorization,'Token '+token);
     let value;
     if(method==='GET'){
+      if(denyRead&&path==='/api/part/'){send(res,403,{error:'synthetic private diagnostic'});return}
+      if(badSchema&&path==='/api/schema/'){send(res,200,{openapi:'3.0.3',paths:{}});return}
       if(path==='/api/')value={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api};
       else if(path==='/api/schema/'){
         const keys=['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/',parameter,parameter+'template/'];
@@ -101,13 +103,16 @@ async function run(mode,{expectedExit=0,expectedApi=api,fp=fingerprint,cert=caPa
   assert.equal(r.exitCode,expectedExit);assert.equal(r.cases.length,21);
   assert.equal(r.cases.filter(c=>c.status==='PASS').length,r.summary.PASS);
   for(const s of ['PASS','FAIL','BLOCKED','NOT RUN'])assert.equal(r.cases.filter(c=>c.status===s).length,r.summary[s]);
-  for(const value of [password,token,key,origin,target,caPath,data,install,part.name,part.description,locations[1].name,'synthetic-model-203','gateway_session=','X-CSRF-Token','data:image/png;base64,'])assert.ok(!raw.includes(value),'report leaks fixture secret, location, path or payload');
+  const values=[];function collect(v){if(typeof v==='string')values.push(v);else if(v&&typeof v==='object')Object.values(v).forEach(collect)}collect(r);
+  for(const value of [password,token,key,origin,target,caPath,data,install,part.name,part.description,locations[1].name,'synthetic-model-203','gateway_session=','X-CSRF-Token','data:image/png;base64,'])assert.ok(values.every(x=>!x.includes(value)),'report leaks fixture secret, location, path or payload');
   for(const id of ['REAL-01-restart-upgrade','REAL-01-lan-phone','REAL-03-ui-draft'])assert.equal(cs[id].status,'NOT RUN');
   if(label)assert.equal(sha(await readFile(labelPath)),cs['REAL-03-photo-dto'].evidence.syntheticLabelSha256);
   console.log('WINDOWS ACCEPTANCE SYNTHETIC '+JSON.stringify({apiVersion:api,mode,summary:r.summary,caseResults:r.cases.map(c=>({caseId:c.caseId,status:c.status,code:c.code}))}));
   assert.deepEqual(errors,[]);return {r,cs};
 }
 try{
+  const unconfigured=await run('unconfigured',{expectedExit:2});
+  assert.equal(unconfigured.cs['REAL-02-config'].code,'INVENTORY_NOT_CONFIGURED');assert.equal(unconfigured.cs['REAL-03-config'].code,'AI_NOT_CONFIGURED');assert.equal(unconfigured.cs['REAL-02-logout'].status,'PASS');assert.equal(requests.length,0);
   await configure();
   for(api of [232,570]){
     stock=structuredClone(initial);writes=[];aiCalls=[];requests=[];
@@ -136,6 +141,10 @@ try{
   const wrongTarget=await run('wrong-target',{expectedExit:2,writeTarget:'http://127.0.0.1:1/'});assert.equal(wrongTarget.cs['REAL-02-disposable-write'].code,'DISPOSABLE_TARGET_MISMATCH');
   const nonloopback=await run('nonloopback',{expectedExit:2,writeTarget:'http://192.168.1.1:8000/'});assert.equal(nonloopback.cs['REAL-02-disposable-write'].code,'DISPOSABLE_LOOPBACK_REQUIRED');
   assert.equal(writes.length,prior);
+  denyRead=true;const denied=await run('inventory-denied',{expectedExit:1});denyRead=false;
+  assert.equal(denied.cs['REAL-02-search'].code,'UPSTREAM_PERMISSION_DENIED');assert.equal(denied.cs['REAL-02-detail'].status,'BLOCKED');
+  badSchema=true;const unsupported=await run('invalid-schema',{expectedExit:1});badSchema=false;
+  assert.equal(unsupported.cs['REAL-02-version'].code,'UPSTREAM_UNSUPPORTED');assert.equal(writes.length,prior);
   aiFault=true;const badPhoto=await run('bad-photo',{expectedExit:1});aiFault=false;
   assert.equal(badPhoto.cs['REAL-03-photo-dto'].status,'FAIL');assert.equal(badPhoto.cs['REAL-03-photo-quality'].status,'BLOCKED');
   const skip=await run('skip-ai',{expectedExit:2});assert.equal(skip.cs['REAL-03-config'].code,'AI_SKIPPED_BY_OPERATOR');
