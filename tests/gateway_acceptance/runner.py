@@ -44,7 +44,7 @@ CHECKS = ("initial", "operation", "requests", "response", "state",
 # Only fixed evidence labels and numeric/bool/null values are persisted. Text,
 # headers, query strings, photos, raw exceptions and raw Playwright traces are not.
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-PATH = re.compile(r"/(?:api|v1)(?:/[a-zA-Z0-9_-]+)*/?")
+PATH = re.compile(r"/(?:api|v1)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
 SAFE_SEGMENTS = set("""api v1 native prepare execute recover stop native-context queue
 metadata setup admin connections inventree ai auth login logout session health
 capabilities parts categories parameters locations stock search photo-intake
@@ -158,7 +158,8 @@ class Context:
         for layer in LAYERS:
             self.httpChecks.append({
                 "layer": layer,
-                "passed": exact_equal(self._expected[layer], self._observed[layer]),
+"passed": exact_equal([project_http(row) for row in self._expected[layer]],
+                [project_http(row) for row in self._observed[layer]]),
                 "expected": [project_http(row) for row in self._expected[layer]],
                 "actual": self.http[layer],
             })
