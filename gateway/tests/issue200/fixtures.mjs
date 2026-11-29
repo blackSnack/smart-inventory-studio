@@ -116,14 +116,16 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path==='/api/part/category/'){exact({});return ok(categories)}
     if(path==='/api/part/category/parameters/'){exact({});return ok(relations)}
     if(path===parameter+'template/'){exact(legacy?{}:{for_model:'part.part'});return ok(templates)}
+    if(path.startsWith(parameter+'template/')&&path!==parameter+'template/'){exact({});const id=Number(path.slice((parameter+'template/').length).split('/')[0]);const row=templates.find(x=>x.pk===id);return row?ok(row):[404,{detail:'missing template'}]}
     if(path===parameter){
-      const base=legacy?{}:{model_type:'part.part'};
-      assert.ok([ {...base,template:'5'}, {...base,[legacy?'part':'model_id']:'42'} ].some(expected=>Object.keys(expected).length===Object.keys(q).length&&Object.entries(expected).every(([k,v])=>q[k]===v)));
-      return ok([value]);
+      const base=legacy?{part:'42'}:{model_type:'part.part',model_id:'42'};
+      assert.ok(Object.entries(base).every(([k,v])=>q[k]===v));
+      assert.ok(!Object.keys(q).some(k=>!Object.hasOwn(base,k)&&k!=='template'));
+      const rows=[value,...parameters];return ok(rows.filter(x=>!q.template||String(x.template)===String(q.template)));
     }
     if(path==='/api/company/part/manufacturer/'){exact({part:'42',manufacturer_detail:'true'});return ok([])}
     if(path==='/api/company/part/'){exact({part:'42',supplier_detail:'true'});return ok([])}
-    if(path==='/api/attachment/'){exact({model_type:'part',model_id:'42'});return ok([])}
+    if(path==='/api/attachment/'){exact({model_type:'part',model_id:'42'});return ok(attachments)}
     if(path==='/api/stock/location/'){exact({});return ok(locations)}
     if(/^\/api\/stock\/location\/\d+\/$/.test(path)){exact({});return ok(locations.find(l=>String(l.pk)===path.split('/')[4]))}
     if(path==='/api/stock/'){
