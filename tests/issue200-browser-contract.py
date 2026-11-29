@@ -387,6 +387,83 @@ def run_case(chromium, api, case):
             assert duplicate_disabled
             page.get_by_role("button", name="取消 CSV 导入").click()
             evidence["ui"] = {"acceptedPart": "FIX-CSV-1", "duplicateRowDisabled": duplicate_disabled}
+        elif case == "CAB-01":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="柜体布局绑定", exact=True).click()
+            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_role("button", name="1 格", exact=True).click()
+            page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
+            matrix = page.get_by_role("region", name="柜体编辑矩阵")
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("button", name="上下排列").click()
+            page.get_by_label("自定义分隔比例").check()
+            page.get_by_label("各格比例").fill("1:2")
+            page.get_by_role("heading", name="拆分预览 · 2 格").wait_for()
+            page.get_by_role("button", name="应用拆分").click()
+            matrix.get_by_text("2 格", exact=True).wait_for()
+            page.get_by_role("button", name="撤销布局").click()
+            matrix.get_by_text("1 格", exact=True).wait_for()
+            page.get_by_role("button", name="重做布局").click()
+            matrix.get_by_text("2 格", exact=True).wait_for()
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("button", name="子格 2", exact=True).click()
+            page.get_by_role("heading", name="合并预览 · 1 格").wait_for()
+            page.get_by_role("button", name="应用合并").click()
+            matrix.get_by_text("1 格", exact=True).wait_for()
+            page.get_by_role("button", name="撤销布局").click()
+            matrix.get_by_text("2 格", exact=True).wait_for()
+            page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).select_option("2")
+            page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).select_option("3")
+            page.get_by_role("button", name="读取库存并分配迁移").click()
+            page.get_by_role("heading", name="库存重新分配").wait_for()
+            evidence["operation"] = {"kind": "cabinet-layout-save", "rootId": 1,
+                                      "bindings": [2, 3], "compartmentCount": 2,
+                                      "splitRatio": "1:2"}
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as prep:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert prep.value.ok, prep.value.text()
+            page.get_by_role("heading", name="本次变更审核").wait_for()
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "PATCH"]
+            assert page.get_by_role("button", name="确认执行本项").is_disabled()
+            for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                          "已核对元件身份", "允许对该测试实例执行"]:
+                page.get_by_label(label, exact=False).check()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/execute")
+                                      and r.request.method == "POST") as sent:
+                page.get_by_role("button", name="确认执行本项").click()
+            result = sent.value.json()
+            assert sent.value.ok and result["state"] == "verified"
+            assert result["result"]["status"] == "verified"
+            evidence["response"] = {"httpStatus": sent.value.status, "state": result["state"],
+                                    "result": result["result"]["status"]}
+            evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
+            page.get_by_text("本项已读回验证。", exact=True).wait_for()
+            assert matrix.get_by_text("2 格", exact=True).is_visible()
+            assert page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).input_value() == "2"
+            assert page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).input_value() == "3"
+            viewport_checks = []
+            artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
+            if artifact_dir:
+                Path(artifact_dir).mkdir(parents=True, exist_ok=True)
+            for width, height in ((320, 640), (390, 844), (768, 1024), (1280, 900), (1920, 1080)):
+                page.set_viewport_size({"width": width, "height": height})
+                metrics = page.evaluate("() => ({width: window.innerWidth, scrollWidth: document.documentElement.scrollWidth})")
+                overflow = max(0, metrics["scrollWidth"] - metrics["width"])
+                assert overflow <= 1, (width, overflow)
+                if artifact_dir:
+                    page.screenshot(path=str(Path(artifact_dir) / ("cabinet-api" + str(api) + "-" + str(width) + ".png")),
+                                    full_page=True)
+                viewport_checks.append({"width": width, "overflow": overflow,
+                                        "screenshot": bool(artifact_dir)})
+            evidence["ui"] = {"compartmentCount": 2, "bindingIds": ["2", "3"],
+                              "viewportChecks": viewport_checks}
         after = snapshot(proc)
         evidence["final"] = after["state"]
         evidence["inventory"] = after["inventory"][len(before["inventory"]):]
@@ -447,6 +524,19 @@ def run_case(chromium, api, case):
             assert not any(p["IPN"] in ("FIX-CSV-2", "DUP", "FAIL-LOOKUP", "NO-NAME")
                            for p in after["state"]["parts"])
             assert after["state"]["stock"] == before["state"]["stock"]
+        elif case == "CAB-01":
+            metadata_path = "/api/stock/location/1/metadata/" if api == 232 else "/api/metadata/stocklocation/1/"
+            assert len(writes) == 1 and writes[0]["method"] == "PATCH"
+            assert writes[0]["path"] == metadata_path and writes[0]["status"] == 200
+            saved = after["state"]["metadata"]
+            assert saved["unrelated"] == "preserve"
+            cabinet = saved["smart_inventory"]["cabinet"]
+            compartments = cabinet["layout"]["cells"][0]["drawer"]["compartments"]
+            assert len(compartments) == 2
+            assert compartments[0]["width"] == compartments[1]["width"]
+            assert compartments[1]["height"] == 2 * compartments[0]["height"]
+            assert [b["locationId"] for b in cabinet["leafBindings"]] == ["2", "3"]
+            assert after["state"]["stock"] == before["state"]["stock"]
         else:
             assert not writes and after["state"] == before["state"]
         if case == "READ-01":
@@ -454,7 +544,7 @@ def run_case(chromium, api, case):
             require(evidence["inventory"], "GET", "/api/stock/", {"location": "2", "cascade": "false"})
         if case == "AI-01":
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["hasImage"]
-        if case.startswith(("STOCK-", "DEF-")):
+        if case.startswith(("STOCK-", "DEF-", "CAB-")):
             evidence["sideEffects"] = [{"method": x["method"], "path": x["path"],
                                         "status": x["status"], "body": x.get("body")}
                                        for x in writes]
@@ -467,6 +557,8 @@ def run_case(chromium, api, case):
             evidence["readback"] = [{"pk": x["pk"], "IPN": x["IPN"], "name": x["name"],
                                      "category": x["category"], "description": x.get("description", "")}
                                     for x in after["state"]["parts"]]
+        if case == "CAB-01":
+            evidence["readback"] = after["state"]["metadata"]
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
