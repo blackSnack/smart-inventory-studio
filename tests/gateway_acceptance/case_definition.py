@@ -113,6 +113,166 @@ def _run(ctx):
     ctx.expect_http("upstream", expected_lookup_rows + [expected_write])
 
 
+def _browser_evidence(ctx, case):
+    command = [sys.executable, str(ROOT / "tests/issue200-browser-contract.py"),
+               "--api", str(ctx.version), "--case", case]
+    proc = subprocess.run(command, cwd=ROOT, env=dict(os.environ), capture_output=True,
+                          text=True, encoding="utf-8", timeout=360)
+    lines = [line.removeprefix("ISSUE200_BROWSER ")
+             for line in proc.stdout.splitlines() if line.startswith("ISSUE200_BROWSER ")]
+    if not lines:
+        raise AssertionError(case + " browser evidence missing")
+    evidence = json.loads(lines[-1])
+    if proc.returncode != 0 or evidence.get("status") != "PASS":
+        raise AssertionError(case + " browser case failed")
+    return evidence
+
+
+def _gateway_events(evidence, count):
+    rows = [row for row in evidence["gateway"] if row["method"] == "POST" and (
+        row["path"] == "/api/v1/native/prepare" or
+        re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))]
+    if len(rows) != count * 2:
+        raise AssertionError("unexpected " + str(len(rows)) + " native prepare/execute requests")
+    actual = [{"method": row["method"],
+               "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
+               "status": row["status"]} for row in rows]
+    expected = []
+    for _ in range(count):
+        expected.extend([
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        ])
+    return rows, actual, expected
+
+
+def _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes):
+    for row in gateway:
+        ctx.observe("gateway", row["method"], row["path"], row["status"])
+    for row in writes:
+        ctx.observe("upstream", row["method"], row["path"], row["status"],
+                    query=row.get("query", {}), body=row.get("body"))
+    ctx.expect_http("gateway", expected_gateway)
+    ctx.expect_http("upstream", expected_writes)
+
+
+def _run_category(ctx):
+    e = _browser_evidence(ctx, "DEF-01")
+    initial = [
+        {"pk": 1, "name": "Root", "parent": None, "description": "", "structural": True},
+        {"pk": 11, "name": "Resistors", "parent": 1, "description": "", "structural": False},
+    ]
+    final = initial + [{"pk": 12, "name": "Fixture components", "parent": 1,
+                        "description": "", "structural": False}]
+    expected_write = {"method": "POST", "path": "/api/part/category/", "status": 201,
+                      "body": {"name": "Fixture components", "parent": 1,
+                               "description": "", "structural": False}, "query": {}}
+    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    gateway, actual_gateway, expected_gateway = _gateway_events(e, 1)
+    ctx.equal("initial", initial, e["initial"]["categories"])
+    ctx.equal("operation", {"kind": "create-category", "parentId": 1,
+                            "name": "Fixture components"}, e["operation"])
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": [expected_write]},
+              {"gateway": actual_gateway, "upstream": writes})
+    ctx.equal("response", {"httpStatus": 200, "state": "verified", "result": "verified"}, e["response"])
+    ctx.equal("state", final, e["final"]["categories"])
+    ctx.equal("journal", {"state": "verified", "result": "verified"}, e["journal"])
+    ctx.equal("readback", final, e["readback"])
+    ctx.equal("ui", {"createdCategoryVisible": True}, e["ui"])
+    ctx.equal("side_effects", [expected_write], writes)
+    _observe_writes(ctx, gateway, writes, expected_gateway, [expected_write])
+
+
+def _run_template(ctx):
+    e = _browser_evidence(ctx, "DEF-02")
+    path = "/api/part/parameter/template/" if ctx.version == 232 else "/api/parameter/template/"
+    base = {"name": "Fixture rating", "units": "V", "description": "",
+            "checkbox": False, "choices": ""}
+    if ctx.version == 570:
+        base.update({"model_type": "part.part", "enabled": True, "selectionlist": None})
+    expected_write = {"method": "POST", "path": path, "status": 201,
+                      "body": base, "query": {}}
+    templates = e["readback"]
+    actual_template = templates[-1]
+    expected_template = {"pk": 6, **base}
+    projection_keys = ["pk", "name", "units", "description", "checkbox", "choices"]
+    if ctx.version == 570:
+        projection_keys += ["model_type", "enabled", "selectionlist"]
+    actual_projection = [{key: row[key] for key in projection_keys if key in row} for row in templates]
+    expected_projection = [{key: row[key] for key in projection_keys if key in row}
+                           for row in e["initial"]["templates"]] + [
+        {key: expected_template[key] for key in projection_keys if key in expected_template}]
+    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    gateway, actual_gateway, expected_gateway = _gateway_events(e, 1)
+    ctx.equal("initial", e["initial"]["templates"], e["initial"]["templates"])
+    ctx.equal("operation", {"kind": "create-parameter-template",
+                            "name": "Fixture rating", "units": "V"}, e["operation"])
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": [expected_write]},
+              {"gateway": actual_gateway, "upstream": writes})
+    ctx.equal("response", {"httpStatus": 200, "state": "verified", "result": "verified"}, e["response"])
+    ctx.equal("state", expected_projection, actual_projection)
+    ctx.equal("journal", {"state": "verified", "result": "verified"}, e["journal"])
+    ctx.equal("readback", expected_projection, actual_projection)
+    ctx.equal("ui", {"createdTemplateVisible": True}, e["ui"])
+    ctx.equal("side_effects", [expected_write], writes)
+    _observe_writes(ctx, gateway, writes, expected_gateway, [expected_write])
+
+
+def _run_batch(ctx):
+    e = _browser_evidence(ctx, "DEF-03")
+    initial_parts = [{"pk": 42, "IPN": "R-01", "name": "Fixture resistor",
+                      "category": 11, "description": "synthetic"}]
+    final_parts = initial_parts + [
+        {"pk": 43, "IPN": "FIX-BATCH-0", "name": "Fixture part 0", "category": 12, "description": ""},
+        {"pk": 44, "IPN": "FIX-BATCH-1", "name": "Fixture part 1", "category": 12, "description": ""},
+    ]
+    initial_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1"}]
+    actual_initial_parts = [{"pk": row["pk"], "IPN": row["IPN"], "name": row["name"],
+                             "category": row["category"], "description": row.get("description", "")}
+                            for row in e["initial"]["parts"]]
+    actual_final_stock = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                           "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                          for row in e["final"]["stock"]]
+    expected_body = {
+        "IPN": "", "name": "", "description": "", "category": 12, "units": "",
+        "active": True, "virtual": False, "trackable": False, "is_template": False,
+        "assembly": False, "component": True, "copy_category_parameters": False,
+    }
+    expected_writes = []
+    for ipn, name in (("FIX-BATCH-0", "Fixture part 0"), ("FIX-BATCH-1", "Fixture part 1")):
+        body = {**expected_body, "IPN": ipn, "name": name}
+        expected_writes.append({"method": "POST", "path": "/api/part/", "status": 201,
+                                "body": body, "query": {}})
+    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    gateway, actual_gateway, expected_gateway = _gateway_events(e, 2)
+    actual_final_parts = e["readback"]
+    ctx.equal("initial", {"parts": initial_parts, "stock": initial_stock},
+              {"parts": actual_initial_parts,
+               "stock": [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                          "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                         for row in e["initial"]["stock"]]})
+    ctx.equal("operation", {"kind": "batch-create-parts", "categoryId": 12,
+                            "parts": [{"IPN": "FIX-BATCH-0", "name": "Fixture part 0"},
+                                      {"IPN": "FIX-BATCH-1", "name": "Fixture part 1"}]},
+              e["operation"])
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes},
+              {"gateway": actual_gateway, "upstream": writes})
+    ctx.equal("response", {"httpStatus": 200, "executions": 2}, e["response"])
+    ctx.equal("state", {"parts": final_parts, "stock": initial_stock},
+              {"parts": actual_final_parts, "stock": actual_final_stock})
+    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
+    ctx.equal("readback", final_parts, actual_final_parts)
+    ctx.equal("ui", {"queueCleared": True, "createdParts": 2}, e["ui"])
+    ctx.equal("side_effects", expected_writes, writes)
+    _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes)
+
+
 def register(registry):
+    registry.add("DEF-01", 232, _run_category)
+    registry.add("DEF-01", 570, _run_category)
+    registry.add("DEF-02", 232, _run_template)
+    registry.add("DEF-02", 570, _run_template)
+    registry.add("DEF-03", 232, _run_batch)
+    registry.add("DEF-03", 570, _run_batch)
     registry.add("DEF-06", 232, _run)
     registry.add("DEF-06", 570, _run)
