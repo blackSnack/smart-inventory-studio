@@ -27,6 +27,7 @@ try{
   console.log(JSON.stringify({origin:'https://127.0.0.1:'+server.address().port,inventory:inv.url,ai:ai.url+'/v1',dataDir:config.dataDir,certificate,key:join(tls,'server.key'),ca:join(tls,'root-ca.crt'),pin}));
   for await(const line of createInterface({input:process.stdin,crlfDelay:Infinity})){
     if(line==='stop')break;
+    if(line==='mutate-stock'){inv.mutateStock();console.log(JSON.stringify({mutated:true}));continue;}
     if(line!=='snapshot')throw Error('Unknown fixture command');
     console.log(JSON.stringify({state:inv.snapshot(),inventory:inv.events,ai:ai.events.map(e=>({method:e.method,path:e.path,query:e.query,status:e.status,model:e.body?.model,hasImage:Array.isArray(e.body?.messages?.at(-1)?.content)})),violations:[...inv.violations,...ai.violations].map(({method,path})=>({method,path}))}));
   }
