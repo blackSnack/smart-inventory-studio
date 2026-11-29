@@ -204,7 +204,13 @@ def _run_template(ctx):
         {key: expected_template[key] for key in projection_keys if key in expected_template}]
     writes = [{**row, "query": {}} for row in e["sideEffects"]]
     gateway, actual_gateway, expected_gateway = _gateway_events(e, 1)
-    ctx.equal("initial", e["initial"]["templates"], e["initial"]["templates"])
+    initial_template = {"pk": 5, "name": "Resistance", "units": "Ω",
+                        "description": "", "checkbox": False, "choices": ""}
+    if ctx.version == 570:
+        initial_template.update({"model_type": "part.part", "enabled": True, "selectionlist": None})
+    actual_initial = [{key: row[key] for key in projection_keys if key in row}
+                      for row in e["initial"]["templates"]]
+    ctx.equal("initial", [initial_template], actual_initial)
     ctx.equal("operation", {"kind": "create-parameter-template",
                             "name": "Fixture rating", "units": "V"}, e["operation"])
     ctx.equal("requests", {"gateway": expected_gateway, "upstream": [expected_write]},
