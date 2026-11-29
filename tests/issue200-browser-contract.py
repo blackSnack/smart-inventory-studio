@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("READ-01", "AI-01", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "DEF-06", "CAB-01")
+CASES = ("READ-01", "AI-01", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "DEF-06", "CAB-01")
 
 def snapshot(proc):
     proc.stdin.write("snapshot\n")
