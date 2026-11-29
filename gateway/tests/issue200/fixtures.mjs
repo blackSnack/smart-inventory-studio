@@ -36,7 +36,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   if(scenario==='STOCK-07')stock.splice(0,1,makeStock(9,2,4,'B1'),makeStock(10,3,6,'B2'));
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false},{pk:3,name:'A-02',parent:1,structural:false,external:false}];
-  const categories=[{pk:11,name:'Resistors',parent:null}];
+  const categories=[{pk:11,name:'Resistors',parent:null},...(scenario==='DEF-06'?[{pk:12,name:'Fixture components',parent:null}]:[])];
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
