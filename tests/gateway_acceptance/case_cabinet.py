@@ -154,11 +154,11 @@ def _run_recursive(ctx):
     if not metadata_reads:
         raise AssertionError("recursive cabinet metadata read missing")
     last_read = metadata_reads[-1]
-    expected_gateway = [{"method": "POST", "path": "/api/v1/native-context/metadata", "status": 200}]
+    expected_gateway = [{"method": "GET", "path": "/api/v1/metadata", "status": 200}]
     expected_upstream = [{"method": "GET", "path": metadata_path, "status": 200, "query": {}}]
-    actual_gateway = [{"method": row["method"], "path": row["path"], "status": row["status"]}
+    actual_gateway = [{"method": row["method"], "path": "/api/v1/metadata", "status": row["status"]}
                       for row in evidence["gateway"]
-                      if row["method"] == "POST" and row["path"] == "/api/v1/native-context/metadata"]
+                      if row["method"] == "GET" and row["path"].startswith("/api/v1/metadata?")]
     actual_upstream = [{"method": "GET", "path": last_read["path"],
                         "status": last_read["status"], "query": last_read["query"]}]
     expected_ui = {"compartmentCount": 11, "nonAdjacentMergeDisabled": True, "cancelled": True}
