@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png, response_label, completion
 from gateway_case_evidence import CaseEvidence, PREPARE, EXECUTE
 from gateway_definition_cases import csv_import
+from gateway_ai_intake_cases import ai_intake_slices, ai_receipt_slices
 
 case_evidence=CaseEvidence()
 suite_passed=False
@@ -25,6 +26,11 @@ schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/ap
 for path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
     schema['paths'][path]['post']={}
 parts=[part]; definition_writes=[]
+relations=[]; parameters=[]; attachments=[]; enrichment_writes=[]
+schema['paths']['/api/attachment/']['post']={}
+schema['paths']['/api/parameter/']['post']={}
+schema['paths']['/api/parameter/{id}/']={'patch':{}}
+schema['paths']['/api/parameter/template/{id}/']={'get':{}}
 schema['paths']['/api/stock/']['post']={}
 schema['paths']['/api/stock/transfer/']={'post':{}}
 schema['paths']['/api/stock/merge/']={'post':{}}
@@ -35,7 +41,8 @@ location_writes=[]; extra_metadata={}
 schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
 metadata={'unrelated':'preserve'}; metadata_writes=[]
 rename_writes=[]; fail_stock_locations=set()
-writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
+writes=[]; transfers=[]; ai_calls=[]; ai_overrides=[]; upstream_errors=[]
+identity_fixture={'mode':'normal','extra':[]}
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def reply(self,data,status=200):
@@ -55,6 +62,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/part/category/':data=categories
             elif path=='/api/parameter/template/':data=templates
             elif path=='/api/part/' and q.get('IPN')==['FAIL-LOOKUP']:self.reply({'error':'synthetic lookup unavailable'},503);return
+            elif path.startswith('/api/parameter/template/') and path.split('/')[-2].isdigit():data=next(x for x in templates if str(x['pk'])==path.split('/')[-2])
             elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
             elif path.startswith('/api/part/category/') and path.split('/')[-2].isdigit():data=next(x for x in categories if str(x['pk'])==path.split('/')[-2])
             elif path.startswith('/api/part/') and path.split('/')[-2].isdigit():data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
@@ -63,8 +71,18 @@ class Fixture(BaseHTTPRequestHandler):
             elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
             elif path=='/api/stock/' and q.get('location',[''])[0] in fail_stock_locations:self.reply({'error':'injected stock read failure'},503);return
             elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
-            elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
-            elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
+            elif path=='/api/company/part/manufacturer/':
+                if identity_fixture['mode']=='fail':self.reply({'error':'synthetic identity index unavailable'},503);return
+                data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'},*identity_fixture['extra']]
+                if 'part' in q:data=[x for x in data if str(x['part'])==q['part'][0]]
+            elif path=='/api/part/category/parameters/':data=relations
+            elif path=='/api/parameter/':
+                assert not {'part'}&q.keys() and ('model_type' not in q or q['model_type']==['part.part'])
+                data=[x for x in parameters if ('model_id' not in q or str(x['model_id'])==q['model_id'][0]) and ('template' not in q or str(x['template'])==q['template'][0])]
+            elif path=='/api/attachment/':
+                assert q.get('model_type') in (['part'],['stockitem']) and 'model_id' in q
+                data=[x for x in attachments if x['model_type']==q['model_type'][0] and str(x['model_id'])==q['model_id'][0]]
+            elif path=='/api/company/part/':data=[]
             else:raise AssertionError(path)
             self.reply(data)
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
@@ -74,6 +92,15 @@ class Fixture(BaseHTTPRequestHandler):
             if self.path=='/v1/chat/completions':
                 assert self.headers.get('Authorization')=='Bearer synthetic-agent'
                 assert body['model']=='fixture-model';ai_calls.append(body)
+                if ai_overrides:
+                    mode,payload,status,entered,release=ai_overrides.pop(0)
+                    if mode in ('delay','timeout'):
+                        entered.set()
+                        assert release.wait(80 if mode=='timeout' else 20),'synthetic delay was not released'
+                        try:self.reply(payload,status)
+                        except (BrokenPipeError,ConnectionResetError):pass # expected cancelled socket
+                    else:self.reply(payload,status)
+                    return
                 if isinstance(body['messages'][-1]['content'],list):self.reply(completion(response_label()))
                 else:self.reply(completion('OK'))
                 return
@@ -81,6 +108,15 @@ class Fixture(BaseHTTPRequestHandler):
             if self.path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
                 rows={'/api/part/':parts,'/api/part/category/':categories,'/api/parameter/template/':templates}[self.path]
                 row={'pk':max(x['pk'] for x in rows)+1,**body};rows.append(row);definition_writes.append((self.path,body));self.reply(row,201);return
+            if self.path=='/api/parameter/':
+                assert set(body)=={'model_type','model_id','template','data'} and body['model_type']=='part.part'
+                assert any(x['pk']==body['model_id'] for x in parts) and any(x['pk']==body['template'] for x in templates)
+                assert not any(x['model_id']==body['model_id'] and x['template']==body['template'] for x in parameters)
+                row={'pk':max([x['pk'] for x in parameters]+[0])+1,**body,'note':''};parameters.append(row);enrichment_writes.append((self.path,body));self.reply(row,201);return
+            if self.path=='/api/attachment/':
+                assert set(body)=={'model_type','model_id','link','comment'} and body['model_type']=='part'
+                assert any(x['pk']==body['model_id'] for x in parts) and body['link'].startswith('https://example.test/')
+                row={'pk':max([x['pk'] for x in attachments]+[0])+1,**body,'attachment':None};attachments.append(row);enrichment_writes.append((self.path,body));self.reply(row,201);return
             if self.path=='/api/stock/location/':
                 row={'pk':max(x['pk'] for x in locations)+1,**body};locations.append(row);location_writes.append(body);self.reply(row,201);return
             if self.path=='/api/stock/merge/':
@@ -103,7 +139,7 @@ class Fixture(BaseHTTPRequestHandler):
                 else:item['location']=body['location']
                 self.reply(body,201);return
             assert self.path=='/api/stock/'
-            writes.append(body);row={'pk':100+len(writes),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply([row],201)
+            writes.append(body);row={'pk':max(100+len(writes),max(x['pk'] for x in stocks)+1),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply([row],201)
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
 
     def do_PATCH(self):
@@ -113,6 +149,9 @@ class Fixture(BaseHTTPRequestHandler):
                 body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 assert set(body)=={'name'}
                 row=next(x for x in locations if str(x['pk'])==self.path.split('/')[-2]);row['name']=body['name'];rename_writes.append((row['pk'],body));self.reply(row);return
+            if self.path.startswith('/api/parameter/') and self.path.split('/')[-2].isdigit():
+                row=next(x for x in parameters if str(x['pk'])==self.path.split('/')[-2]);body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                assert set(body)=={'data'} and not row['data'].strip();row.update(body);enrichment_writes.append((self.path,body));self.reply(row);return
             assert self.path.startswith('/api/metadata/stocklocation/')
             root=self.path.split('/')[-2]
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -234,6 +273,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert len(ai_calls)>=2
             assert any(isinstance(c['messages'][-1]['content'],list) and any(x.get('type')=='image_url' and x['image_url']['url'].startswith('data:image/jpeg;base64,') for x in c['messages'][-1]['content']) for c in ai_calls)
             case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize')],upstream=[('POST','/v1/chat/completions')],inventory_writes=0)
+            ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_writes)
             case_evidence.begin('STOCK-01')
             def activate():
                 page.get_by_role('button',name='设置',exact=True).click()
@@ -518,6 +558,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH','/api/metadata/stocklocation/4/'),('GET','/api/metadata/stocklocation/4/')],inventory_writes=3)
             from gateway_cabinet_cases import run_cabinet_cases
             run_cabinet_cases(page,origin,case_evidence,stocks,locations,extra_metadata,location_writes,transfers,rename_writes,fail_stock_locations,lifecycle)
+            ai_receipt_slices(page,origin,ai_overrides,identity_fixture,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
