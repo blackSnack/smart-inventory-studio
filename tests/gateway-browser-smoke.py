@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.load_cert_chain(str(data/'tls/server.crt'),str(data/'tls/server.key'));public.socket=tls.wrap_socket(public.socket,server_side=True)
         Thread(target=public.serve_forever,daemon=True).start()
         public_origin='https://127.0.0.1:'+str(public.server_port)
-        with sync_playwright() as p:
+        with sync_playwright() as p, case_evidence.failure_capture(lambda: page):
             browser=p.chromium.launch(args=['--ignore-certificate-errors-spki-list='+pin])
             page=browser.new_page(viewport={'width':390,'height':844});page.set_default_timeout(25000)
             page.on('response',lambda res:case_evidence.browser_response(res,origin))

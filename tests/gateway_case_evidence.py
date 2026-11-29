@@ -1,5 +1,7 @@
 """Per-case HTTP evidence for synthetic Gateway browser acceptance only."""
 import json
+import os
+from contextlib import contextmanager
 import re
 from collections import Counter
 from urllib.parse import urlparse
@@ -23,6 +25,22 @@ class CaseEvidence:
         self.upstream = []
         self.active = None
         self.completed = []
+
+    @contextmanager
+    def failure_capture(self, get_page):
+        """Opt-in synthetic screenshot before the Playwright context exits."""
+        try:
+            yield
+        except BaseException:
+            target = os.environ.get("STUDIO_CASE_FAILURE_SCREENSHOT")
+            if target:
+                try:
+                    page = get_page()
+                    page.screenshot(path=target, full_page=True, timeout=5000,
+                                    mask=[page.locator("input, textarea, img, canvas, video, [contenteditable=true]")])
+                except Exception:
+                    pass  # Preserve the original failure.
+            raise
 
     def browser_response(self, response, origin):
         url = urlparse(response.url)
