@@ -30,6 +30,12 @@ def mutate_stock(proc):
     line = proc.stdout.readline()
     assert line and json.loads(line).get("mutated") is True, "fixture stock mutation failed"
 
+def restart_gateway(proc):
+    proc.stdin.write("restart-gateway" + chr(10))
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line and json.loads(line).get("restarted") is True, "Gateway restart failed"
+
 def configure(page, provider, url, secret):
     panel = page.get_by_role("heading", name=provider, exact=True).locator("..").locator("..")
     panel.get_by_role("button", name="配置连接").click()
