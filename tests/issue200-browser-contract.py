@@ -505,8 +505,8 @@ def run_case(chromium, api, case):
             page.get_by_role("heading", name="合并预览 · 2 格").wait_for()
             assert page.get_by_role("button", name="应用合并").is_disabled()
             page.get_by_role("button", name="返回库存", exact=True).click()
-            if page.get_by_role("dialog", name="未保存更改").count():
-                page.get_by_role("button", name="放弃更改", exact=True).click()
+            page.get_by_role("dialog", name="未保存更改").wait_for()
+            page.get_by_role("button", name="放弃更改", exact=True).click()
             evidence["operation"] = {"kind": "recursive-layout-draft", "firstSplit": 5,
                                       "recursiveSplit": 7, "expectedLeafCount": 11,
                                       "nonAdjacentMerge": "disabled"}
