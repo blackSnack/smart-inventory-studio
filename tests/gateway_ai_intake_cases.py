@@ -272,7 +272,9 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     # Known identity with no association/name/IPN match. Create a separate Partial Part,
     # then resolve its durable acknowledged ID for the subsequent receipt.
     new_label=package('FIX-NEW-AI',11,'New SMD resistor fixture')
-    new_label['rawText']+='\n10kΩ\n0603';new_label['parameters']={'resistance':'10kΩ','package':'0603'}
+    new_label['rawText']='FIX-NEW-AI\nNew SMD resistor fixture\nQTY: 11\n10kΩ\n0603'
+    new_label['manufacturer']=None;new_label['supplier']=None
+    new_label['parameters']={'resistance':'10kΩ','package':'0603'}
     recognize(new_label)
     page.get_by_label('Datasheet 链接',exact=True).fill('http://example.test/invalid')
     page.get_by_role('button',name='全部确认',exact=True).click()
@@ -337,6 +339,8 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     assert len(definition_writes)==definitions+3 and len(writes)==count+2
     created=next(p for p in parts if p['IPN']=='FIX-NEW-AI')
     assert created['category']==created_category['pk']
+    assert created.get('manufacturer') is None and created.get('supplier') is None
+    assert len(identity['extra'])==1,'unbranded Partial Part must not create manufacturer/supplier identity links'
     assert not any(s['part']==created['pk'] for s in stocks)
     pid=created['pk']
     expected_parameter={'kind':'parameter','partId':str(pid),'ipn':'FIX-NEW-AI','templateId':str(created_template['pk']),'templateName':'Package','units':'','value':'0603','evidence':[{'url':sheet,'locator':'Synthetic package label line'}]}
