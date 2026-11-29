@@ -141,6 +141,19 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     page.get_by_text('未验证 · 无来源证据 · 不自动采用',exact=True).wait_for()
     assert page.get_by_text('https://fabricated.example/a',exact=True).count()==0
     no_write()
+    approval=page.get_by_label('已核对草稿和来源，不代表确认库存身份',exact=True)
+    approval.check()
+    assert page.get_by_role('button',name='核对已有库存',exact=True).is_enabled()
+    page.get_by_label('MPN',exact=True).fill('FIX-EDITED')
+    assert not approval.is_checked()
+    assert page.get_by_role('button',name='核对已有库存',exact=True).is_disabled()
+    page.get_by_label('MPN',exact=True).fill('FIX-B')
+    assert page.get_by_role('button',name='核对已有库存',exact=True).is_disabled()
+    page.get_by_role('button',name='全部确认',exact=True).click()
+    assert page.get_by_role('button',name='核对已有库存',exact=True).is_disabled()
+    approval.check()
+    assert page.get_by_role('button',name='核对已有库存',exact=True).is_enabled()
+    no_write()
     print('CASE SLICE '+json.dumps({'case':'AI-05','apiVersion':api_version,'coverage':'real AI text suggestion and stripped fabricated evidence; verified retrieval BLOCKED','inventoryWrites':0}),flush=True)
 
 

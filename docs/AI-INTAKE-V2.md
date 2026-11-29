@@ -25,3 +25,5 @@ The API 232 workflow runs the complete existing 13-case browser smoke plus AI-02
 The synthetic label fixture contains both a QR code and Code 128 value. The browser Case now asserts that both are decoded locally, that the conflicting printed SKU is surfaced for human review, and that the raw codes remain visible without automatically treating the conflict as a confirmed identity. API 232 CI also stores masked screenshots at 390px, 768px and 1280px and asserts no horizontal overflow. These are responsive geometry/screenshot artifacts, not human visual sign-off or real-device evidence.
 
 The local QR/Code 128 browser assertion checks both decoded values and confirms that a raw barcode value is not silently promoted to the reviewed SKU. A mismatched raw code is shown for inspection; the human review remains authoritative.
+
+AI-02/AI-04 confirmation regression: the browser test confirms the draft, edits and restores MPN, verifies the prior field confirmation and overall approval are revoked, then explicitly re-confirms before matching. No inventory write is allowed during this review-only sequence.
