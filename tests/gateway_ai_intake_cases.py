@@ -242,14 +242,13 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
         page.get_by_role('button',name='读取分类参数映射',exact=True).click()
     photo_fields=photo_fields_response.value.json()['items']
     resistance=next((x for x in photo_fields if x.get('key')=='resistance'),None)
-    print('AI PHOTO FIELD FIXTURE '+json.dumps({'categoryId':'12','fieldFound':resistance is not None,'choices':[{'templateId':x.get('templateId'),'templateName':x.get('templateName'),'units':x.get('units')} for x in (resistance or {}).get('choices',[])],'reason':(resistance or {}).get('reason')}),flush=True)
     assert resistance is not None and any(x.get('templateId')=='5' for x in resistance.get('choices',[])), 'synthetic direct category/template association not returned by Gateway photo-fields'
     page.get_by_label('resistance 继承决定',exact=True).select_option('include')
-    review_value=page.get_by_label('resistance 继承决定',exact=True).input_value()
-    template_labels=[x.strip() for x in page.locator('label').all_text_contents() if '模板' in x or '继承' in x]
-    print('AI INHERITANCE UI STATE '+json.dumps({'selected':review_value,'labels':template_labels}),flush=True)
-    assert review_value=='include','photo inheritance decision did not persist in React state'
-    page.get_by_label('直接参数模板',exact=True).select_option('5')
+    assert page.get_by_label('resistance 继承决定',exact=True).input_value()=='include'
+    # The label's accessible name includes the selected option text, so use a non-exact label match.
+    template_selector=page.get_by_label('直接参数模板')
+    template_selector.select_option('5')
+    assert template_selector.input_value()=='5'
     page.get_by_label('已核验来源 HTTPS',exact=True).fill(sheet)
     page.get_by_label('来源章节 / 表格',exact=True).fill('Synthetic fixture table 1')
     page.get_by_label('datasheetUrl 继承决定',exact=True).select_option('include')
