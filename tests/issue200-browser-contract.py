@@ -436,7 +436,7 @@ def run_case(chromium, api, case):
             assert prep.value.ok, prep.value.text()
             page.get_by_role("heading", name="本次变更审核").wait_for()
             assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
-                        if e["method"] != "PATCH"]
+                        if e["method"] != "GET"]
             assert page.get_by_role("button", name="确认执行本项").is_disabled()
             for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
                           "已核对元件身份", "允许对该测试实例执行"]:
