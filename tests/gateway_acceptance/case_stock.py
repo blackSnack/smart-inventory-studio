@@ -101,7 +101,7 @@ def _expected(case, api):
             "operation": {"kind": "transfer-stock", "stockItemId": 9, "sourceId": 2,
                           "targetId": 3, "quantity": 10, "split": False, "staleBaseline": True},
             "final": [{"pk": 9, "part": 42, "location": 2, "quantity": "11", "batch": "B1", "parent": None}],
-            "ui": {"state": "已阻止", "verifiedMessageAbsent": True},
+            "ui": {"state": "blocked", "error": "操作被阻止，未通过读回校验。"},
             "writes": [], "executions": 1,
             "response": {"httpStatus": 200, "state": "blocked", "result": "blocked"},
             "journal": {"state": "blocked", "result": "blocked"},
