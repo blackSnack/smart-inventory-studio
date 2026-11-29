@@ -206,8 +206,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 dialog=page.get_by_role('dialog',name='库位库存详情')
                 row=dialog.get_by_text('库存 #'+str(stock_id)+' · '+('3' if split else '10')+' 件',exact=True).locator('../..')
                 row.get_by_role('button',name='移库 / 拆分').click()
-                page.get_by_label('来源库位',exact=True).wait_for()
-                assert page.get_by_label('来源库位',exact=True).input_value()=='2'
+                expect(page.get_by_label('来源库位',exact=True)).to_have_value('2')
                 page.get_by_role('button',name='读取库存条目').click()
                 expect(page.get_by_label('库存条目',exact=True)).to_have_value(str(stock_id))
                 page.get_by_label('目标库位',exact=True).select_option('3')
