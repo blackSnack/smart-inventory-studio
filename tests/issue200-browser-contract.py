@@ -437,6 +437,26 @@ def run_case(chromium, api, case):
             assert page.get_by_text("FIX-BATCH-0 · Fixture part 0", exact=True).count() == 0
             assert page.get_by_text("FIX-BATCH-1 · Fixture part 1", exact=True).count() == 0
             evidence["ui"] = {"queueCleared": True, "createdParts": 2}
+        elif case == "DEF-04":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="元件", exact=True).click()
+            page.get_by_role("button", name="关联分类与模板", exact=True).click()
+            page.get_by_label("真实分类", exact=True).select_option("12")
+            page.get_by_label("真实参数模板", exact=True).select_option("5")
+            page.get_by_label("标准分类", exact=True).select_option("resistor.smd")
+            page.get_by_label("标准字段", exact=True).select_option("resistance")
+            page.get_by_role("button", name="加入待审核", exact=True).click()
+            evidence["operation"] = {"kind": "associate-category-template", "categoryId": 12,
+                                      "templateId": 5, "categoryKey": "resistor.smd",
+                                      "fieldKey": "resistance"}
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            result = approve_operation(page, origin)
+            evidence["response"] = result
+            evidence["journal"] = {"state": result["state"], "result": result["result"]}
+            page.get_by_text("Fixture components", exact=True).wait_for()
+            evidence["ui"] = {"associationVerified": True}
         elif case == "DEF-06":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
