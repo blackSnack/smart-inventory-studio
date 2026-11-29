@@ -264,6 +264,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_text('本项已读回验证。',exact=True).wait_for()
             assert len(definition_writes)==4 and [x['IPN'] for x in parts[1:]]==['FIX-BATCH-0','FIX-BATCH-1']
             assert len(stocks)==2 and len(writes)==1
+            assert page.get_by_text('FIX-BATCH-0 · Fixture part 0',exact=True).count()==0
+            assert page.get_by_text('FIX-BATCH-1 · Fixture part 1',exact=True).count()==0
             def transfer(stock_id,quantity,split):
                 page.get_by_role('button',name='返回库存',exact=True).click()
                 page.get_by_role('button',name='仓储',exact=True).click()
