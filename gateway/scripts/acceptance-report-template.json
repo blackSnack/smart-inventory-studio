@@ -1,0 +1,247 @@
+{
+  "schemaVersion": 1,
+  "issue": 203,
+  "evidenceScope": "not-executed",
+  "startedAt": null,
+  "finishedAt": null,
+  "toolVersion": "1.0.0",
+  "summary": {
+    "PASS": 0,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT RUN": 21
+  },
+  "cases": [
+    {
+      "caseId": "REAL-01-install",
+      "parentCase": "REAL-01",
+      "required": true,
+      "expected": "Installed package manifest, runtime, Gateway package version, and PWA assets exist.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-01-endpoint",
+      "parentCase": "REAL-01",
+      "required": true,
+      "expected": "Explicit HTTPS origin equals the selected installed data directory endpoint.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-01-ca",
+      "parentCase": "REAL-01",
+      "required": true,
+      "expected": "Explicit public root CA SHA-256 matches the independently supplied fingerprint; valid root.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-01-tls-health",
+      "parentCase": "REAL-01",
+      "required": true,
+      "expected": "Authenticated TLS chain and hostname, health service and API v1.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-01-pwa",
+      "parentCase": "REAL-01",
+      "required": true,
+      "expected": "Installed PWA shell, same-origin CSP, manifest and service worker served over HTTPS.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-auth",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Unauthenticated inventory GET rejected; administrator login establishes session.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-config",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Saved inventory connection and token present, no changes to configuration.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-version",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Actual supported API/version and declared read capabilities verified by authenticated connection test.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-search",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Read-only inventory search returns valid normalized pagination.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-detail",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Selected or first returned Part details and stock distribution read back.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-categories",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Category list and parameter templates readable.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-locations",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Storage leaf list and selected leaf stock readable; unknown is not empty.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-03-config",
+      "parentCase": "REAL-03",
+      "required": true,
+      "expected": "Saved AI connection, model and API key configured.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-03-text",
+      "parentCase": "REAL-03",
+      "required": true,
+      "expected": "Gateway sends actual text completion and validates nonempty text response.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-03-photo-dto",
+      "parentCase": "REAL-03",
+      "required": true,
+      "expected": "Synthetic label PNG uploaded through Gateway; validated evidence draft only, no write authorization.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-03-photo-quality",
+      "parentCase": "REAL-03",
+      "required": true,
+      "expected": "Recognized package label contains QA203 and quantity 3.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-disposable-write",
+      "parentCase": "REAL-02",
+      "required": false,
+      "expected": "Explicitly approved loopback disposable receipt; exact journal binding and independent readback.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-02-logout",
+      "parentCase": "REAL-02",
+      "required": true,
+      "expected": "Session revoked; subsequent protected read is denied.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-01-restart-upgrade",
+      "parentCase": "REAL-01",
+      "required": false,
+      "expected": "Operator performs restart/upgrade and compares before/after CA and persistent state.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-01-lan-phone",
+      "parentCase": "REAL-01",
+      "required": false,
+      "expected": "Operator verifies actual phone LAN, CA full trust, PWA installation and device interaction.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    },
+    {
+      "caseId": "REAL-03-ui-draft",
+      "parentCase": "REAL-03",
+      "required": false,
+      "expected": "Operator uploads same synthetic label through actual PWA and checks draft fields.",
+      "status": "NOT RUN",
+      "code": "NOT_EXECUTED",
+      "elapsedMs": null,
+      "requests": [],
+      "evidence": {}
+    }
+  ]
+}
