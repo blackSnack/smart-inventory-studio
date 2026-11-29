@@ -522,3 +522,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             except subprocess.TimeoutExpired:proc.kill();proc.wait()
             fixture.shutdown();fixture.server_close()
 
+
+# Independent #201 fault cases; existing normal-path cases and evidence remain unchanged.
+from gateway_reliability_browser import run_reliability
+run_reliability()

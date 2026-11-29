@@ -1,4 +1,5 @@
 // #201: independent real-socket fixture, synthetic data only. No production transport overrides.
+import {X509Certificate,createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {request} from 'node:https';
 import {spawn} from 'node:child_process';
@@ -56,7 +57,8 @@ export async function faultProvider(t,api,kind,options={}){
       let value,status=200;
       if(kind==='ai'){
         assert.equal(method,'POST');assert.equal(path,'/v1/chat/completions');assert.equal(body.model,'fixture-model');assert.ok(Array.isArray(body.messages));
-        value={choices:[{message:{content:JSON.stringify({suggestions:[{key:'rated_power',value:'0.1W',evidence:[]}]})},finish_reason:'stop'}]};
+        const draft=Array.isArray(body.messages.at(-1)?.content)?{kind:'package',readability:'clear',rawText:'Fixture Maker\nFIX-10K\nFixture Supplier\nSKU-10K\nSMD resistor\n10kΩ 0603 QTY: 15',name:'SMD resistor',manufacturer:'Fixture Maker',mpn:'FIX-10K',supplier:'Fixture Supplier',sku:'SKU-10K',category:'capacitor.ceramic',parameters:{resistance:'10kΩ',package:'0603',rated_power:'0.5 W'}}:{suggestions:[{key:'rated_power',value:'0.1W',evidence:[]}]};
+        value={choices:[{message:{content:JSON.stringify(draft)},finish_reason:'stop'}]};
       }else if(method==='GET'){
         if(path==='/api/')value={server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api};
         else if(path==='/api/schema/')value=schema;
@@ -80,7 +82,7 @@ export async function faultProvider(t,api,kind,options={}){
       }else{
         if(method==='POST'&&path==='/api/stock/'){
           assert.deepEqual(body,{part:42,location:2,quantity:3});
-          const row={pk:Math.max(...stock.map(x=>x.pk),9)+1,...body,batch:null,serial:null,status:10};stock.push(row);
+          const row={...(options.lifecycle?lifecycle:{}),pk:Math.max(...stock.map(x=>x.pk),9)+1,...body,batch:null,serial:null,status:10};stock.push(row);
           value=legacy?row:[row];
         }else if(method==='POST'&&path==='/api/stock/transfer/'){
           assert.equal(body.items.length,1);assert.equal(Number(body.location),3);
@@ -185,5 +187,6 @@ export async function reliabilityGateway(t,inventory,ai){
   for(const [provider,body] of [['inventree',{baseUrl:inventory.url,token:'synthetic-inventory'}],['ai',{baseUrl:ai.url+'/v1',apiKey:'synthetic-ai',model:'fixture-model'}]]){
     assert.equal((await call('/api/v1/admin/connections/'+provider,{method:'PUT',body:{...body,allowInsecureHttpOnPrivateNetwork:true}})).status,200);
   }
-  return {call,startCall,events,headers,async secondClient(){const res=await call('/api/v1/auth/login',{method:'POST',auth:{Origin:origin},body:{password:'synthetic-admin-password'}});assert.equal(res.status,200);return session(res)},async restart(crash=false){await stop(crash);await start()}};
+  const pin=createHash('sha256').update(new X509Certificate(await readFile(join(data,'tls','server.crt'))).publicKey.export({type:'spki',format:'der'})).digest('base64');
+  return {origin,pin,call,startCall,events,headers,async secondClient(){const res=await call('/api/v1/auth/login',{method:'POST',auth:{Origin:origin},body:{password:'synthetic-admin-password'}});assert.equal(res.status,200);return session(res)},async restart(crash=false){await stop(crash);await start()}};
 }
