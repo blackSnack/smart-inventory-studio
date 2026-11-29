@@ -525,4 +525,6 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
 
 # Independent #201 fault cases; existing normal-path cases and evidence remain unchanged.
 from gateway_reliability_browser import run_reliability
+# The actual 60s AI deadline is longer than the ordinary test-file gate; run in its own bounded suite.
+subprocess.run(['node','--test','--test-timeout=150000',str(ROOT/'gateway/tests/reliability-ai-timeout.mjs')],cwd=ROOT,check=True,timeout=165)
 run_reliability()
