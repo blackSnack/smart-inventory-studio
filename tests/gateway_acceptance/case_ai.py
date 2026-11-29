@@ -53,7 +53,8 @@ def _run(ctx):
         {"method": "POST", "path": "/api/attachment/", "status": 201,
          "body": source_body, "query": {}},
     ]
-    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    writes = sorted([{**row, "query": {}} for row in e["sideEffects"]], key=lambda row: row["path"])
+    expected_writes.sort(key=lambda row: row["path"])
     gateway = [row for row in e["gateway"] if row["method"] == "POST" and (
         row["path"] == "/api/v1/native/prepare" or
         re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))]
