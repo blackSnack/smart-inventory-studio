@@ -1,3 +1,4 @@
+import {assertPreservedCabinetBindings,cabinetAffectedLeaves,type CabinetNumberingProof} from './native-cabinet-edit.js';
 import {validateCabinet, type CabinetLayout,type ExistingLocation} from './cabinet-layout.js';
 import {readCabinetMetadata,planCabinetMetadata,type LeafBinding} from './cabinet-metadata.js';
 import {receiptId,receiptDecimal} from './receipt-stock-baseline.js';
@@ -12,7 +13,7 @@ type Prior={operationId:string;target:LocationRef;quantity:string};
 type LinkedRow={stock:Row;location:LocationRef;priorMove?:string};
 type FinalMove={operationId:string;stockItemId:string;sourceId:string;target:LocationRef;quantity:string};
 export type LayoutStockExpectation={original:Row[];children:Row[]};
-export type NativeLayoutQueueItem={id:string;kind:'cabinet-transfer';sourceId:string;stock:Row;target:LocationRef;quantity:string;prior:Prior[];linked?:LinkedRow[]}|{id:string;kind:'cabinet-finalize';rootId:string;expectedMetadata:Row;layout:CabinetLayout;bindings:{compartmentId:string;ref:LocationRef}[];retiring:string[];stockBaseline:Row[];moves:FinalMove[]};
+export type NativeLayoutQueueItem={id:string;kind:'cabinet-transfer';sourceId:string;stock:Row;target:LocationRef;quantity:string;prior:Prior[];linked?:LinkedRow[]}|{id:string;kind:'cabinet-finalize';rootId:string;expectedMetadata:Row;layout:CabinetLayout;bindings:{compartmentId:string;ref:LocationRef}[];retiring:string[];stockBaseline:Row[];moves:FinalMove[];numbering?:CabinetNumberingProof[]};
 const obj=(x:unknown):Row=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('invalid migration record');return x as Row};
 export function nativeLocationTree(rows:unknown[]):ExistingLocation[]{return rows.map(x=>{const r=obj(x);if(typeof r.name!=='string'||typeof r.structural!=='boolean')throw Error('invalid native location');return {id:receiptId(r.pk),name:r.name,parentId:r.parent===null?null:receiptId(r.parent),structural:r.structural}})}
 function under(tree:ExistingLocation[],id:string,root:string){
@@ -29,6 +30,8 @@ export function nativeLayoutMigration(input:{rootId:string;expectedMetadata:Row;
  validateCabinet(layout);const root=tree.find(x=>x.id===rootId),old=readCabinetMetadata(expectedMetadata,tree,rootId);
  if(!root?.structural||new Set(tree.map(x=>x.id)).size!==tree.length)throw Error('invalid cabinet root');
  if(old&&(layout.id!==old.layout.id||old.layout.cells.some(c=>!layout.cells.some(n=>n.id===c.id&&n.layer===c.layer&&n.row===c.row&&n.col===c.col))))throw Error('cabinet coordinates changed');
+ assertPreservedCabinetBindings(old,layout,bindings);
+ const affected=cabinetAffectedLeaves(old,layout);
  const all=layout.cells.flatMap(c=>c.drawer.compartments.map((r,i)=>({cell:c,compartmentId:r.id,index:i})));
  if(new Set(all.map(x=>x.compartmentId)).size!==all.length||Object.keys(bindings).length!==all.length||all.some(x=>!Object.hasOwn(bindings,x.compartmentId)))throw Error('bind every compartment');
  const eligible=cabinetEligibleLeaves(tree,rootId),used=new Set<string>(),names=new Set(tree.filter(x=>x.parentId===rootId).map(x=>x.name.trim().toLowerCase())),ops:NativeQueueItem[]=[],refs:{compartmentId:string;ref:LocationRef}[]=[];
@@ -46,7 +49,7 @@ export function nativeLayoutMigration(input:{rootId:string;expectedMetadata:Row;
  for(const x of rows)remaining.set(String(x.pk),decimal(x.quantity));
  for(const m of moves){
   const stock=rows.find(x=>String(x.pk)===m.stockItemId),ref=refs.find(x=>x.compartmentId===m.targetCompartmentId)?.ref,q=decimal(m.quantity);
-  if(!stock||!ref||!oldIds.has(String(stock.location))||q==='0'||'locationId'in ref&&ref.locationId===String(stock.location))throw Error('invalid migration move');
+  if(!stock||!ref||!affected.has(String(stock.location))||q==='0'||'locationId'in ref&&ref.locationId===String(stock.location))throw Error('invalid migration move');
   const edge=JSON.stringify([m.stockItemId,m.targetCompartmentId]);if(edges.has(edge))throw Error('duplicate stock destination');edges.add(edge);
   const target='locationId'in ref?ref.locationId:'new:'+ref.createId,part=String(stock.part),o=occupancy.get(target)??new Set<string>();o.add(part);if(o.size!==1)throw Error('mixed target stock');occupancy.set(target,o);
   const before=remaining.get(m.stockItemId)!,after=sub(before,q),prior=priors.get(m.stockItemId)??[];
@@ -71,7 +74,7 @@ async function resolveRef(ref:LocationRef,scope:string,store:Pick<BrowserWorkSto
 export function layoutDependencies(item:NativeQueueItem):string[]{
  const refs=(r:LocationRef)=>'createId'in r?[r.createId]:[];
  if(item.kind==='cabinet-transfer')return [...refs(item.target),...item.prior.flatMap(p=>[p.operationId,...refs(p.target)]),...(item.linked??[]).flatMap(x=>[...refs(x.location),...(x.priorMove?[x.priorMove]:[])])];
- if(item.kind==='cabinet-finalize')return [...item.bindings.flatMap(b=>refs(b.ref)),...item.moves.flatMap(m=>[m.operationId,...refs(m.target)])];
+ if(item.kind==='cabinet-finalize')return [...item.bindings.flatMap(b=>refs(b.ref)),...item.moves.flatMap(m=>[m.operationId,...refs(m.target)]),...(item.numbering??[]).map(x=>x.operationId)];
  return [];
 }
 // A final metadata write must match the complete projected StockItem set, not just totals.
@@ -101,6 +104,7 @@ export async function resolveNativeLayoutItem(item:NativeLayoutQueueItem,scope:s
   return nativeOp(item.id,'transfer-stock',{physicalConfirmed:true,sourceId:item.sourceId,targetId,stockItemId:String(item.stock.pk),partId:String(item.stock.part),quantity:item.quantity,splitConfirmed:true,...(splits.length?{continuation:{original:item.stock,splits}}:{reviewedStock:item.stock}),...(item.linked?{linkedExpected}:{})});
  }
  if(!tree)throw Error('fresh location tree required');const leafBindings:LeafBinding[]=[];
+ for(const n of item.numbering??[]){const r=await store.get(scope,n.operationId),input=r?.preparation.input,location=tree.find(x=>x.id===n.locationId);if(!r||r.state!=='verified'||r.preparation.scope!==scope||!r.ackBinding||input?.kind!=='operation'||input.payload.kind!=='rename-location'||input.payload.payload.locationId!==n.locationId||input.payload.payload.expectedParentId!==n.parentId||input.payload.payload.expectedName!==n.from||input.payload.payload.name!==n.to||location?.parentId!==n.parentId||location.name!==n.to)throw Error('cabinet numbering not verified')}
  for(const b of item.bindings){const locationId=await resolveRef(b.ref,scope,store);if(!cabinetEligibleLeaves(tree,item.rootId).some(x=>x.id===locationId))throw Error('target leaf changed');leafBindings.push({compartmentId:b.compartmentId,locationId})}
  const next={...item.layout,cells:item.layout.cells.map(c=>({...c,locationId:c.drawer.compartments.length===1?leafBindings.find(b=>b.compartmentId===c.drawer.compartments[0].id)!.locationId:null}))},previous=readCabinetMetadata(item.expectedMetadata,tree,item.rootId);
  if(item.retiring.some(id=>!tree.some(x=>x.id===id&&x.name===retiredLocationName(id))))throw Error('retired leaf is not archived');
