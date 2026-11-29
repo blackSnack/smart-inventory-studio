@@ -1,0 +1,3073 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "1.0.0-rc.1",
+  "status": "seed_not_approved_for_production",
+  "referenceProvider": "LCSC",
+  "fieldDefinitions": {
+    "package": {
+      "key": "package",
+      "labelZh": "封装",
+      "labelEn": "Package",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "resistance": {
+      "key": "resistance",
+      "labelZh": "阻值",
+      "labelEn": "Resistance",
+      "type": "number",
+      "unit": "Ω",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "tolerance": {
+      "key": "tolerance",
+      "labelZh": "容差",
+      "labelEn": "Tolerance",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "rated_voltage": {
+      "key": "rated_voltage",
+      "labelZh": "额定电压",
+      "labelEn": "Voltage Rating",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "rating"
+    },
+    "rated_power": {
+      "key": "rated_power",
+      "labelZh": "额定功率",
+      "labelEn": "Power(Watts)",
+      "type": "number",
+      "unit": "W",
+      "nullable": true,
+      "semantics": "rating"
+    },
+    "resistor_type": {
+      "key": "resistor_type",
+      "labelZh": "电阻类型",
+      "labelEn": "Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "tcr": {
+      "key": "tcr",
+      "labelZh": "电阻温度系数",
+      "labelEn": "Temperature Coefficient",
+      "type": "string",
+      "unit": "ppm/°C",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "operating_temperature": {
+      "key": "operating_temperature",
+      "labelZh": "工作温度",
+      "labelEn": "Operating Temperature",
+      "type": "string",
+      "unit": "°C",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "capacitance": {
+      "key": "capacitance",
+      "labelZh": "容值",
+      "labelEn": "Capacitance",
+      "type": "number",
+      "unit": "F",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "dielectric_class": {
+      "key": "dielectric_class",
+      "labelZh": "陶瓷介质温度特性",
+      "labelEn": "Temperature Coefficient",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "ripple_current": {
+      "key": "ripple_current",
+      "labelZh": "纹波电流",
+      "labelEn": "Ripple Current",
+      "type": "string",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "lifetime": {
+      "key": "lifetime",
+      "labelZh": "寿命",
+      "labelEn": "Lifetime",
+      "type": "string",
+      "unit": "h",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "pin_spacing": {
+      "key": "pin_spacing",
+      "labelZh": "引脚间距",
+      "labelEn": "Pin Spacing",
+      "type": "number",
+      "unit": "mm",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "diameter": {
+      "key": "diameter",
+      "labelZh": "直径",
+      "labelEn": "Diameter",
+      "type": "number",
+      "unit": "mm",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "seated_height": {
+      "key": "seated_height",
+      "labelZh": "安装高度上限",
+      "labelEn": "Height - Seated (Max)",
+      "type": "number",
+      "unit": "mm",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "esr": {
+      "key": "esr",
+      "labelZh": "等效串联电阻",
+      "labelEn": "Equivalent Series Resistance(ESR)",
+      "type": "string",
+      "unit": "Ω",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "polarity": {
+      "key": "polarity",
+      "labelZh": "极性",
+      "labelEn": "Polarity type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "inductance": {
+      "key": "inductance",
+      "labelZh": "电感量",
+      "labelEn": "Inductance",
+      "type": "number",
+      "unit": "H",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "saturation_current": {
+      "key": "saturation_current",
+      "labelZh": "饱和电流",
+      "labelEn": "Current - Saturation(Isat)",
+      "type": "string",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "rated_current": {
+      "key": "rated_current",
+      "labelZh": "额定电流",
+      "labelEn": "Current Rating",
+      "type": "string",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "dcr": {
+      "key": "dcr",
+      "labelZh": "直流电阻",
+      "labelEn": "DC Resistance(DCR)",
+      "type": "string",
+      "unit": "Ω",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "inductor_type": {
+      "key": "inductor_type",
+      "labelZh": "电感类型",
+      "labelEn": "Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "application_grade": {
+      "key": "application_grade",
+      "labelZh": "应用等级",
+      "labelEn": "Application Grade",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "q_at_frequency": {
+      "key": "q_at_frequency",
+      "labelZh": "品质因数及频率",
+      "labelEn": "Q @ Frequency",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "self_resonant_frequency": {
+      "key": "self_resonant_frequency",
+      "labelZh": "自谐振频率",
+      "labelEn": "Frequency - Self Resonant",
+      "type": "string",
+      "unit": "Hz",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "magnetic_core": {
+      "key": "magnetic_core",
+      "labelZh": "磁芯",
+      "labelEn": "Magnetic Core",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "fet_number": {
+      "key": "fet_number",
+      "labelZh": "器件数量",
+      "labelEn": "Number",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "fet_type": {
+      "key": "fet_type",
+      "labelZh": "场效应管类型",
+      "labelEn": "Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "vds": {
+      "key": "vds",
+      "labelZh": "漏源电压",
+      "labelEn": "Drain to Source Voltage",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "rating"
+    },
+    "id_continuous": {
+      "key": "id_continuous",
+      "labelZh": "连续漏极电流",
+      "labelEn": "Current - Continuous Drain(Id)",
+      "type": "string",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "fet_configuration": {
+      "key": "fet_configuration",
+      "labelZh": "配置",
+      "labelEn": "Configuration",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "power_dissipation": {
+      "key": "power_dissipation",
+      "labelZh": "功耗",
+      "labelEn": "Pd - Power Dissipation",
+      "type": "string",
+      "unit": "W",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "rds_on": {
+      "key": "rds_on",
+      "labelZh": "导通电阻及测试条件",
+      "labelEn": "RDS(on)",
+      "type": "string",
+      "unit": "Ω",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "vgs_threshold": {
+      "key": "vgs_threshold",
+      "labelZh": "栅源阈值电压及条件",
+      "labelEn": "Gate Threshold Voltage (Vgs(th))",
+      "type": "string",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "ciss": {
+      "key": "ciss",
+      "labelZh": "输入电容及条件",
+      "labelEn": "Ciss-Input Capacitance",
+      "type": "string",
+      "unit": "F",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "qg": {
+      "key": "qg",
+      "labelZh": "栅极电荷及条件",
+      "labelEn": "Gate Charge(Qg)",
+      "type": "string",
+      "unit": "C",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "crss": {
+      "key": "crss",
+      "labelZh": "反向传输电容及条件",
+      "labelEn": "Reverse Transfer Capacitance (Crss)",
+      "type": "string",
+      "unit": "F",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "coss": {
+      "key": "coss",
+      "labelZh": "输出电容及条件",
+      "labelEn": "Output Capacitance(Coss)",
+      "type": "string",
+      "unit": "F",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "vgs": {
+      "key": "vgs",
+      "labelZh": "栅源电压",
+      "labelEn": "Vgs",
+      "type": "string",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "diode_type": {
+      "key": "diode_type",
+      "labelZh": "二极管类型",
+      "labelEn": "Diode Type",
+      "type": "enum",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Diode Type"
+      ]
+    },
+    "reverse_voltage": {
+      "key": "reverse_voltage",
+      "labelZh": "最大反向电压",
+      "labelEn": "Reverse Voltage (Maximum)",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "VR",
+        "VRRM"
+      ]
+    },
+    "forward_current": {
+      "key": "forward_current",
+      "labelZh": "额定正向平均电流",
+      "labelEn": "Average Forward Current",
+      "type": "number",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "IF(AV)",
+        "IO"
+      ]
+    },
+    "forward_voltage_at_current": {
+      "key": "forward_voltage_at_current",
+      "labelZh": "正向压降及测试条件",
+      "labelEn": "Forward Voltage at Current",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Vf@If",
+        "Voltage - Forward(Vf@If)"
+      ]
+    },
+    "reverse_leakage_at_voltage": {
+      "key": "reverse_leakage_at_voltage",
+      "labelZh": "反向漏电流及测试条件",
+      "labelEn": "Reverse Leakage at Voltage",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "IR@VR"
+      ]
+    },
+    "zener_voltage": {
+      "key": "zener_voltage",
+      "labelZh": "标称稳压值",
+      "labelEn": "Zener Voltage (Nominal)",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "nominal",
+      "aliases": [
+        "Zener Voltage(Nom)",
+        "VZ"
+      ]
+    },
+    "zener_voltage_range": {
+      "key": "zener_voltage_range",
+      "labelZh": "稳压范围及测试条件",
+      "labelEn": "Zener Voltage Range",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Zener Voltage(Range)"
+      ]
+    },
+    "zener_impedance_at_current": {
+      "key": "zener_impedance_at_current",
+      "labelZh": "动态阻抗及测试条件",
+      "labelEn": "Zener Impedance at Current",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "ZZT@IZT"
+      ]
+    },
+    "bjt_polarity": {
+      "key": "bjt_polarity",
+      "labelZh": "三极管极性",
+      "labelEn": "BJT Polarity",
+      "type": "enum",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Transistor Type"
+      ]
+    },
+    "vceo": {
+      "key": "vceo",
+      "labelZh": "集电极-发射极耐压 VCEO",
+      "labelEn": "Collector-Emitter Voltage VCEO",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "Collector - Emitter Voltage VCEO",
+        "VCEO"
+      ]
+    },
+    "collector_current": {
+      "key": "collector_current",
+      "labelZh": "连续集电极电流",
+      "labelEn": "Continuous Collector Current",
+      "type": "number",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "IC"
+      ]
+    },
+    "dc_gain_at_current": {
+      "key": "dc_gain_at_current",
+      "labelZh": "直流增益及测试条件",
+      "labelEn": "DC Current Gain at Current",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "hFE@IC"
+      ]
+    },
+    "vce_sat_at_current": {
+      "key": "vce_sat_at_current",
+      "labelZh": "饱和压降及测试条件",
+      "labelEn": "Collector-Emitter Saturation Voltage",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "VCE(sat)"
+      ]
+    },
+    "regulator_output_type": {
+      "key": "regulator_output_type",
+      "labelZh": "输出类型",
+      "labelEn": "Regulator Output Type",
+      "type": "enum",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Output Type"
+      ]
+    },
+    "regulator_polarity": {
+      "key": "regulator_polarity",
+      "labelZh": "输出极性",
+      "labelEn": "Regulator Polarity",
+      "type": "enum",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Output Configuration"
+      ]
+    },
+    "input_voltage_max": {
+      "key": "input_voltage_max",
+      "labelZh": "最大输入电压",
+      "labelEn": "Maximum Input Voltage",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "Voltage - Input (Max)"
+      ]
+    },
+    "output_voltage_nominal": {
+      "key": "output_voltage_nominal",
+      "labelZh": "标称固定输出电压",
+      "labelEn": "Nominal Fixed Output Voltage",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "nominal",
+      "aliases": [
+        "Output Voltage (Fixed)"
+      ]
+    },
+    "output_voltage_range": {
+      "key": "output_voltage_range",
+      "labelZh": "可调输出范围",
+      "labelEn": "Adjustable Output Voltage Range",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Output Voltage Range"
+      ]
+    },
+    "output_current": {
+      "key": "output_current",
+      "labelZh": "额定输出电流",
+      "labelEn": "Rated Output Current",
+      "type": "number",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "Current - Output"
+      ]
+    },
+    "dropout_voltage_at_current": {
+      "key": "dropout_voltage_at_current",
+      "labelZh": "压差及测试条件",
+      "labelEn": "Dropout Voltage at Current",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Voltage Dropout (Max)"
+      ]
+    },
+    "quiescent_current_conditions": {
+      "key": "quiescent_current_conditions",
+      "labelZh": "静态电流及测试条件",
+      "labelEn": "Quiescent Current Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "IQ"
+      ]
+    },
+    "cpu_core": {
+      "key": "cpu_core",
+      "labelZh": "CPU 内核",
+      "labelEn": "CPU Core",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Core Processor"
+      ]
+    },
+    "core_bit_width": {
+      "key": "core_bit_width",
+      "labelZh": "内核位宽",
+      "labelEn": "Core Size",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "cpu_max_frequency": {
+      "key": "cpu_max_frequency",
+      "labelZh": "CPU 最高频率",
+      "labelEn": "CPU Maximum Speed",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "Maximum Clock Frequency"
+      ]
+    },
+    "program_memory_type": {
+      "key": "program_memory_type",
+      "labelZh": "程序存储器类型",
+      "labelEn": "Program Memory Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "program_memory_size": {
+      "key": "program_memory_size",
+      "labelZh": "程序存储容量",
+      "labelEn": "Program Storage Size",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal",
+      "aliases": [
+        "Program Memory Size"
+      ]
+    },
+    "gpio_count": {
+      "key": "gpio_count",
+      "labelZh": "GPIO 数量",
+      "labelEn": "Number of I/O",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "adc_resolution": {
+      "key": "adc_resolution",
+      "labelZh": "ADC 分辨率",
+      "labelEn": "ADC (Bit)",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "oscillator_type": {
+      "key": "oscillator_type",
+      "labelZh": "振荡器类型",
+      "labelEn": "Oscillator Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "supply_voltage_range": {
+      "key": "supply_voltage_range",
+      "labelZh": "工作供电电压范围",
+      "labelEn": "Voltage - Supply",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Supply Voltage Range"
+      ]
+    },
+    "connector_series": {
+      "key": "connector_series",
+      "labelZh": "连接器系列",
+      "labelEn": "Reference Series",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "connector_mounting": {
+      "key": "connector_mounting",
+      "labelZh": "连接器安装方式",
+      "labelEn": "Connector Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Mounting Type"
+      ]
+    },
+    "connector_contact_count": {
+      "key": "connector_contact_count",
+      "labelZh": "触点总数",
+      "labelEn": "Number of PINs",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "connector_row_count": {
+      "key": "connector_row_count",
+      "labelZh": "连接器排数",
+      "labelEn": "Number of Rows",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "connector_pins_per_row": {
+      "key": "connector_pins_per_row",
+      "labelZh": "每排引脚数",
+      "labelEn": "Number of PINs Per Row",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "contact_material": {
+      "key": "contact_material",
+      "labelZh": "触点材料",
+      "labelEn": "Contact Material",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "contact_plating": {
+      "key": "contact_plating",
+      "labelZh": "触点镀层",
+      "labelEn": "Contact Plating",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "connector_voltage_rating": {
+      "key": "connector_voltage_rating",
+      "labelZh": "连接器电压额定值",
+      "labelEn": "Voltage Rating (Max)",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "sensor_interface": {
+      "key": "sensor_interface",
+      "labelZh": "传感器通信接口",
+      "labelEn": "Digital Interface",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "io_supply_voltage_range": {
+      "key": "io_supply_voltage_range",
+      "labelZh": "接口供电电压范围",
+      "labelEn": "VDDio Supply Voltage Range",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "pressure_measurement_range": {
+      "key": "pressure_measurement_range",
+      "labelZh": "压力测量范围",
+      "labelEn": "Pressure Operating Range",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "humidity_measurement_range": {
+      "key": "humidity_measurement_range",
+      "labelZh": "湿度测量范围",
+      "labelEn": "Relative Humidity Operating Range",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "sensor_current_at_mode": {
+      "key": "sensor_current_at_mode",
+      "labelZh": "指定模式电流",
+      "labelEn": "Current Consumption at Operating Mode",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "humidity_accuracy_conditions": {
+      "key": "humidity_accuracy_conditions",
+      "labelZh": "湿度精度及条件",
+      "labelEn": "Humidity Accuracy Tolerance",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "frequency": {
+      "key": "frequency",
+      "labelZh": "频率",
+      "labelEn": "Frequency",
+      "type": "string",
+      "unit": "Hz",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "frequency_tolerance": {
+      "key": "frequency_tolerance",
+      "labelZh": "频率精度",
+      "labelEn": "Frequency Tolerance",
+      "type": "string",
+      "unit": "ppm",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "frequency_stability": {
+      "key": "frequency_stability",
+      "labelZh": "频率稳定度",
+      "labelEn": "Frequency Stability",
+      "type": "string",
+      "unit": "ppm",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "load_capacitance": {
+      "key": "load_capacitance",
+      "labelZh": "负载电容",
+      "labelEn": "Load Capacitance",
+      "type": "string",
+      "unit": "pF",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "drive_level": {
+      "key": "drive_level",
+      "labelZh": "驱动电平",
+      "labelEn": "Drive Level",
+      "type": "string",
+      "unit": "µW",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "shunt_capacitance": {
+      "key": "shunt_capacitance",
+      "labelZh": "并联电容",
+      "labelEn": "Shunt Capacitance",
+      "type": "string",
+      "unit": "pF",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "oscillation_mode": {
+      "key": "oscillation_mode",
+      "labelZh": "振荡模式",
+      "labelEn": "Mode of Oscillation",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "rated_ac_voltage": {
+      "key": "rated_ac_voltage",
+      "labelZh": "额定交流电压",
+      "labelEn": "AC Voltage Rating",
+      "type": "string",
+      "unit": "V AC",
+      "nullable": true,
+      "semantics": "rating"
+    },
+    "capacitor_safety_class": {
+      "key": "capacitor_safety_class",
+      "labelZh": "安规等级",
+      "labelEn": "Safety Class",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "amplifier_type": {
+      "key": "amplifier_type",
+      "labelZh": "运放类型",
+      "labelEn": "Amplifier Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "channel_count": {
+      "key": "channel_count",
+      "labelZh": "通道数",
+      "labelEn": "Number of Channels",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "gain_bandwidth_product": {
+      "key": "gain_bandwidth_product",
+      "labelZh": "增益带宽积",
+      "labelEn": "Gain Bandwidth Product",
+      "type": "string",
+      "unit": "Hz",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "input_offset_voltage": {
+      "key": "input_offset_voltage",
+      "labelZh": "输入失调电压",
+      "labelEn": "Input Offset Voltage",
+      "type": "string",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "slew_rate": {
+      "key": "slew_rate",
+      "labelZh": "压摆率",
+      "labelEn": "Slew Rate",
+      "type": "string",
+      "unit": "V/µs",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "input_bias_current": {
+      "key": "input_bias_current",
+      "labelZh": "输入偏置电流",
+      "labelEn": "Input Bias Current",
+      "type": "string",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "input_offset_current": {
+      "key": "input_offset_current",
+      "labelZh": "输入失调电流",
+      "labelEn": "Input Offset Current",
+      "type": "string",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "common_mode_rejection_ratio": {
+      "key": "common_mode_rejection_ratio",
+      "labelZh": "共模抑制比",
+      "labelEn": "Common Mode Rejection Ratio",
+      "type": "string",
+      "unit": "dB",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "quiescent_current": {
+      "key": "quiescent_current",
+      "labelZh": "静态电流",
+      "labelEn": "Quiescent Current",
+      "type": "string",
+      "unit": "A",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "single_supply_range": {
+      "key": "single_supply_range",
+      "labelZh": "单电源范围",
+      "labelEn": "Single Supply Range",
+      "type": "string",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "dual_supply_range": {
+      "key": "dual_supply_range",
+      "labelZh": "双电源范围",
+      "labelEn": "Dual Supply Range",
+      "type": "string",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "conditioned"
+    },
+    "connector_insulation_height": {
+      "key": "connector_insulation_height",
+      "labelZh": "绝缘体高度",
+      "labelEn": "Insulation Height",
+      "type": "string",
+      "unit": "mm",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "connector_hole_direction": {
+      "key": "connector_hole_direction",
+      "labelZh": "插孔方向",
+      "labelEn": "Holes Direction",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "connector_hole_structure": {
+      "key": "connector_hole_structure",
+      "labelZh": "插孔结构",
+      "labelEn": "Holes Structure",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "wire_gauge": {
+      "key": "wire_gauge",
+      "labelZh": "线规",
+      "labelEn": "Wire Gauge",
+      "type": "string",
+      "unit": "AWG",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "screw_specification": {
+      "key": "screw_specification",
+      "labelZh": "螺钉规格",
+      "labelEn": "Screw Specification",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "connector_termination": {
+      "key": "connector_termination",
+      "labelZh": "端接方式",
+      "labelEn": "Termination Style",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "connector_color": {
+      "key": "connector_color",
+      "labelZh": "连接器颜色",
+      "labelEn": "Connector Color",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification"
+    },
+    "wire_cross_section": {
+      "key": "wire_cross_section",
+      "labelZh": "导线截面积",
+      "labelEn": "Wire Cross Section",
+      "type": "string",
+      "unit": "mm²",
+      "nullable": true,
+      "semantics": "nominal"
+    },
+    "tvs_standoff_voltage": {
+      "key": "tvs_standoff_voltage",
+      "labelZh": "反向工作电压",
+      "labelEn": "Reverse Stand-Off Voltage",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "VRWM",
+        "Reverse Stand-Off Voltage (Vrwm)"
+      ]
+    },
+    "tvs_breakdown_at_test_current": {
+      "key": "tvs_breakdown_at_test_current",
+      "labelZh": "指定电流击穿电压",
+      "labelEn": "Breakdown Voltage at Test Current",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "VBR",
+        "Voltage - Breakdown"
+      ]
+    },
+    "tvs_clamping_at_pulse": {
+      "key": "tvs_clamping_at_pulse",
+      "labelZh": "指定脉冲钳位电压",
+      "labelEn": "Clamping Voltage at Pulse",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "VC",
+        "Clamping Voltage"
+      ]
+    },
+    "tvs_peak_pulse_current": {
+      "key": "tvs_peak_pulse_current",
+      "labelZh": "峰值脉冲电流",
+      "labelEn": "Peak Pulse Current",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "IPP",
+        "Peak Pulse Current (Ipp)"
+      ]
+    },
+    "tvs_peak_pulse_power": {
+      "key": "tvs_peak_pulse_power",
+      "labelZh": "峰值脉冲功率",
+      "labelEn": "Peak Pulse Power",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "PPP",
+        "Peak Pulse Power Dissipation (Ppp)"
+      ]
+    },
+    "opto_ctr_conditions": {
+      "key": "opto_ctr_conditions",
+      "labelZh": "电流传输比及条件",
+      "labelEn": "Current Transfer Ratio at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "CTR",
+        "Current transfer ratio"
+      ]
+    },
+    "opto_isolation_voltage": {
+      "key": "opto_isolation_voltage",
+      "labelZh": "隔离耐压及条件",
+      "labelEn": "Isolation Voltage at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Isolation Voltage(Vrms)"
+      ]
+    },
+    "opto_input_type": {
+      "key": "opto_input_type",
+      "labelZh": "光耦输入类型",
+      "labelEn": "Optocoupler Input Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Input type"
+      ]
+    },
+    "opto_output_type": {
+      "key": "opto_output_type",
+      "labelZh": "光耦输出类型",
+      "labelEn": "Optocoupler Output Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Output Type"
+      ]
+    },
+    "opto_rise_time": {
+      "key": "opto_rise_time",
+      "labelZh": "上升时间及条件",
+      "labelEn": "Rise Time at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Rise time"
+      ]
+    },
+    "opto_fall_time": {
+      "key": "opto_fall_time",
+      "labelZh": "下降时间及条件",
+      "labelEn": "Fall Time at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Fall time"
+      ]
+    },
+    "switching_topology": {
+      "key": "switching_topology",
+      "labelZh": "开关拓扑",
+      "labelEn": "Switching Topology",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Topology"
+      ]
+    },
+    "switching_frequency": {
+      "key": "switching_frequency",
+      "labelZh": "开关频率及条件",
+      "labelEn": "Switching Frequency at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Frequency - Switching"
+      ]
+    },
+    "regulator_output_count": {
+      "key": "regulator_output_count",
+      "labelZh": "稳压器输出路数",
+      "labelEn": "Number of Outputs",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "nominal",
+      "aliases": []
+    },
+    "switch_integration": {
+      "key": "switch_integration",
+      "labelZh": "开关管集成方式",
+      "labelEn": "Switch Integration",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": [
+        "Switch tube (built-in/external)"
+      ]
+    },
+    "led_emission_color": {
+      "key": "led_emission_color",
+      "labelZh": "发光颜色",
+      "labelEn": "Illumination Color",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": []
+    },
+    "led_lens_color": {
+      "key": "led_lens_color",
+      "labelZh": "透镜颜色",
+      "labelEn": "Lens Color",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": []
+    },
+    "led_wavelength_range": {
+      "key": "led_wavelength_range",
+      "labelZh": "发光波长范围及条件",
+      "labelEn": "Wavelength Range at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Wavelength"
+      ]
+    },
+    "led_peak_wavelength": {
+      "key": "led_peak_wavelength",
+      "labelZh": "峰值波长及条件",
+      "labelEn": "Peak Wavelength at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Peak Wavelength"
+      ]
+    },
+    "led_luminous_intensity": {
+      "key": "led_luminous_intensity",
+      "labelZh": "发光强度及条件",
+      "labelEn": "Luminous Intensity at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Luminous Intensity"
+      ]
+    },
+    "led_viewing_angle": {
+      "key": "led_viewing_angle",
+      "labelZh": "视角及条件",
+      "labelEn": "Viewing Angle at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Viewing Angle"
+      ]
+    },
+    "led_forward_current_conditions": {
+      "key": "led_forward_current_conditions",
+      "labelZh": "LED 正向电流及条件",
+      "labelEn": "LED Forward Current at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Forward Current"
+      ]
+    },
+    "fuse_type": {
+      "key": "fuse_type",
+      "labelZh": "熔断器类型",
+      "labelEn": "Fuse Type",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "classification",
+      "aliases": []
+    },
+    "fuse_dc_voltage_rating": {
+      "key": "fuse_dc_voltage_rating",
+      "labelZh": "直流额定电压",
+      "labelEn": "DC Voltage Rating",
+      "type": "number",
+      "unit": "V",
+      "nullable": true,
+      "semantics": "rating",
+      "aliases": [
+        "Voltage Rating (DC)"
+      ]
+    },
+    "fuse_interrupt_rating": {
+      "key": "fuse_interrupt_rating",
+      "labelZh": "分断能力及条件",
+      "labelEn": "Interrupt Rating at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Interrupt Rating"
+      ]
+    },
+    "fuse_melting_i2t": {
+      "key": "fuse_melting_i2t",
+      "labelZh": "熔化 I²t 及条件",
+      "labelEn": "Melting I2t at Conditions",
+      "type": "string",
+      "unit": null,
+      "nullable": true,
+      "semantics": "conditioned",
+      "aliases": [
+        "Melting I2t"
+      ]
+    }
+  },
+  "categories": [
+    {
+      "key": "resistor.smd",
+      "labelZh": "贴片电阻",
+      "source": {
+        "provider": "LCSC",
+        "categoryId": "1199",
+        "categoryLabel": "Chip Resistor - Surface Mount",
+        "url": "https://www.lcsc.com/category/1199.html",
+        "observedDate": "2026-11-26"
+      },
+      "parameters": [
+        "package",
+        "resistor_type",
+        "resistance",
+        "tolerance",
+        "rated_voltage",
+        "rated_power",
+        "tcr",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "resistance",
+          "tolerance",
+          "package",
+          "rated_power",
+          "rated_voltage",
+          "tcr",
+          "resistor_type"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "capacitor.ceramic",
+      "labelZh": "陶瓷电容",
+      "source": {
+        "provider": "LCSC",
+        "categoryId": "1142",
+        "categoryLabel": "Ceramic Capacitors",
+        "url": "https://www.lcsc.com/category/1142.html",
+        "observedDate": "2026-11-26"
+      },
+      "parameters": [
+        "package",
+        "capacitance",
+        "tolerance",
+        "rated_voltage",
+        "dielectric_class"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "capacitance",
+          "tolerance",
+          "package",
+          "rated_voltage",
+          "dielectric_class"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "capacitor.aluminum_electrolytic",
+      "labelZh": "铝电解电容",
+      "source": {
+        "provider": "LCSC",
+        "categoryId": "1140",
+        "categoryLabel": "Aluminum Electrolytic Capacitors",
+        "url": "https://www.lcsc.com/category/1140.html",
+        "observedDate": "2026-11-26"
+      },
+      "parameters": [
+        "package",
+        "capacitance",
+        "tolerance",
+        "rated_voltage",
+        "ripple_current",
+        "lifetime",
+        "operating_temperature",
+        "pin_spacing",
+        "diameter",
+        "seated_height",
+        "esr",
+        "polarity"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "capacitance",
+          "tolerance",
+          "rated_voltage",
+          "package",
+          "polarity",
+          "diameter",
+          "seated_height",
+          "operating_temperature",
+          "esr",
+          "ripple_current",
+          "lifetime"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "inductor.fixed",
+      "labelZh": "固定电感",
+      "source": {
+        "provider": "LCSC",
+        "categoryId": "1181",
+        "categoryLabel": "Fixed Inductors",
+        "url": "https://www.lcsc.com/category/1181.html",
+        "observedDate": "2026-11-26"
+      },
+      "parameters": [
+        "package",
+        "inductance",
+        "saturation_current",
+        "tolerance",
+        "rated_current",
+        "dcr",
+        "inductor_type",
+        "application_grade",
+        "q_at_frequency",
+        "self_resonant_frequency",
+        "operating_temperature",
+        "magnetic_core"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "inductance",
+          "tolerance",
+          "package",
+          "rated_current",
+          "saturation_current",
+          "dcr",
+          "inductor_type",
+          "magnetic_core"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "transistor.fet.single",
+      "labelZh": "单管场效应管",
+      "source": {
+        "provider": "LCSC",
+        "categoryId": "1436",
+        "categoryLabel": "Single FETs, MOSFETs",
+        "url": "https://www.lcsc.com/category/1436.html",
+        "observedDate": "2026-11-26"
+      },
+      "parameters": [
+        "package",
+        "fet_number",
+        "fet_type",
+        "vds",
+        "id_continuous",
+        "fet_configuration",
+        "operating_temperature",
+        "power_dissipation",
+        "rds_on",
+        "vgs_threshold",
+        "ciss",
+        "qg",
+        "crss",
+        "coss",
+        "vgs"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "diode.single",
+      "labelZh": "单管二极管",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Single Diodes",
+        "url": "https://www.lcsc.com/product-detail/Schottky-Barrier-Diodes-SBD_SS14_C2480.html",
+        "observedDate": "2026-11-27",
+        "evidenceScope": "public product example; proposed template, not exhaustive category export"
+      },
+      "parameters": [
+        "package",
+        "diode_type",
+        "reverse_voltage",
+        "forward_current",
+        "forward_voltage_at_current",
+        "reverse_leakage_at_voltage",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "diode_type",
+          "reverse_voltage",
+          "forward_current"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "diode.zener",
+      "labelZh": "稳压二极管",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Single Zener Diodes",
+        "url": "https://www.lcsc.com/product-detail/Zener-Diodes_DIOTEC-BZX84C5V1_C3735531.html",
+        "observedDate": "2026-11-27",
+        "evidenceScope": "public product example; proposed template, not exhaustive category export"
+      },
+      "parameters": [
+        "package",
+        "zener_voltage",
+        "zener_voltage_range",
+        "power_dissipation",
+        "zener_impedance_at_current",
+        "reverse_leakage_at_voltage",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "zener_voltage",
+          "power_dissipation"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "transistor.bjt.single",
+      "labelZh": "单管双极型三极管",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Single Bipolar Transistors",
+        "url": "https://www.lcsc.com/product-detail/C2992077.html",
+        "observedDate": "2026-11-27",
+        "evidenceScope": "public product example; proposed template, not exhaustive category export"
+      },
+      "parameters": [
+        "package",
+        "bjt_polarity",
+        "vceo",
+        "collector_current",
+        "power_dissipation",
+        "dc_gain_at_current",
+        "vce_sat_at_current",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "bjt_polarity",
+          "vceo",
+          "collector_current"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "regulator.ldo",
+      "labelZh": "线性低压差稳压器",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Voltage Regulators - Linear, Low Drop Out (LDO) Regulators",
+        "url": "https://www.lcsc.com/product-detail/Dropout-Regulators-LDO_Advanced-Monolithic-Systems_AMS1117-3-3_Advanced-Monolithic-Systems-AMS-AMS1117-3-3_C6186.html",
+        "observedDate": "2026-11-27",
+        "evidenceScope": "public product example; proposed template, not exhaustive category export"
+      },
+      "parameters": [
+        "package",
+        "regulator_output_type",
+        "regulator_polarity",
+        "input_voltage_max",
+        "output_voltage_nominal",
+        "output_voltage_range",
+        "output_current",
+        "dropout_voltage_at_current",
+        "quiescent_current_conditions",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "regulator_output_type",
+          "regulator_polarity",
+          "input_voltage_max",
+          "output_voltage_nominal",
+          "output_voltage_range",
+          "output_current"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "ic.mcu",
+      "labelZh": "微控制器 MCU",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Integrated Circuits (ICs)/Embedded/Microcontrollers",
+        "url": "https://www.lcsc.com/product-detail/Microcontrollers-MCU-MPU-SOC_ST-STM32F103C8T6_C8734.html",
+        "observedDate": "2026-11-27",
+        "evidenceScope": "public product example; proposed template, not exhaustive category export"
+      },
+      "parameters": [
+        "package",
+        "cpu_core",
+        "core_bit_width",
+        "cpu_max_frequency",
+        "program_memory_type",
+        "program_memory_size",
+        "gpio_count",
+        "adc_resolution",
+        "oscillator_type",
+        "supply_voltage_range",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "cpu_core",
+          "program_memory_size",
+          "gpio_count",
+          "supply_voltage_range"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "connector.header.male",
+      "labelZh": "矩形公针连接器",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Rectangular Connectors/Headers, Male Pins",
+        "url": "https://www.lcsc.com/product-detail/Wire-To-Board-Wire-To-Wire-Connector_JST-B2B-XH-A-LF-SN_C158012.html",
+        "observedDate": "2026-11-27",
+        "evidenceScope": "public product example; proposed template, not exhaustive category export"
+      },
+      "parameters": [
+        "package",
+        "connector_series",
+        "connector_mounting",
+        "pin_spacing",
+        "connector_contact_count",
+        "connector_row_count",
+        "connector_pins_per_row",
+        "rated_current",
+        "connector_voltage_rating",
+        "contact_material",
+        "contact_plating",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "connector_series",
+          "connector_mounting",
+          "pin_spacing",
+          "connector_contact_count",
+          "connector_row_count"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "sensor.environment.combined",
+      "labelZh": "温湿度与压力组合传感器",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Humidity, Moisture Sensors (combined environmental sensor example)",
+        "url": "https://www.lcsc.com/product-detail/Humidity-Sensors_Bosch-Sensortec_BME280_Bosch-Sensortec-BME280_C92489.html",
+        "observedDate": "2026-11-27",
+        "evidenceScope": "public product example; proposed template, not exhaustive category export"
+      },
+      "parameters": [
+        "package",
+        "sensor_interface",
+        "supply_voltage_range",
+        "io_supply_voltage_range",
+        "pressure_measurement_range",
+        "humidity_measurement_range",
+        "sensor_current_at_mode",
+        "humidity_accuracy_conditions",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "sensor_interface",
+          "supply_voltage_range",
+          "pressure_measurement_range",
+          "humidity_measurement_range"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "resistor.through_hole",
+      "labelZh": "插件电阻",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Through Hole Resistors",
+        "url": "https://www.lcsc.com/product-detail/C410697.html",
+        "observedDate": "2026-11-28",
+        "evidenceScope": "public LCSC product-page example; candidate vocabulary only, not an exhaustive category export or verified stock coverage"
+      },
+      "parameters": [
+        "package",
+        "resistor_type",
+        "resistance",
+        "tolerance",
+        "rated_voltage",
+        "rated_power",
+        "tcr",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "resistance",
+          "tolerance",
+          "package",
+          "rated_power",
+          "rated_voltage",
+          "resistor_type"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "capacitor.tantalum",
+      "labelZh": "钽电容",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Tantalum Capacitors",
+        "url": "https://www.lcsc.com/product-detail/C1952844.html",
+        "observedDate": "2026-11-28",
+        "evidenceScope": "public LCSC product-page example; candidate vocabulary only, not an exhaustive category export or verified stock coverage"
+      },
+      "parameters": [
+        "package",
+        "capacitance",
+        "tolerance",
+        "rated_voltage",
+        "ripple_current",
+        "esr",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "capacitance",
+          "tolerance",
+          "package",
+          "rated_voltage"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "capacitor.film",
+      "labelZh": "薄膜电容",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Film Capacitors",
+        "url": "https://www.lcsc.com/product-detail/C3294954.html",
+        "observedDate": "2026-11-28",
+        "evidenceScope": "public LCSC product-page example; candidate vocabulary only, not an exhaustive category export or verified stock coverage"
+      },
+      "parameters": [
+        "package",
+        "capacitance",
+        "tolerance",
+        "rated_ac_voltage",
+        "capacitor_safety_class",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "capacitance",
+          "tolerance",
+          "package",
+          "rated_ac_voltage",
+          "capacitor_safety_class"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "crystal.quartz",
+      "labelZh": "石英晶体",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Crystals",
+        "url": "https://www.lcsc.com/product-detail/C2901755.html",
+        "observedDate": "2026-11-28",
+        "evidenceScope": "public LCSC product-page example; candidate vocabulary only, not an exhaustive category export or verified stock coverage"
+      },
+      "parameters": [
+        "package",
+        "frequency",
+        "frequency_tolerance",
+        "frequency_stability",
+        "load_capacitance",
+        "esr",
+        "drive_level",
+        "shunt_capacitance",
+        "oscillation_mode",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "frequency",
+          "load_capacitance",
+          "frequency_tolerance"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "ic.op_amp",
+      "labelZh": "运算放大器",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Instrumentation, Op Amps, Buffer Amps",
+        "url": "https://www.lcsc.com/product-detail/Operational-Amplifier_JSMSEMI-LM358_C5296727.html",
+        "observedDate": "2026-11-28",
+        "evidenceScope": "public LCSC product-page example; candidate vocabulary only, not an exhaustive category export or verified stock coverage"
+      },
+      "parameters": [
+        "package",
+        "amplifier_type",
+        "channel_count",
+        "gain_bandwidth_product",
+        "input_offset_voltage",
+        "slew_rate",
+        "input_bias_current",
+        "input_offset_current",
+        "common_mode_rejection_ratio",
+        "quiescent_current",
+        "supply_voltage_range",
+        "single_supply_range",
+        "dual_supply_range",
+        "output_current",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "amplifier_type",
+          "channel_count"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "connector.header.female",
+      "labelZh": "矩形母座连接器",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Rectangular Connectors/Headers, Receptacles, Female Sockets",
+        "url": "https://www.lcsc.com/product-detail/female-headers_samtec-clm-110-02-f-d_C6150446.html",
+        "observedDate": "2026-11-28",
+        "evidenceScope": "public LCSC product-page example; candidate vocabulary only, not an exhaustive category export or verified stock coverage"
+      },
+      "parameters": [
+        "package",
+        "connector_series",
+        "connector_mounting",
+        "pin_spacing",
+        "connector_contact_count",
+        "connector_row_count",
+        "connector_pins_per_row",
+        "rated_current",
+        "connector_voltage_rating",
+        "contact_material",
+        "contact_plating",
+        "connector_insulation_height",
+        "connector_hole_direction",
+        "connector_hole_structure",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "connector_series",
+          "connector_mounting",
+          "pin_spacing",
+          "connector_contact_count",
+          "connector_row_count"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "connector.terminal_block",
+      "labelZh": "接线端子",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Terminal Blocks/Wire to Board",
+        "url": "https://www.lcsc.com/product-detail/Terminal-Blocks_WJ500V-5-08-2P_C8465.html",
+        "observedDate": "2026-11-28",
+        "evidenceScope": "public LCSC product-page example; candidate vocabulary only, not an exhaustive category export or verified stock coverage"
+      },
+      "parameters": [
+        "package",
+        "connector_mounting",
+        "pin_spacing",
+        "connector_contact_count",
+        "connector_row_count",
+        "connector_pins_per_row",
+        "rated_current",
+        "connector_voltage_rating",
+        "wire_gauge",
+        "wire_cross_section",
+        "screw_specification",
+        "connector_termination",
+        "connector_color",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "pin_spacing",
+          "connector_contact_count",
+          "connector_mounting"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "diode.tvs",
+      "labelZh": "瞬态抑制二极管",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "TVS Diodes",
+        "url": "https://www.lcsc.com/product-detail/C151254.html",
+        "observedDate": "2026-11-29",
+        "evidenceScope": "public product page vocabulary example, not complete category or reviewed field evidence"
+      },
+      "parameters": [
+        "package",
+        "polarity",
+        "tvs_standoff_voltage",
+        "tvs_breakdown_at_test_current",
+        "tvs_clamping_at_pulse",
+        "tvs_peak_pulse_current",
+        "tvs_peak_pulse_power",
+        "reverse_leakage_at_voltage",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "polarity",
+          "tvs_standoff_voltage",
+          "tvs_clamping_at_pulse",
+          "tvs_peak_pulse_power"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "isolator.optocoupler.phototransistor",
+      "labelZh": "光晶体管输出光耦",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Transistor, Photovoltaic Output Optoisolators",
+        "url": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+        "observedDate": "2026-11-29",
+        "evidenceScope": "public product page vocabulary example, not complete category or reviewed field evidence"
+      },
+      "parameters": [
+        "package",
+        "opto_input_type",
+        "opto_output_type",
+        "channel_count",
+        "opto_ctr_conditions",
+        "opto_isolation_voltage",
+        "opto_rise_time",
+        "opto_fall_time",
+        "forward_voltage_at_current",
+        "vce_sat_at_current",
+        "power_dissipation"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "opto_input_type",
+          "opto_output_type",
+          "channel_count",
+          "opto_ctr_conditions",
+          "opto_isolation_voltage"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "regulator.switching",
+      "labelZh": "开关稳压器",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Voltage Regulators - DC DC Switching Regulators",
+        "url": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+        "observedDate": "2026-11-29",
+        "evidenceScope": "public product page vocabulary example, not complete category or reviewed field evidence"
+      },
+      "parameters": [
+        "package",
+        "switching_topology",
+        "regulator_output_type",
+        "regulator_output_count",
+        "switch_integration",
+        "supply_voltage_range",
+        "output_voltage_nominal",
+        "output_voltage_range",
+        "output_current",
+        "switching_frequency",
+        "quiescent_current_conditions",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "switching_topology",
+          "regulator_output_type",
+          "supply_voltage_range",
+          "output_voltage_nominal",
+          "output_voltage_range",
+          "output_current",
+          "switching_frequency"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "led.indicator",
+      "labelZh": "指示发光二极管",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "LED Indication - Discrete",
+        "url": "https://www.lcsc.com/product-detail/C375446.html",
+        "observedDate": "2026-11-29",
+        "evidenceScope": "public product page vocabulary example, not complete category or reviewed field evidence"
+      },
+      "parameters": [
+        "package",
+        "led_emission_color",
+        "led_lens_color",
+        "led_wavelength_range",
+        "led_peak_wavelength",
+        "led_luminous_intensity",
+        "led_viewing_angle",
+        "led_forward_current_conditions",
+        "forward_voltage_at_current",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "led_emission_color",
+          "led_wavelength_range",
+          "led_luminous_intensity",
+          "led_forward_current_conditions"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    },
+    {
+      "key": "protection.fuse",
+      "labelZh": "一次性熔断器",
+      "source": {
+        "provider": "LCSC",
+        "categoryLabel": "Fuses",
+        "url": "https://www.lcsc.com/product-detail/C41398696.html",
+        "observedDate": "2026-11-29",
+        "evidenceScope": "public product page vocabulary example, not complete category or reviewed field evidence"
+      },
+      "parameters": [
+        "package",
+        "fuse_type",
+        "rated_current",
+        "fuse_dc_voltage_rating",
+        "rated_ac_voltage",
+        "fuse_interrupt_rating",
+        "fuse_melting_i2t",
+        "operating_temperature"
+      ],
+      "identityPolicy": {
+        "version": 1,
+        "fields": [
+          "package",
+          "fuse_type",
+          "rated_current",
+          "fuse_dc_voltage_rating",
+          "rated_ac_voltage",
+          "fuse_interrupt_rating"
+        ],
+        "genericPooling": false,
+        "supportedModes": [
+          "exact",
+          "partial",
+          "generic"
+        ],
+        "unknownNeverMatches": true,
+        "status": "draft_requires_category_review"
+      }
+    }
+  ],
+  "policies": {
+    "unknownValue": null,
+    "missingCategory": "report_unmapped",
+    "unknownField": "report_unmapped",
+    "preserveRawValue": true,
+    "preserveEvidence": true,
+    "doNotInferMissingRatings": true,
+    "quantityAndLocationNotPartParameters": true,
+    "conditionDependentFields": "retain original value, conditions and source; no scalar coercion without validation"
+  },
+  "storagePolicy": {
+    "onePartPerLeaf": true,
+    "partialSourceGroupsSeparate": true,
+    "quantityMustBalance": true,
+    "capacityRequiresHumanConfirmation": true
+  },
+  "candidate": {
+    "baselineVersion": "0.5.0-draft",
+    "baselineSha256": "627b30641c6f85708fe35a5178c32e5cd68ee7bd4e4c3af60dc1a55adce8a184",
+    "reviewStatus": "unreviewed_candidate",
+    "productionApproval": false,
+    "scope": "public product vocabulary examples and synthetic tests; no authorized private coverage",
+    "valueRules": {
+      "package": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "resistance": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "tolerance": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "rated_voltage": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "rated_power": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "resistor_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "tcr": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "operating_temperature": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "capacitance": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "dielectric_class": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "ripple_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "lifetime": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "pin_spacing": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "diameter": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "seated_height": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "esr": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "polarity": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "inductance": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "saturation_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "rated_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "dcr": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "inductor_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "application_grade": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "q_at_frequency": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "self_resonant_frequency": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "magnetic_core": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "fet_number": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "fet_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "vds": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "id_continuous": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "fet_configuration": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "power_dissipation": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "rds_on": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "vgs_threshold": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "ciss": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "qg": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "crss": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "coss": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "vgs": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "diode_type": {
+        "representation": "raw_classification",
+        "allowedValues": null,
+        "requiresVocabularyReview": true
+      },
+      "reverse_voltage": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "forward_current": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "forward_voltage_at_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "reverse_leakage_at_voltage": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "zener_voltage": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "zener_voltage_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "zener_impedance_at_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "bjt_polarity": {
+        "representation": "raw_classification",
+        "allowedValues": null,
+        "requiresVocabularyReview": true
+      },
+      "vceo": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "collector_current": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "dc_gain_at_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "vce_sat_at_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "regulator_output_type": {
+        "representation": "raw_classification",
+        "allowedValues": null,
+        "requiresVocabularyReview": true
+      },
+      "regulator_polarity": {
+        "representation": "raw_classification",
+        "allowedValues": null,
+        "requiresVocabularyReview": true
+      },
+      "input_voltage_max": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "output_voltage_nominal": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "output_voltage_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "output_current": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "dropout_voltage_at_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "quiescent_current_conditions": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "cpu_core": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "core_bit_width": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "cpu_max_frequency": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "program_memory_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "program_memory_size": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "gpio_count": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "adc_resolution": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "oscillator_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "supply_voltage_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "connector_series": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_mounting": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_contact_count": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_row_count": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_pins_per_row": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "contact_material": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "contact_plating": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_voltage_rating": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "sensor_interface": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "io_supply_voltage_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "pressure_measurement_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "humidity_measurement_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "sensor_current_at_mode": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "humidity_accuracy_conditions": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "frequency": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "frequency_tolerance": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "frequency_stability": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "load_capacitance": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "drive_level": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "shunt_capacitance": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "oscillation_mode": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "rated_ac_voltage": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "capacitor_safety_class": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "amplifier_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "channel_count": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "gain_bandwidth_product": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "input_offset_voltage": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "slew_rate": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "input_bias_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "input_offset_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "common_mode_rejection_ratio": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "quiescent_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "single_supply_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "dual_supply_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "connector_insulation_height": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_hole_direction": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_hole_structure": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "wire_gauge": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "screw_specification": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_termination": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "connector_color": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "wire_cross_section": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "tvs_standoff_voltage": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "tvs_breakdown_at_test_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "tvs_clamping_at_pulse": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "tvs_peak_pulse_current": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "tvs_peak_pulse_power": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "opto_ctr_conditions": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "opto_isolation_voltage": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "opto_input_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "opto_output_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "opto_rise_time": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "opto_fall_time": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "switching_topology": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "switching_frequency": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "regulator_output_count": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "switch_integration": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "led_emission_color": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "led_lens_color": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "led_wavelength_range": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "led_peak_wavelength": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "led_luminous_intensity": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "led_viewing_angle": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "led_forward_current_conditions": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "fuse_type": {
+        "representation": "raw_text",
+        "scalarComparison": false
+      },
+      "fuse_dc_voltage_rating": {
+        "representation": "unsigned_decimal",
+        "minimum": "0",
+        "maximum": null,
+        "explicitUnit": true,
+        "signedValues": "requires_review"
+      },
+      "fuse_interrupt_rating": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      },
+      "fuse_melting_i2t": {
+        "representation": "raw_with_conditions",
+        "conditionRequired": true,
+        "scalarComparison": false
+      }
+    }
+  }
+}
