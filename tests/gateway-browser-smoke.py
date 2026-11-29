@@ -76,8 +76,8 @@ class Fixture(BaseHTTPRequestHandler):
                 assert not {'part'}&q.keys() and ('model_type' not in q or q['model_type']==['part.part'])
                 data=[x for x in parameters if ('model_id' not in q or str(x['model_id'])==q['model_id'][0]) and ('template' not in q or str(x['template'])==q['template'][0])]
             elif path=='/api/attachment/':
-                assert q.get('model_type')==['part'] and 'model_id' in q
-                data=[x for x in attachments if str(x['model_id'])==q['model_id'][0]]
+                assert q.get('model_type') in (['part'],['stockitem']) and 'model_id' in q
+                data=[x for x in attachments if x['model_type']==q['model_type'][0] and str(x['model_id'])==q['model_id'][0]]
             elif path=='/api/company/part/':data=[]
             else:raise AssertionError(path)
             self.reply(data)
