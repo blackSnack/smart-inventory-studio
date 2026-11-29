@@ -63,6 +63,29 @@ def require(events, method, path, query=None, status=200):
     assert matches, (method, path, query, status, events)
     return matches
 
+def approve_operation(page, origin, next_item=False):
+    button = "读取并审核下一项" if next_item else "读取基线并生成审核"
+    with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                              and r.request.method == "POST") as prep:
+        page.get_by_role("button", name=button).click()
+    assert prep.value.ok, prep.value.text()
+    page.get_by_role("heading", name="本次变更审核").wait_for()
+    assert page.get_by_role("button", name="确认执行本项").is_disabled()
+    for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                  "已核对元件身份", "允许对该测试实例执行"]:
+        page.get_by_label(label, exact=False).check()
+    with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                              and r.url.endswith("/execute")
+                              and r.request.method == "POST") as sent:
+        page.get_by_role("button", name="确认执行本项").click()
+    result = sent.value.json()
+    assert sent.value.ok and result["state"] == "verified"
+    assert result["result"]["status"] == "verified"
+    page.get_by_text("本项已读回验证。", exact=True).wait_for()
+    return {"httpStatus": sent.value.status, "state": result["state"],
+            "result": result["result"]["status"]}
+
+
 def run_case(chromium, api, case):
     proc = subprocess.Popen(["node", str(ROOT / "tests/issue200-browser-host.mjs"), str(api), case],
                             cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
