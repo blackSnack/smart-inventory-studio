@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      full_acceptance:
+        description: Run the strict complete acceptance matrix (fails while incomplete)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -37,10 +42,15 @@ jobs:
           npm --prefix web run build:gateway
       - name: Record existing shared smoke (not full acceptance)
         run: STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" python tests/gateway_acceptance/runner.py --baseline-only --out "$RUNNER_TEMP/gateway-acceptance"
+      - name: Run strict full matrix on explicit dispatch
+        if: github.event_name == 'workflow_dispatch' && inputs.full_acceptance
+        run: python tests/gateway_acceptance/runner.py --out "$RUNNER_TEMP/gateway-acceptance-full"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: gateway-acceptance-baseline
-          path: ${{ runner.temp }}/gateway-acceptance/
+          path: |
+            ${{ runner.temp }}/gateway-acceptance/
+            ${{ runner.temp }}/gateway-acceptance-full/
           if-no-files-found: warn
           retention-days: 30
