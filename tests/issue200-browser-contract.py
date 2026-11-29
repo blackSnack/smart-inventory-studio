@@ -61,6 +61,8 @@ def run_case(chromium, api, case):
                             cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True, encoding="utf-8")
     browser = None
+    before = None
+    page = None
     status = "FAIL"
     evidence = {"caseId": case, "apiVersion": api, "layer": "browser-https",
                 "gateway": [], "initial": None, "final": None}
@@ -132,6 +134,8 @@ def run_case(chromium, api, case):
             draft = response.json()
             assert draft["requiresReview"] and not draft["writeEnabled"]
             assert draft["evidence"]["quantity"] == 10
+            page.get_by_role("heading", name="标签识别证据").wait_for()
+            assert not page.get_by_label("已核对草稿和来源，不代表确认库存身份").is_checked()
             assert require(evidence["gateway"], "POST", "/api/v1/photo-intake/recognize")[0]["multipart"]
         elif case == "STOCK-01":
             activate(page)
@@ -151,13 +155,22 @@ def run_case(chromium, api, case):
             assert page.get_by_role("button", name="确认执行本项").is_disabled()
             for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限", "已核对元件身份", "允许对该测试实例执行"]:
                 page.get_by_label(label, exact=False).check()
-            page.get_by_role("button", name="确认执行本项").click()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/") and r.url.endswith("/execute")) as executed:
+                page.get_by_role("button", name="确认执行本项").click()
+            result = executed.value.json()
+            assert executed.value.ok and result["state"] == "verified" and result["result"]["status"] == "verified"
+            evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
             page.get_by_text("本项已读回验证。", exact=True).wait_for()
             prepares = require(evidence["gateway"], "POST", "/api/v1/native/prepare", status=201)
             assert prepares[0]["body"]["input"]["payload"]["partId"] == "42"
             execute = require(evidence["gateway"], "POST", "/api/v1/native/[^/]+/execute")
             assert len(execute) == 1 and execute[0]["body"]["approval"]["writeAuthorized"] is True
             require(evidence["gateway"], "POST", "/api/v1/native-context/queue")
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="首页", exact=True).click()
+            page.get_by_label("全局库存搜索").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            page.get_by_text("13 件", exact=True).wait_for()
         after = snapshot(proc)
         evidence["final"] = after["state"]
         evidence["inventory"] = after["inventory"][len(before["inventory"]):]
@@ -182,6 +195,15 @@ def run_case(chromium, api, case):
         status = "PASS"
     except Exception as exc:
         evidence["failure"] = type(exc).__name__ + ": " + str(exc)[:1000]
+        if proc.poll() is None and before is not None:
+            try:
+                after = snapshot(proc)
+                evidence["final"] = after["state"]
+                evidence["inventory"] = after["inventory"][len(before["inventory"]):]
+                evidence["ai"] = after["ai"][len(before["ai"]):]
+                evidence["fixtureViolations"] = after["violations"]
+            except Exception:
+                evidence["snapshotUnavailable"] = True
         raise
     finally:
         evidence["status"] = status
