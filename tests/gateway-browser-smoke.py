@@ -24,7 +24,9 @@ schema['paths']['/api/stock/']['post']={}
 schema['paths']['/api/stock/transfer/']={'post':{}}
 schema['paths']['/api/stock/merge/']={'post':{}}
 merges=[]
-schema['paths']['/api/stock/location/{id}/']={'patch':{}}
+schema['paths']['/api/stock/location/']['post']={}
+schema['paths']['/api/stock/location/{id}/']={'get':{},'patch':{}}
+location_writes=[]; extra_metadata={}
 schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
 metadata={'unrelated':'preserve'}; metadata_writes=[]
 writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
@@ -41,7 +43,8 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/user/me/':data={'pk':1}
             elif path=='/api/schema/':data=schema
             elif path=='/api/stock/location/':data=locations
-            elif path=='/api/metadata/stocklocation/1/':data={'metadata':metadata}
+            elif path.startswith('/api/stock/location/') and path.split('/')[-2].isdigit():data=next(x for x in locations if str(x['pk'])==path.split('/')[-2])
+            elif path.startswith('/api/metadata/stocklocation/'):data={'metadata':metadata if path.split('/')[-2]=='1' else extra_metadata.get(path.split('/')[-2],{})}
             elif path=='/api/part/category/':data=categories
             elif path=='/api/parameter/template/':data=templates
             elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
@@ -69,6 +72,8 @@ class Fixture(BaseHTTPRequestHandler):
             if self.path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
                 rows={'/api/part/':parts,'/api/part/category/':categories,'/api/parameter/template/':templates}[self.path]
                 row={'pk':max(x['pk'] for x in rows)+1,**body};rows.append(row);definition_writes.append((self.path,body));self.reply(row,201);return
+            if self.path=='/api/stock/location/':
+                row={'pk':max(x['pk'] for x in locations)+1,**body};locations.append(row);location_writes.append(body);self.reply(row,201);return
             if self.path=='/api/stock/merge/':
                 assert body['allow_mismatched_suppliers'] is False and body['allow_mismatched_status'] is False
                 from decimal import Decimal
@@ -95,11 +100,14 @@ class Fixture(BaseHTTPRequestHandler):
     def do_PATCH(self):
         try:
             assert self.headers.get('Authorization')=='Token synthetic-native'
-            assert self.path=='/api/metadata/stocklocation/1/'
+            assert self.path.startswith('/api/metadata/stocklocation/')
+            root=self.path.split('/')[-2]
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            assert body['metadata']['unrelated']=='preserve'
-            metadata_writes.append(body)
-            metadata.clear();metadata.update(body['metadata']);self.reply({'metadata':metadata})
+            if root=='1':
+                assert body['metadata']['unrelated']=='preserve'
+                metadata_writes.append(body);metadata.clear();metadata.update(body['metadata'])
+            else:extra_metadata[root]=body['metadata']
+            self.reply({'metadata':body['metadata']})
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
 
 with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
@@ -396,12 +404,43 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('button',name='A-02 (3) 查看库存').click()
             page.get_by_role('dialog',name='库位库存详情').get_by_text('库存 #202 · 10 件',exact=True).wait_for()
             page.get_by_role('dialog',name='库位库存详情').get_by_role('button',name='关闭').click()
+            # Independently create a new real cabinet and bind a new leaf through reviewed operations.
+            page.get_by_role('button',name='新建柜体',exact=True).click()
+            page.get_by_label('新柜体名称').fill('Fixture new cabinet')
+            page.get_by_role('button',name='1 格',exact=True).click()
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
+                page.get_by_role('button',name='读取基线并生成审核').click()
+            assert prep.value.ok,prep.value.text()
+            page.get_by_role('heading',name='本次变更审核').wait_for()
+            assert not location_writes
+            for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                page.get_by_label(label,exact=False).check()
+            page.get_by_role('button',name='确认执行本项').click()
+            page.get_by_text('柜体根库位已验证。请审核格子与实际库位绑定，再保存柜体。',exact=True).wait_for()
+            assert location_writes==[{'name':'Fixture new cabinet','description':'','parent':None,'structural':True,'external':False,'exclude_from_stock':False}]
+            expect(page.get_by_label('柜体根库位',exact=True)).to_have_value('4')
+            expect(page.get_by_label('A-L1-R1-C1 · 1 库位',exact=True)).to_have_value('@new')
+            page.get_by_role('button',name='读取库存并分配迁移').click()
+            page.get_by_role('heading',name='库存重新分配').wait_for()
+            for i in range(2):
+                with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
+                    page.get_by_role('button',name='读取基线并生成审核' if i==0 else '读取并审核下一项').click()
+                assert prep.value.ok,prep.value.text()
+                page.get_by_role('heading',name='本次变更审核').wait_for()
+                assert len(location_writes)==1+i and not extra_metadata
+                for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                    page.get_by_label(label,exact=False).check()
+                page.get_by_role('button',name='确认执行本项').click()
+                page.get_by_text('本项已读回验证。',exact=True).wait_for()
+            assert location_writes[1]['parent']==4 and location_writes[1]['structural'] is False
+            assert extra_metadata['4']['smart_inventory']['cabinet']['leafBindings'][0]['locationId']=='5'
+            assert not any(x['location'] in (4,5) for x in stocks)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
             assert not upstream_errors,upstream_errors
             browser.close()
-        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, category/template creation, batch part creation, whole transfer, partial split, cabinet ratio/undo/redo/merge, reviewed metadata, standalone stock merge and exact readback; synthetic only.')
+        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, category/template creation, batch part creation, whole transfer, partial split, cabinet ratio/undo/redo/merge, reviewed metadata, standalone stock merge, independent cabinet creation and exact readback; synthetic only.')
     finally:
         if public:public.shutdown();public.server_close()
         proc.terminate()
