@@ -55,8 +55,9 @@ schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in schema_paths}}
 for path in ('/api/part/','/api/part/category/',TEMPLATE_PATH):
     schema['paths'][path]['post']={}
 parts=[part]; definition_writes=[]
-relations=[]; parameters=[]; attachments=[]; enrichment_writes=[]
+relations=[]; association_writes=[]; parameters=[]; attachments=[]; enrichment_writes=[]
 schema['paths']['/api/attachment/']['post']={}
+schema['paths']['/api/part/category/parameters/']['post']={}
 schema['paths'][PARAMETER_PATH]['post']={}
 schema['paths'][PARAMETER_PATH+'{id}/']={'patch':{}}
 schema['paths'][TEMPLATE_PATH+'{id}/']={'get':{}}
@@ -147,6 +148,23 @@ class Fixture(BaseHTTPRequestHandler):
                 else:self.reply(completion('OK'))
                 return
             assert self.headers.get('Authorization')=='Token synthetic-native'
+            if self.path=='/api/part/category/parameters/':
+                if LEGACY_API:
+                    assert set(body)=={'category','parameter_template','default_value'}
+                    template_id=body['parameter_template']
+                    relation_key='parameter_template'
+                    detail_key='parameter_template_detail'
+                else:
+                    assert set(body)=={'category','template','default_value'}
+                    template_id=body['template']
+                    relation_key='template'
+                    detail_key='template_detail'
+                assert any(str(x['pk'])==str(body['category']) for x in categories)
+                assert any(str(x['pk'])==str(template_id) for x in templates)
+                assert not any(str(x['category'])==str(body['category']) and str(x.get('parameter_template',x.get('template')))==str(template_id) for x in relations)
+                template=next(x for x in templates if str(x['pk'])==str(template_id))
+                row={'pk':max([x['pk'] for x in relations]+[0])+1,'category':body['category'],relation_key:template_id,'default_value':body['default_value'],detail_key:template}
+                relations.append(row);association_writes.append((self.path,body));self.reply(row,201);return
             if self.path in ('/api/part/','/api/part/category/',TEMPLATE_PATH):
                 rows={'/api/part/':parts,'/api/part/category/':categories,TEMPLATE_PATH:templates}[self.path]
                 row={'pk':max(x['pk'] for x in rows)+1,**body};rows.append(row);definition_writes.append((self.path,body));self.reply(row,201);return
@@ -610,7 +628,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert extra_metadata['4']['smart_inventory']['cabinet']['leafBindings'][0]['locationId']=='5'
             assert not any(x['location'] in (4,5) for x in stocks)
             case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH',METADATA_PATH.format(id=4)),('GET',METADATA_PATH.format(id=4))],inventory_writes=3)
-            ai_receipt_slices(page,origin,ai_overrides,identity_fixture,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes,API_VERSION)
+            ai_receipt_slices(page,origin,ai_overrides,identity_fixture,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes,categories,association_writes,API_VERSION)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
