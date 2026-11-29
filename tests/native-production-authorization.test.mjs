@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {authorizeProductionNativeTarget,nativeCatalogHash,authorizedNativeBase,assertNativeMode} from '../dist/native-production-authorization.js';
+import {authorizeProductionNativeTarget,nativeCatalogHash,authorizedNativeBase,assertNativeMode,productionStockMergeAuthorized,assertProductionStockMerge} from '../dist/native-production-authorization.js';
 import {nativeApiVersion} from '../dist/native-api-version.js';
-import {contractWrites} from '../dist/inventree-contract-evidence.js';
+import {contractWrites,contractWrites232} from '../dist/inventree-contract-evidence.js';
 import {BrowserNativeWorkflow,browserPreparationHash} from '../dist/browser-native-workflow.js';
 const seed=JSON.parse(readFileSync(new URL('../catalog/electronic-parts.json',import.meta.url)));
 const catalog={...seed,status:'approved_for_production',catalogVersion:'1.0.0'};
@@ -27,6 +27,33 @@ test('production gate refuses draft catalog, missing approval, incomplete eviden
  assert.equal(nativeApiVersion({server:'InvenTree',version:'0.16.7',apiVersion:232},l),232);
  assert.throws(()=>nativeApiVersion({server:'InvenTree',version:'1.7.4',apiVersion:570},l),/version mismatch/);
 });
+for (const legacy of [false, true]) test('production stock merge requires separate history-loss authorization / API ' + (legacy ? 232 : 570), async () => {
+ const baseProfile = await profile();
+ const apiVersion = legacy ? 232 : 570;
+ const e = {...baseProfile, softwareVersion: legacy ? '0.16.7' : '1.7.4', apiVersion};
+ const permissions = Object.fromEntries((legacy ? contractWrites232 : contractWrites).map(w => [w.key, true]));
+ e.operationPermissions = permissions;
+ const ordinary = await authorizeProductionNativeTarget(base, catalog, e, true);
+ assert.equal(productionStockMergeAuthorized(ordinary), false);
+ assert.throws(() => assertProductionStockMerge(ordinary), /authorization required/);
+ const mergeEvidence = {
+  version: 1, apiVersion, schemaSha256: e.schemaSha256, actorId: e.actorId,
+  approvalId: e.approvalId, targetBase: base, catalogSha256: e.catalogSha256,
+  historyLossReviewed: true, contractSha256: '1'.repeat(64),
+  permissionsSha256: '2'.repeat(64), referencesAndAuditSha256: '3'.repeat(64),
+  isolatedAcceptanceSha256: '4'.repeat(64),
+ };
+ const denied = {...e, operationPermissions: {...permissions, 'stock-merge': false},
+                 stockMergeAuthorization: mergeEvidence};
+ await assert.rejects(authorizeProductionNativeTarget(base, catalog, denied, true));
+ const approved = {...e, operationPermissions: {...permissions, 'stock-merge': true},
+                   stockMergeAuthorization: mergeEvidence};
+ const target = await authorizeProductionNativeTarget(base, catalog, approved, true);
+ assert.equal(productionStockMergeAuthorized(target), true);
+ assert.doesNotThrow(() => assertProductionStockMerge(target));
+ assert.throws(() => assertProductionStockMerge({...target}), /authorization required/);
+});
+
 for(const legacy of [false,true])test('synthetic production receipt retains full approved scope / API '+(legacy?232:570),async()=>{
  const localSchema=legacy?{...schema,paths:{...schema.paths,'/api/stock/location/{id}/':{get:{}}}}:schema;
  const e={...await profile(),softwareVersion:legacy?'0.16.7':'1.7.4',apiVersion:legacy?232:570,schemaSha256:createHash('sha256').update(JSON.stringify(localSchema)).digest('hex')},stocks=[],writes=[];let actor=1;
