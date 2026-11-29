@@ -13,6 +13,10 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+if __name__ == "__main__":
+    # Ensure adapters doing `from runner import Blocked` share this exact module/class.
+    sys.modules.setdefault("runner", sys.modules[__name__])
+
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = (232, 570)
 MODULES = {"GW": 3, "READ": 3, "STOCK": 9, "DEF": 7, "CAB": 7,
