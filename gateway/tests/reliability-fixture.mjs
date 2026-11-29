@@ -23,7 +23,7 @@ const send=(res,status,value,raw=false)=>{if(res.destroyed)return;res.writeHead(
 export async function faultProvider(t,api,kind,options={}){
   const legacy=api===232,parameters=legacy?'/api/part/parameter/':'/api/parameter/';
   const stock=structuredClone(options.stock??[initialStock]),parts=[structuredClone(initialPart)],locations=structuredClone(initialLocations);
-  const metadata={unrelated:'preserve'},categories=[{pk:7,name:'Resistors',parent:null,description:'',structural:false}];
+  const metadata=structuredClone(options.metadata??{unrelated:'preserve'}),categories=[{pk:7,name:'Resistors',parent:null,description:'',structural:false}];
   const events=[],errors=[],rules=[],external=[];
   const metadataPath=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
   const stockRow=x=>legacy?{...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='in_stock')),quantity:Number(x.quantity),...(x.allocated===undefined?{}:{allocated:Number(x.allocated),build:null})}:x;
@@ -101,6 +101,8 @@ export async function faultProvider(t,api,kind,options={}){
           assert.ok(!parts.some(x=>x.IPN===body.IPN));
           const {copy_category_parameters,...rest}=body;
           value={pk:43,...rest};parts.push(value);
+        }else if(method==='PATCH'&&/^\/api\/stock\/location\/\d+\/$/.test(path)){
+          const loc=locations.find(x=>x.pk===Number(path.split('/').at(-2)));assert.ok(loc);assert.equal(typeof body.name,'string');loc.name=body.name;value=loc;
         }else if(method==='PATCH'&&path===metadataPath){
           assert.equal(body.metadata.unrelated,'preserve');Object.assign(metadata,body.metadata);value={metadata};
         }else throw Error('undeclared fixture mutation '+method+' '+path);
