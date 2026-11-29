@@ -61,7 +61,20 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     try:
         page.get_by_role('button',name='发送照片并获取草稿').click()
         assert entered.wait(10),'synthetic AI did not receive request'
-        page.get_by_role('button',name='取消当前 AI 请求').click()
+        cancel=page.get_by_role('button',name='取消当前 AI 请求')
+        try:
+            cancel.wait_for(state='visible',timeout=3000)
+        except Exception:
+            state={'url':page.url,'body':page.locator('body').inner_text()[:1800],
+                   'buttons':page.locator('button').all_text_contents(),
+                   'sendDisabled':page.get_by_role('button',name='发送照片并获取草稿').is_disabled()}
+            print('AI-08 CANCEL BUTTON MISSING '+json.dumps(state,ensure_ascii=False),flush=True)
+            target=os.environ.get('STUDIO_AI_VISUAL_EVIDENCE_DIR')
+            if target:
+                directory=Path(target);directory.mkdir(parents=True,exist_ok=True)
+                page.screenshot(path=str(directory/'ai-intake-cancel-state.png'),full_page=True)
+            raise
+        cancel.click()
         page.get_by_text('已取消当前请求；未生成新的审核结果。',exact=True).wait_for()
         assert page.get_by_role('heading',name='元件资料审核').count()==0
     finally:
