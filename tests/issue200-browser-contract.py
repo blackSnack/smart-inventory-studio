@@ -599,7 +599,7 @@ def run_case(chromium, api, case):
             assert source_write["body"] == {"model_type": "part", "model_id": 42,
                                              "link": "https://example.test/datasheet.pdf",
                                              "comment": "Reviewed datasheet link"}
-            assert len(after["state"]["parameters"]) == 1
+            assert len(after["state"]["parameters"]) == 2
             assert after["state"]["parameters"][0]["template"] == 6
             assert after["state"]["parameters"][0]["data"] == "0.1W"
             assert len(after["state"]["attachments"]) == 1
