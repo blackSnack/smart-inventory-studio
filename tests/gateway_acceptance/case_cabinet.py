@@ -129,6 +129,62 @@ def _run(ctx):
     ctx.expect_http("upstream", expected_upstream)
 
 
+def _run_recursive(ctx):
+    env = dict(os.environ)
+    env["STUDIO_CASE_ARTIFACT_DIR"] = str(ctx.artifacts)
+    command = [sys.executable, str(ROOT / "tests/issue200-browser-contract.py"),
+               "--api", str(ctx.version), "--case", "CAB-05"]
+    proc = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
+                          text=True, encoding="utf-8", timeout=360)
+    lines = [line.removeprefix("ISSUE200_BROWSER ")
+             for line in proc.stdout.splitlines() if line.startswith("ISSUE200_BROWSER ")]
+    if not lines:
+        raise AssertionError("recursive cabinet browser evidence missing")
+    evidence = json.loads(lines[-1])
+    if proc.returncode != 0 or evidence.get("status") != "PASS":
+        raise AssertionError("recursive cabinet browser case failed")
+    metadata_path = ("/api/stock/location/1/metadata/" if ctx.version == 232
+                     else "/api/metadata/stocklocation/1/")
+    initial_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10",
+                      "batch": "B1", "parent": None}]
+    actual_initial_stock = _stock_projection(evidence["initial"]["stock"])
+    actual_final_stock = _stock_projection(evidence["final"]["stock"])
+    metadata_reads = [row for row in evidence["inventory"]
+                      if row["method"] == "GET" and row["path"] == metadata_path]
+    if not metadata_reads:
+        raise AssertionError("recursive cabinet metadata read missing")
+    last_read = metadata_reads[-1]
+    expected_gateway = [{"method": "POST", "path": "/api/v1/native-context/metadata", "status": 200}]
+    expected_upstream = [{"method": "GET", "path": metadata_path, "status": 200, "query": {}}]
+    actual_gateway = [{"method": row["method"], "path": row["path"], "status": row["status"]}
+                      for row in evidence["gateway"]
+                      if row["method"] == "POST" and row["path"] == "/api/v1/native-context/metadata"]
+    actual_upstream = [{"method": "GET", "path": last_read["path"],
+                        "status": last_read["status"], "query": last_read["query"]}]
+    expected_ui = {"compartmentCount": 11, "nonAdjacentMergeDisabled": True, "cancelled": True}
+    ctx.equal("initial", {"stock": initial_stock, "metadata": {"unrelated": "preserve"}},
+              {"stock": actual_initial_stock, "metadata": evidence["initial"]["metadata"]})
+    ctx.equal("operation", {"kind": "recursive-layout-draft", "firstSplit": 5,
+                            "recursiveSplit": 7, "expectedLeafCount": 11,
+                            "nonAdjacentMerge": "disabled"}, evidence["operation"])
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_upstream},
+              {"gateway": actual_gateway, "upstream": actual_upstream})
+    ctx.equal("response", {"httpStatus": 200, "state": "draft-only"}, evidence["response"])
+    ctx.equal("state", {"stock": initial_stock, "metadata": {"unrelated": "preserve"}},
+              {"stock": actual_final_stock, "metadata": evidence["final"]["metadata"]})
+    ctx.equal("journal", {"state": "not-created", "writeReserved": False}, evidence["journal"])
+    ctx.equal("readback", {"unrelated": "preserve"}, evidence["readback"])
+    ctx.equal("ui", expected_ui, evidence["ui"])
+    ctx.equal("side_effects", [], evidence["sideEffects"])
+    for row in actual_gateway:
+        ctx.observe("gateway", row["method"], row["path"], row["status"])
+    ctx.observe("upstream", "GET", metadata_path, last_read["status"], query=last_read["query"])
+    ctx.expect_http("gateway", expected_gateway)
+    ctx.expect_http("upstream", expected_upstream)
+
+
 def register(registry):
     registry.add("CAB-01", 232, _run)
     registry.add("CAB-01", 570, _run)
+    registry.add("CAB-05", 232, _run_recursive)
+    registry.add("CAB-05", 570, _run_recursive)
