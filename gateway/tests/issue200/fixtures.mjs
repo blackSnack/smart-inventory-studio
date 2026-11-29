@@ -56,6 +56,10 @@ export async function inventoryFixture(t,api,scenario='default'){
       assert.deepEqual(q,{});assert.ok(body&&body.metadata&&typeof body.metadata==='object');
       metadataValue=structuredClone(body.metadata);return [200,{metadata:metadataValue}];
     }
+    if(method==='PATCH'&&path.startsWith(parameter)&&path!==parameter){
+      const id=Number(path.slice(parameter.length).split('/')[0]);const row=parameters.find(x=>x.pk===id);
+      if(!row)return [404,{detail:'missing parameter'}];Object.assign(row,body);return [200,row];
+    }
     if(method==='POST'){
       assert.deepEqual(q,{});
       if(path==='/api/stock/'){
@@ -93,6 +97,8 @@ export async function inventoryFixture(t,api,scenario='default'){
       if(path==='/api/part/category/parameters/'){const row={pk:20,category:body.category,[legacy?'parameter_template':'template']:body[legacy?'parameter_template':'template'],default_value:body.default_value};relations.push(row);return [201,row]}
       if(path==='/api/part/category/'){const row={pk:Math.max(...categories.map(x=>x.pk))+1,...body,structural:false};categories.push(row);return [201,row]}
       if(path===parameter+'template/'){const row={pk:Math.max(...templates.map(x=>x.pk))+1,...body};templates.push(row);return [201,row]}
+      if(path===parameter){const row={pk:20,...body};parameters.push(row);return [201,row]}
+      if(path==='/api/attachment/'){const row={pk:30,...body};attachments.push(row);return [201,row]}
       if(path==='/api/part/'){
         assert.ok(typeof body.name==='string'&&typeof body.IPN==='string'&&body.IPN);
         assert.ok(!parts.some(x=>x.IPN===body.IPN));
