@@ -1,4 +1,6 @@
 // Explicit, read-only local evidence collection. No schema or OPTIONS response grants write capability.
+import {nativeApiVersion,type NativeApiVersion} from './native-api-version.js';
+import {legacyStockDecimal} from './native-legacy-stock.js';
 type Obj=Record<string,unknown>;
 const obj=(x:unknown):x is Obj=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const own=(x:unknown,k:string):unknown=>obj(x)&&Object.hasOwn(x,k)?x[k]:undefined;
@@ -11,7 +13,8 @@ const write=(key:string,path:string,method:'POST'|'PATCH',fields:string):WriteSp
 const partFields='pk name IPN description category active virtual trackable is_template assembly component units';
 const templateFields='pk name model_type enabled checkbox choices selectionlist units';
 const stockFields='pk part location quantity batch serial status supplier_part purchase_order sales_order owner customer parent belongs_to consumed_by packaging expiry_date allocated in_stock is_building child_items installed_items';
-const locationFields='pk name parent structural description external exclude_from_stock';
+// Neither tagged LocationSerializer (0.16.7 / 1.7.4) declares exclude_from_stock.
+const locationFields='pk name parent structural description external';
 export const contractReads:readonly ReadSpec[]=[
  read('part-list','/api/part/',partFields,'search IPN'),detail('part-detail','/api/part/{id}/',partFields),
  read('category-list','/api/part/category/','pk name parent structural'),detail('category-detail','/api/part/category/{id}/','pk name parent structural'),
@@ -34,7 +37,7 @@ export const contractWrites:readonly WriteSpec[]=[
  write('parameter-update','/api/parameter/{id}/','PATCH','data'),
  write('source-create','/api/attachment/','POST','model_type model_id link comment'),
  write('stock-create','/api/stock/','POST','part location quantity'),
- write('location-create','/api/stock/location/','POST','name parent description structural external exclude_from_stock'),
+ write('location-create','/api/stock/location/','POST','name parent description structural external'),
  write('location-rename','/api/stock/location/{id}/','PATCH','name'),
  write('metadata-update','/api/metadata/{model}/{id}/','PATCH','metadata'),
  write('stock-transfer','/api/stock/transfer/','POST','items items[].pk items[].quantity items[].merge location')
@@ -115,8 +118,9 @@ export function inspectInvenTreeContract(input:unknown,api:232|570=570){
  return {reads,writes};
 }
 type SampleIds={part?:string;category?:string;template?:string;parameter?:string;location?:string};
-type Config={base:string;token:string;samples?:SampleIds};
+type Config={base:string;token:string;samples?:SampleIds;expectedApiVersion?:NativeApiVersion};
 function configURL(c:Config){
+ if(c.expectedApiVersion!==undefined&&c.expectedApiVersion!==232&&c.expectedApiVersion!==570)throw Error('unsupported explicit API version');
  const b=new URL(c.base.endsWith('/')?c.base:c.base+'/');
  if(!['http:','https:'].includes(b.protocol)||b.username||b.password||b.search||b.hash||!c.token.trim()||/[\r\n]/.test(c.token))throw Error('invalid explicit configuration');
  for(const [k,v] of Object.entries(c.samples??{}))if(!['part','category','template','parameter','location'].includes(k)||typeof v!=='string'||!(/^[1-9][0-9]{0,15}$/).test(v)||!Number.isSafeInteger(Number(v)))throw Error('invalid explicit sample ID');
@@ -124,7 +128,7 @@ function configURL(c:Config){
 }
 function concrete(path:string,ids:SampleIds){
  if(!path.includes('{'))return path;
- const id=path.startsWith('/api/metadata/')||path.startsWith('/api/stock/location/')?ids.location:path.startsWith('/api/part/category/')?ids.category:path.startsWith('/api/parameter/template/')?ids.template:path.startsWith('/api/parameter/')?ids.parameter:ids.part;
+ const id=path.startsWith('/api/metadata/')||path.startsWith('/api/stock/location/')?ids.location:path.startsWith('/api/part/category/')?ids.category:(path.startsWith('/api/parameter/template/')||path.startsWith('/api/part/parameter/template/'))?ids.template:(path.startsWith('/api/parameter/')||path.startsWith('/api/part/parameter/'))?ids.parameter:ids.part;
  return id?path.replace('{model}','stocklocation').replace('{id}',id):undefined;
 }
 async function boundedJSON(r:Response,limit:number){
@@ -141,7 +145,7 @@ type Sample={status:string;httpStatus?:number;missingFields?:string[];invalidFie
 const positiveId=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0||typeof v==='string'&&/^[1-9][0-9]{0,17}$/.test(v);
 const nullableId=(v:unknown)=>v===null||positiveId(v);
 const decimal=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0||typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v);
-function invalidWireFields(key:string,row:unknown):string[]{
+function invalidWireFields(key:string,row:unknown,api:NativeApiVersion):string[]{
  if(!obj(row))return ['record'];
  const bad:string[]=[];const check=(k:string,p:(v:unknown)=>boolean)=>{if(Object.hasOwn(row,k)&&!p(row[k]))bad.push(k)};
  const string=(v:unknown)=>typeof v==='string',nullableString=(v:unknown)=>v===null||string(v),bool=(v:unknown)=>typeof v==='boolean';
@@ -149,12 +153,13 @@ function invalidWireFields(key:string,row:unknown):string[]{
  check('pk',positiveId);
  for(const k of ['name','description','units','data','note','MPN','SKU','default_value','choices'])check(k,string);
  for(const k of ['active','virtual','trackable','is_template','assembly','component','enabled','checkbox','structural','external','exclude_from_stock','in_stock','is_building'])check(k,bool);
- for(const k of ['part','template','model_id','status','manufacturer','supplier'])check(k,positiveId);
+ for(const k of ['part','template','parameter_template','model_id','status','manufacturer','supplier'])check(k,positiveId);
  for(const k of ['parent','location','category','selectionlist','supplier_part','purchase_order','sales_order','owner','customer','belongs_to','consumed_by'])check(k,nullableId);
- for(const k of ['quantity','allocated','child_items','installed_items'])check(k,decimal);
+ for(const k of ['quantity','allocated'])check(k,api===232?v=>{try{legacyStockDecimal(v);return true}catch{return false}}:decimal);
+ for(const k of ['child_items','installed_items'])check(k,decimal);
  for(const k of ['IPN','batch','serial','packaging','expiry_date','link','attachment','comment','model_type'])check(k,nullableString);
  for(const k of ['manufacturer','supplier'])if(key===k+'-parts')check(k+'_detail',v=>obj(v)&&String(v.pk)===String(row[k])&&typeof v.name==='string'&&!!v.name.trim());
- if(key==='category-bindings')check('template_detail',v=>obj(v)&&String(v.pk)===String(row.template));
+ if(key==='category-bindings'){const k=api===232?'parameter_template':'template';check(k+'_detail',v=>obj(v)&&String(v.pk)===String(row[k]));}
  return bad;
 }
 function statusOnly(r:Result){return {status:r.status,...(r.httpStatus===undefined?{}:{httpStatus:r.httpStatus})}}
@@ -175,22 +180,31 @@ export async function collectInvenTreeEvidence(config:Config,request:typeof fetc
  }
  const url=(p:string,q:Record<string,string>={})=>{const u=new URL(p.slice(1),b);for(const [k,v] of Object.entries(q))u.searchParams.set(k,v);return u};
  const info=await call(url('/api/'),'GET'),data=info.data;
- const version=own(data,'version')==='1.7.4'&&own(data,'apiVersion')===570&&own(data,'server')==='InvenTree'?'target-match':'unverified-or-mismatch';
+ let detected:NativeApiVersion|null=null;
+ try{if(info.status==='ok'&&obj(data))detected=nativeApiVersion(data)}catch{}
+ const api=detected!==null&&(config.expectedApiVersion===undefined||config.expectedApiVersion===detected)?detected:null;
+ const version=api===null?'unverified-or-mismatch':'target-match';
+ const targetApi=config.expectedApiVersion??detected;
+ const target=targetApi===232?'InvenTree 0.16.7 / API 232':targetApi===570?'InvenTree 1.7.4 / API 570':'Unsupported or unverified InvenTree version';
  // /api/ itself allows anonymous access; separately check an authenticated endpoint.
  const auth=await call(url('/api/user/me/'),'GET');
  const authenticated=auth.status==='ok'&&obj(auth.data)&&((typeof auth.data.pk==='number'&&Number.isSafeInteger(auth.data.pk)&&auth.data.pk>0)||(typeof auth.data.id==='number'&&Number.isSafeInteger(auth.data.id)&&auth.data.id>0));
  const schemaResponse=await call(url('/api/schema/',{format:'json'}),'GET',16*1024*1024);let schema:ReturnType<typeof inspectInvenTreeContract>|null=null;
- try{if(schemaResponse.status==='ok')schema=inspectInvenTreeContract(schemaResponse.data)}catch{}
+ // A schema with an explicit conflicting info.version is not valid evidence for this dialect.
+ const declaredVersion=own(own(schemaResponse.data,'info'),'version');
+ const schemaVersion=api===null?'unverified':declaredVersion===undefined?'not-declared':declaredVersion===String(api)||declaredVersion===api?'match':'mismatch';
+ try{if(api!==null&&schemaResponse.status==='ok'&&schemaVersion!=='mismatch')schema=inspectInvenTreeContract(schemaResponse.data,api)}catch{}
  const schemaHash=schema&&schemaResponse.bytes?await hash(schemaResponse.bytes):null;
  const reads:Record<string,Sample>=Object.create(null),options:Record<string,unknown>=Object.create(null);
  // Do not continue into inventory if authenticated identity or schema cannot be checked.
- if(authenticated&&schema){
- for(const r of contractReads){
+ if(authenticated&&schema&&api!==null){
+ for(const r of api===232?contractReads232:contractReads){
   const p=concrete(r.path,ids);if(!p){reads[r.key]={status:'sample-id-required'};continue}
   if(!schema.reads.find(x=>x.key===r.key)?.declared){reads[r.key]={status:'schema-not-declared'};continue}
   const q:Record<string,string>={...r.query,...(r.list?{limit:'1'}:{})};
   if(ids.part&&['manufacturer-parts','supplier-parts','stock-list'].includes(r.key))q.part=ids.part;
-  if(ids.part&&['parameters','attachments'].includes(r.key))q.model_id=ids.part;
+  if(ids.part&&r.key==='parameters')q[api===232?'part':'model_id']=ids.part;
+  if(ids.part&&r.key==='attachments')q.model_id=ids.part;
   const u=url(p,q),first=await call(u,'GET');
   if(first.status!=='ok'){reads[r.key]=statusOnly(first);continue}
   let rows:unknown[],paging='not-applicable';
@@ -208,12 +222,12 @@ export async function collectInvenTreeEvidence(config:Config,request:typeof fetc
     rows.push(...secondPage);paging='two-pages-sampled';
    }
   }else rows=[first.data];
-  const missing=r.fields.filter(k=>rows.some(x=>!obj(x)||!Object.hasOwn(x,k))),invalid=[...new Set(rows.flatMap(x=>invalidWireFields(r.key,x)))];
+  const missing=r.fields.filter(k=>rows.some(x=>!obj(x)||!Object.hasOwn(x,k))),invalid=[...new Set(rows.flatMap(x=>invalidWireFields(r.key,x,api)))];
   // Never confuse an empty collection with evidence of a compatible record.
   const scoped=rows.every(x=>{
    if(!obj(x))return false;
    if(q.model_type&&x.model_type!==q.model_type)return false;
-   if(r.key==='template-list'&&x.model_type!=='part.part'&&x.model_type!==null)return false;
+   if(api===570&&r.key==='template-list'&&x.model_type!=='part.part'&&x.model_type!==null)return false;
    if(q.part&&String(x.part)!==q.part||q.model_id&&String(x.model_id)!==q.model_id)return false;
    if(!r.list&&r.key!=='location-metadata'&&String(x.pk)!==p.split('/').filter(Boolean).at(-1))return false;
    return true;
@@ -221,7 +235,7 @@ export async function collectInvenTreeEvidence(config:Config,request:typeof fetc
   reads[r.key]={status:!rows.length?'empty-unverified':missing.length?'fields-missing':invalid.length?'wire-shape-mismatch':!scoped?'scope-mismatch':'sample-shape-compatible',httpStatus:first.httpStatus,missingFields:missing,invalidFields:invalid,paging};
  }
  const cache=new Map<string,Result>();
- for(const w of contractWrites){
+ for(const w of api===232?contractWrites232:contractWrites){
   const p=concrete(w.path,ids);if(!p){options[w.key]={status:'sample-id-required'};continue}
   if(!schema.writes.find(x=>x.key===w.key)?.declared){options[w.key]={status:'schema-not-declared'};continue}
   let result=cache.get(p);if(!result){result=await call(url(p),'OPTIONS');cache.set(p,result)}
@@ -230,7 +244,7 @@ export async function collectInvenTreeEvidence(config:Config,request:typeof fetc
   options[w.key]={...statusOnly(result),allowHeader:result.allow?.includes(w.method)??false,actionMethod:method,actionAdvertised:obj(a),patchUsesPutHint:w.method==='PATCH',fieldsAdvertised:obj(a)?w.fields.filter(k=>!k.includes('[]')).every(k=>Object.hasOwn(a,k)&&own(a[k],'read_only')!==true):false,writeVerified:false};
  }
  }
- return {target:'InvenTree 1.7.4 / API 570',version,versionProbe:statusOnly(info),authenticatedRead:authenticated,authProbe:statusOnly(auth),schema:{...statusOnly(schemaResponse),sha256:schemaHash,contract:schema},reads,options,actualWriteVerified:false as const,writeEnabled:false as const,runtimeAcceptanceRequired:true as const};
+ return {target,apiVersion:api,version,versionProbe:statusOnly(info),authenticatedRead:authenticated,authProbe:statusOnly(auth),schema:{...statusOnly(schemaResponse),version: schemaVersion,sha256:schemaHash,contract:schema},reads,options,actualWriteVerified:false as const,writeEnabled:false as const,runtimeAcceptanceRequired:true as const};
 }
 function pageShapeForNext(data:unknown,count:number):unknown[]|undefined{
  if(!obj(data)||data.count!==count||!Array.isArray(data.results)||data.results.length!==1||count<2||data.next!==null&&typeof data.next!=='string'||count===2&&data.next!==null||count>2&&!data.next)return;
