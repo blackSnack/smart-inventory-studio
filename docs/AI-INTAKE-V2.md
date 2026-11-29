@@ -9,3 +9,7 @@
 - LCSC 官方搜索入口：https://www.lcsc.com/search?q=C3019961&type=1；官方授权 API https://www.lcsc.com/docs/openapi/index.html，未配置商户授权，第一版仅使用可点击搜索入口及现有 Gateway 资料建议，不直接调用未授权 API。ZXing 0.21.3 及其依赖锁定；由既有 CI npm ci 核实包完整性，不修改宿主开发环境。
 
 - Packaging examples reviewed: structured LCSC QR envelope (`pc`, `pm`, `qty`) and simple model/package + quantity suffix (`PCS`), including rotated foreground labels. Synthetic regression cases only; original photos, actual customer order numbers and full decoded payloads are not committed. Unmapped category retains literal package; no forced substitution into unrelated categories. Catalog extension remains governed separately.
+
+## Gateway follow-up (#159)
+- Gateway live intake retains original multi-package evidence while reviewing one candidate; explicit return discards only unsaved current review, not upstream writes. Switching resets field confirmations and match state. Explicit cancel aborts the current recognition/match request and discards late results.
+- Gateway photo review exposes **unverified parameter suggestions** separately from manual source review. No suggestion is automatically adopted; model URLs are not shown as evidence. Actual external retrieval remains BLOCKED until an authorized provider with a reviewed retrieval/evidence contract is configured. The official LCSC search is only a human-navigation link. Datasheet/image URLs entered by a human use the existing reviewed source-link operation, not a downloaded attachment or claimed verified retrieval.
