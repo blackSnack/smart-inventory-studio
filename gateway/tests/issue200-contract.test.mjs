@@ -15,11 +15,11 @@ const posts=['association-baseline','photo-intake/recognize','photo-intake/match
 
 async function gateway(t,inv,ai){
   const dir=await mkdtemp(join(tmpdir(),'studio-issue200-'));
-  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let server;
+  t.after(async()=>{if(server){server.closeAllConnections();if(server.listening)await new Promise(resolve=>server.close(resolve))}await rm(dir,{recursive:true,force:true})});
   const configPath=join(dir,'config.json');
   await writeFile(configPath,JSON.stringify({host:'127.0.0.1',port:8443,dataDir:'./data',tls:{mode:'local-ca'}}));
-  const config=await loadConfig(configPath),server=await createGateway(config,{webRoot:null});
-  t.after(async()=>{server.closeAllConnections();if(server.listening)await new Promise(resolve=>server.close(resolve))});
+  const config=await loadConfig(configPath);server=await createGateway(config,{webRoot:null});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
   const port=server.address().port,origin='https://127.0.0.1:'+port,ca=await readFile(join(config.dataDir,'tls','root-ca.crt'));
   let session={};const evidence=[];
@@ -150,7 +150,7 @@ for(const api of [232,570])test('issue200 API '+api+' independent HTTPS contract
       assert.deepEqual(inv.snapshot(),initial);
       const approval={preparationSha256:prep.preparationSha256,disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
       const path='native/'+input.id+'/execute';
-      assert.equal((await g.call(path,{method:'POST',body:{approval:{...approval,writeAuthorized:false},disposableConfirmed:true}})).status,403);
+      error(await g.call(path,{method:'POST',body:{approval:{...approval,writeAuthorized:false},disposableConfirmed:true}}),400,'INVALID_APPROVAL');
       assert.deepEqual(inv.snapshot(),initial);
       const body={approval,disposableConfirmed:true};
       const executed=success(await g.call(path,{method:'POST',body}));
