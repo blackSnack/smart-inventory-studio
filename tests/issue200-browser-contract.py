@@ -382,6 +382,29 @@ def run_case(chromium, api, case):
             evidence["journal"] = {"state": result["state"], "result": result["result"]}
             page.get_by_text("Fixture rating", exact=True).wait_for()
             evidence["ui"] = {"createdTemplateVisible": True}
+        elif case == "DEF-03":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="新元件 / 批量建档", exact=True).click()
+            page.get_by_label("分类", exact=True).select_option("12")
+            queued = [{"IPN": "FIX-BATCH-0", "name": "Fixture part 0"},
+                      {"IPN": "FIX-BATCH-1", "name": "Fixture part 1"}]
+            for row in queued:
+                page.get_by_label("新 IPN").fill(row["IPN"])
+                page.get_by_label("元件名称").fill(row["name"])
+                page.get_by_role("button", name="加入批量建档").click()
+            evidence["operation"] = {"kind": "batch-create-parts", "categoryId": 12,
+                                      "parts": queued}
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            first = approve_operation(page, origin)
+            second = approve_operation(page, origin, next_item=True)
+            evidence["response"] = {"httpStatus": second["httpStatus"], "executions": 2}
+            evidence["journal"] = [{"state": first["state"], "result": first["result"]},
+                                   {"state": second["state"], "result": second["result"]}]
+            assert page.get_by_text("FIX-BATCH-0 · Fixture part 0", exact=True).count() == 0
+            assert page.get_by_text("FIX-BATCH-1 · Fixture part 1", exact=True).count() == 0
+            evidence["ui"] = {"queueCleared": True, "createdParts": 2}
         elif case == "DEF-06":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
