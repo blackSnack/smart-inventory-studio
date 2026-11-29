@@ -597,6 +597,27 @@ def run_case(chromium, api, case):
             assert all(x["body"]["items"][0].get("merge", False) is False for x in writes)
             assert sorted((x["pk"], x["location"], str(x["quantity"])) for x in after["state"]["stock"]) == [
                 (9, 3, "5"), (10, 3, "7")]
+        elif case == "DEF-01":
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["path"] == "/api/part/category/" and writes[0]["status"] == 201
+            assert writes[0]["body"] == {"name": "Fixture components", "parent": 1, "description": ""}
+            assert after["state"]["categories"][-1] == {
+                "pk": 12, "name": "Fixture components", "parent": 1,
+                "description": "", "structural": False}
+        elif case == "DEF-02":
+            template_path = "/api/part/parameter/template/" if api == 232 else "/api/parameter/template/"
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["path"] == template_path and writes[0]["status"] == 201
+            body = writes[0]["body"]
+            assert body["name"] == "Fixture rating" and body["units"] == "V"
+            assert after["state"]["templates"][-1]["pk"] == 6
+        elif case == "DEF-03":
+            assert len(writes) == 2 and all(x["method"] == "POST" and x["path"] == "/api/part/"
+                                            and x["status"] == 201 for x in writes)
+            assert [x["body"]["IPN"] for x in writes] == ["FIX-BATCH-0", "FIX-BATCH-1"]
+            assert [x["body"]["name"] for x in writes] == ["Fixture part 0", "Fixture part 1"]
+            assert [x["body"]["category"] for x in writes] == [12, 12]
+            assert len(after["state"]["parts"]) == 3 and after["state"]["stock"] == before["state"]["stock"]
         elif case == "DEF-06":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
@@ -637,7 +658,11 @@ def run_case(chromium, api, case):
                                      "quantity": str(x["quantity"]), "batch": x.get("batch"),
                                      "parent": x.get("parent")}
                                     for x in after["state"]["stock"]]
-        if case == "DEF-06":
+        if case == "DEF-01":
+            evidence["readback"] = after["state"]["categories"]
+        if case == "DEF-02":
+            evidence["readback"] = after["state"]["templates"]
+        if case in ("DEF-03", "DEF-06"):
             evidence["readback"] = [{"pk": x["pk"], "IPN": x["IPN"], "name": x["name"],
                                      "category": x["category"], "description": x.get("description", "")}
                                     for x in after["state"]["parts"]]
