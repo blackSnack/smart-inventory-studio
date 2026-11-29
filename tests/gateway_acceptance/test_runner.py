@@ -1,0 +1,115 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from runner import (BASELINE, CHECKS, REQUIRED, Blocked, Registry, baseline_evidence,
+                    report, verify_matrix)
+
+
+def valid(ctx):
+    for stage in CHECKS:
+        ctx.equal(stage, 0, 0)
+    ctx.observe("gateway", "GET", "/api/v1/parts", 200)
+    ctx.observe("upstream", "GET", "/api/part/", 200)
+
+
+class RunnerTests(unittest.TestCase):
+    def run_report(self, registry, **kwargs):
+        with tempfile.TemporaryDirectory() as work:
+            out = Path(work) / "report"
+            result = report(registry, out, **kwargs)
+            self.assertEqual(json.loads((out / "report.json").read_text()), result)
+            self.assertTrue((out / "report.md").exists())
+            return result
+
+    def test_matrix(self):
+        verify_matrix()
+        self.assertEqual(len(REQUIRED), 42)
+
+    def test_missing_and_filtered_never_accept(self):
+        registry = Registry()
+        registry.add("GW-01", 570, valid)
+        full = self.run_report(registry)
+        self.assertEqual(full["counts"], {"PASS": 1, "FAIL": 0, "BLOCKED": 0, "NOT RUN": 83})
+        self.assertFalse(full["softwareAccepted"])
+        subset = self.run_report(registry, cases=["GW-01"], versions=[570])
+        self.assertEqual(subset["scope"], "subset")
+        self.assertFalse(subset["softwareAccepted"])
+        self.assertEqual(sum(r["reason"] == "filtered" for r in subset["cases"]), 83)
+
+    def test_wrong_request_and_state_fail(self):
+        for stage in ("requests", "state"):
+            registry = Registry()
+            def wrong(ctx):
+                ctx.equal(stage, 10, 11)
+            registry.add("GW-01", 232, wrong)
+            result = self.run_report(registry)
+            self.assertEqual(result["counts"]["FAIL"], 1)
+            self.assertFalse(result["softwareAccepted"])
+
+    def test_missing_checks_and_duplicate(self):
+        registry = Registry()
+        registry.add("GW-01", 232, lambda ctx: None)
+        with self.assertRaises(ValueError):
+            registry.add("GW-01", 232, valid)
+        self.assertEqual(self.run_report(registry)["counts"]["FAIL"], 1)
+
+    def test_cleanup_and_isolation(self):
+        registry = Registry()
+        paths, cleaned = [], []
+        def blocked(ctx):
+            paths.append(ctx.directory)
+            ctx.stack.callback(cleaned.append, ctx.version)
+            raise Blocked("secret-token")
+        def broken_cleanup(ctx):
+            paths.append(ctx.directory)
+            valid(ctx)
+            def cleanup():
+                raise RuntimeError("secret-token")
+            ctx.stack.callback(cleanup)
+        registry.add("GW-01", 232, blocked)
+        registry.add("GW-01", 570, broken_cleanup)
+        result = self.run_report(registry)
+        self.assertEqual(result["counts"]["BLOCKED"], 1)
+        self.assertEqual(result["counts"]["FAIL"], 1)
+        self.assertEqual(cleaned, [232])
+        self.assertNotEqual(*paths)
+        self.assertTrue(all(not p.exists() for p in paths))
+        self.assertNotIn("secret-token", json.dumps(result))
+
+    def test_redaction(self):
+        registry = Registry()
+        def unsafe(ctx):
+            ctx.equal("requests", {"token-secret": "Bearer abc"}, {"token-secret": "wrong"})
+        registry.add("GW-01", 232, unsafe)
+        result = self.run_report(registry)
+        self.assertNotIn("token-secret", json.dumps(result))
+        self.assertNotIn("Bearer abc", json.dumps(result))
+
+    def test_all_registered_gate(self):
+        registry = Registry()
+        for case in REQUIRED:
+            for version in (232, 570):
+                registry.add(case, version, valid)
+        self.assertTrue(self.run_report(registry)["softwareAccepted"])
+        self.assertFalse(self.run_report(registry, versions=[570])["softwareAccepted"])
+
+    def test_baseline_requires_all_and_success_exit(self):
+        lines = []
+        for case in BASELINE:
+            lines += ["CASE BEGIN " + case, "CASE PASS " + json.dumps(
+                {"case": case, "apiVersion": 570, "gateway": [], "upstream": [],
+                 "inventoryWrites": 0})]
+        lines.append("CASE SUMMARY " + json.dumps({"suitePassed": True, "passed": list(BASELINE),
+                      "notPassed": [], "activeAtFailure": None}))
+        self.assertTrue(baseline_evidence("\n".join(lines), 0)["suitePassed"])
+        self.assertFalse(baseline_evidence("\n".join(lines), 1)["suitePassed"])
+        self.assertFalse(baseline_evidence("\n".join(lines[2:]), 0)["suitePassed"])
+        self.assertFalse(baseline_evidence("", 0)["suitePassed"])
+        result = self.run_report(Registry(), baseline=baseline_evidence("\n".join(lines), 0))
+        self.assertFalse(result["softwareAccepted"])
+        self.assertEqual(result["counts"]["NOT RUN"], 84)
+
+
+if __name__ == "__main__":
+    unittest.main()
