@@ -325,9 +325,9 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="元件", exact=True).click()
             page.get_by_role("button", name="新元件 / 批量建档", exact=True).click()
             page.get_by_label("分类", exact=True).select_option("12")
-            csv = ('PN,Name,description\\nR-01,Existing,\\nDUP,Duplicate,\\n'
-                   'DUP,Duplicate again,\\nNO-NAME,,\\nFIX-CSV-1,CSV accepted,"a,b"\\n'
-                   'FIX-CSV-2,CSV not selected,\\nFAIL-LOOKUP,Unknown,')
+            csv = ('PN,Name,description\nR-01,Existing,\nDUP,Duplicate,\n'
+                   'DUP,Duplicate again,\nNO-NAME,,\nFIX-CSV-1,CSV accepted,"a,b"\n'
+                   'FIX-CSV-2,CSV not selected,\nFAIL-LOOKUP,Unknown,')
             def preview():
                 page.get_by_role("button", name="导入 CSV 批量建档").click()
                 page.get_by_label("真实批量 CSV 内容").fill(csv)
@@ -378,7 +378,7 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="新元件 / 批量建档", exact=True).click()
             page.get_by_label("分类", exact=True).select_option("12")
             page.get_by_role("button", name="导入 CSV 批量建档").click()
-            page.get_by_label("真实批量 CSV 内容").fill("ipn,name\\nFIX-CSV-1,CSV accepted")
+            page.get_by_label("真实批量 CSV 内容").fill("ipn,name\nFIX-CSV-1,CSV accepted")
             page.get_by_role("button", name="映射 CSV 字段").click()
             page.get_by_role("button", name="查询真实 IPN 并预览").click()
             page.get_by_text("已有 IPN", exact=True).wait_for()
