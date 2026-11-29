@@ -22,6 +22,8 @@ for path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
 parts=[part]; definition_writes=[]
 schema['paths']['/api/stock/']['post']={}
 schema['paths']['/api/stock/transfer/']={'post':{}}
+schema['paths']['/api/stock/merge/']={'post':{}}
+merges=[]
 schema['paths']['/api/stock/location/{id}/']={'patch':{}}
 schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
 metadata={'unrelated':'preserve'}; metadata_writes=[]
@@ -45,6 +47,9 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
             elif path.startswith('/api/part/category/') and path.split('/')[-2].isdigit():data=next(x for x in categories if str(x['pk'])==path.split('/')[-2])
             elif path.startswith('/api/part/') and path.split('/')[-2].isdigit():data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
+            elif path.startswith('/api/metadata/stockitem/'):data={'metadata':{}}
+            elif path=='/api/stock/test/' or path=='/api/note/':data=[]
+            elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
             elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
             elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
             elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
@@ -64,6 +69,13 @@ class Fixture(BaseHTTPRequestHandler):
             if self.path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
                 rows={'/api/part/':parts,'/api/part/category/':categories,'/api/parameter/template/':templates}[self.path]
                 row={'pk':max(x['pk'] for x in rows)+1,**body};rows.append(row);definition_writes.append((self.path,body));self.reply(row,201);return
+            if self.path=='/api/stock/merge/':
+                assert body['allow_mismatched_suppliers'] is False and body['allow_mismatched_status'] is False
+                from decimal import Decimal
+                keep=next(x for x in stocks if x['pk']==body['items'][0]['item'])
+                removed=[x['item'] for x in body['items'][1:]]
+                keep['quantity']=str(Decimal(keep['quantity'])+sum(Decimal(x['quantity']) for x in stocks if x['pk'] in removed))
+                assert keep['location']==body['location'];stocks[:]=[x for x in stocks if x['pk'] not in removed];merges.append(body);self.reply(body,201);return
             if self.path=='/api/stock/transfer/':
                 assert len(body['items'])==1 and body['items'][0]['merge'] is False
                 move=body['items'][0];item=next(x for x in stocks if x['pk']==move['pk'])
@@ -351,12 +363,45 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert len(compartments)==2 and compartments[0]['width']==compartments[1]['width'] and compartments[1]['height']==2*compartments[0]['height']
             assert [b['locationId'] for b in saved['leafBindings']]==['2','3']
             assert len(transfers)==2
+            # Distinct ordinary stock with matching batch; earlier split lineage is deliberately not merged.
+            stocks.extend([{'pk':201,'part':42,'location':2,'quantity':'4','batch':'M1','serial':None,'status':10,**lifecycle},{'pk':202,'part':42,'location':3,'quantity':'6','batch':'M1','serial':None,'status':10,**lifecycle}])
+            page.get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('dialog',name='返回库存？').get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('button',name='A-02 (3) 查看库存').click()
+            dialog=page.get_by_role('dialog',name='库位库存详情')
+            dialog.get_by_text('库存 #202 · 6 件',exact=True).locator('../..').get_by_role('button',name='合并库存',exact=True).click()
+            expect(page.get_by_label('合并候选库位')).to_have_value('3')
+            page.get_by_role('button',name='读取合并候选库存').click()
+            expect(page.get_by_label('合并候选库存',exact=True)).to_have_value('202')
+            page.get_by_role('button',name='设为保留条目').click()
+            page.get_by_label('合并候选库位').select_option('2')
+            page.get_by_role('button',name='读取合并候选库存').click()
+            page.get_by_label('合并候选库存',exact=True).select_option('201')
+            page.get_by_role('button',name='加入待合并条目').click()
+            page.get_by_text('合并后库存 #202 · 10 件',exact=True).wait_for()
+            assert page.get_by_role('button',name='读取基线并生成审核').is_disabled()
+            page.get_by_label('已确认实物归并',exact=False).check()
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
+                page.get_by_role('button',name='读取基线并生成审核').click()
+            assert prep.value.ok,prep.value.text()
+            page.get_by_role('heading',name='本次变更审核').wait_for()
+            assert not merges
+            for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                page.get_by_label(label,exact=False).check()
+            page.get_by_role('button',name='确认执行本项').click()
+            page.get_by_text('本项已读回验证。',exact=True).wait_for()
+            assert merges==[{'items':[{'item':202},{'item':201}],'location':3,'allow_mismatched_suppliers':False,'allow_mismatched_status':False}]
+            assert not any(x['pk']==201 for x in stocks) and next(x for x in stocks if x['pk']==202)['quantity']=='10'
+            page.get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('button',name='A-02 (3) 查看库存').click()
+            page.get_by_role('dialog',name='库位库存详情').get_by_text('库存 #202 · 10 件',exact=True).wait_for()
+            page.get_by_role('dialog',name='库位库存详情').get_by_role('button',name='关闭').click()
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
             assert not upstream_errors,upstream_errors
             browser.close()
-        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, whole transfer, partial split, cabinet ratio preview/undo/redo/merge and reviewed metadata readback; synthetic only.')
+        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, category/template creation, batch part creation, whole transfer, partial split, cabinet ratio/undo/redo/merge, reviewed metadata, standalone stock merge and exact readback; synthetic only.')
     finally:
         if public:public.shutdown();public.server_close()
         proc.terminate()

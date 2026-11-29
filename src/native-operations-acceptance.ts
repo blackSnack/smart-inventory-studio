@@ -10,6 +10,7 @@ import {IsolatedCategoryAssociationTransport,planIsolatedAssociation} from './is
 import {IsolatedLocationCreateTransport} from './isolated-location-create.js';
 import {IsolatedLocationTransport} from './isolated-location-transport.js';
 import {IsolatedStockTransferTransport} from './isolated-stock-transfer.js';
+import {NativeStockMergeTransport,hydrateNativeStockMerge} from './native-stock-merge.js';
 import {InvenTreeReadProvider} from './domain.js';
 import {InvenTreeReadAdapter} from './inventory-provider.js';
 import {snapshotKey} from './approved-snapshot.js';
@@ -18,7 +19,7 @@ import type {ScalarTypeReview} from './inventree-association-read.js';
 import type {FixtureEvidenceStore} from './fixture-operation-evidence.js';
 import type {Operation,OperationTransport} from './operation-journal.js';
 
-const kinds=['create-category','create-parameter-template','associate-category-template','create-location','rename-location','update-location-metadata','transfer-stock'] as const;
+const kinds=['create-category','create-parameter-template','associate-category-template','create-location','rename-location','update-location-metadata','transfer-stock','merge-stock'] as const;
 type Kind=typeof kinds[number];
 type Wire={method:'POST'|'PATCH';path:string;body:unknown};
 type ReadTrace={path:string;sha256:string};
@@ -55,10 +56,12 @@ function wirePath(op:Operation,legacy=false):{method:'POST'|'PATCH';path:string}
  case 'rename-location':return {method:'PATCH',path:'/api/stock/location/'+id(p.locationId)+'/'};
  case 'update-location-metadata':return {method:'PATCH',path:legacy?'/api/stock/location/'+id(p.locationId)+'/metadata/':'/api/metadata/stocklocation/'+id(p.locationId)+'/'};
  case 'transfer-stock':return {method:'POST',path:'/api/stock/transfer/'};
+ case 'merge-stock':return {method:'POST',path:'/api/stock/merge/'};
  default:throw Error('unsupported local write');
  }
 }
-function allowedRead(path:string){
+function allowedRead(path:string,op:Operation){
+ if(op.kind==='merge-stock'&&/^\/api\/(?:stock\/(?:test\/|[1-9][0-9]*\/(?:metadata\/)?)|metadata\/stockitem\/[1-9][0-9]*\/|attachment\/|note\/)$/.test(path))return true;
  return /^\/api\/(?:|user\/me\/|schema\/|part\/category\/|part\/category\/parameters\/|(?:part\/)?parameter\/template\/|stock\/|stock\/location\/(?:[1-9][0-9]*\/(?:metadata\/)?)?|metadata\/stocklocation\/[1-9][0-9]*\/)$/.test(path);
 }
 async function bounded(r:Response,limit:number){
@@ -84,6 +87,7 @@ async function adapter(ctx:LocalOperationContext,operation:Operation,evidence:Ad
  case 'create-location':return IsolatedLocationCreateTransport.openLocalAcceptance(ctx,evidence);
  case 'rename-location':case 'update-location-metadata':return IsolatedLocationTransport.openLocalAcceptance(ctx);
  case 'transfer-stock':return IsolatedStockTransferTransport.openLocalAcceptance(ctx,evidence);
+ case 'merge-stock':return NativeStockMergeTransport.openLocalAcceptance(ctx,evidence);
  default:throw Error('unsupported adapter');
  }
 }
@@ -100,7 +104,7 @@ async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>
   const keys=op.kind==='create-category'?['pk','name','description','parent','structural']:ctx.apiVersion===232?['pk','name','description','units','checkbox','choices']:['pk','name','description','units','model_type','enabled','checkbox','choices','selectionlist'];
   return {rows:sortRows(rows.map(x=>{const r=obj(x);if(keys.some(k=>!Object.hasOwn(r,k)))throw Error('incomplete definition evidence');return Object.fromEntries(keys.map(k=>[k,r[k]]))}))};
  }
- if(['create-location','rename-location','update-location-metadata','transfer-stock'].includes(op.kind)){
+ if(['create-location','rename-location','update-location-metadata','transfer-stock','merge-stock'].includes(op.kind)){
   const rows=sortRows((await new InvenTreeReadAdapter(ctx.base,ctx.token,ctx.request).getLocations()).map(r=>({...r})));
   if(op.kind==='rename-location'||op.kind==='update-location-metadata'){
    const retiring=op.kind==='update-location-metadata'&&Array.isArray(op.payload.retiringLocationIds)?op.payload.retiringLocationIds.map(id):[];
@@ -146,7 +150,7 @@ export class NativeOperationsAcceptance{
    if(typeof input!=='string'&&!(input instanceof URL))throw Error('invalid local request');
    const u=new URL(input,this.base),method=init?.method??'GET';
    if(u.origin!==this.base.origin||u.username||u.password||u.hash||++count>20000)throw Error('unsafe native request scope');
-   if(method==='GET'){if(!allowedRead(u.pathname))throw Error('unsupported local read');}
+   if(method==='GET'){if(!allowedRead(u.pathname,op))throw Error('unsupported local read');}
    else{
     const expected=wirePath(op,apiVersion===232);
     if(wire||u.search||method!==expected.method||u.pathname!==expected.path||typeof init?.body!=='string')throw Error('unexpected local mutation');
@@ -177,6 +181,7 @@ export class NativeOperationsAcceptance{
   assertNativeTarget(this.production,actorId,schemaSha256);return {actorId,schemaSha256,...(api===232?{apiVersion:232 as const}:{})};
  }
  private async hydrate(ctx:LocalOperationContext,op:Operation):Promise<Operation>{
+  if(op.kind==='merge-stock')return hydrateNativeStockMerge(ctx,op);
   if(op.kind==='transfer-stock'){
    const p=op.payload,source=id(p.sourceId),target=id(p.targetId);if(source===target)throw Error('invalid transfer locations');
    const read=new InvenTreeReadProvider(ctx.base,ctx.token,ctx.request);
