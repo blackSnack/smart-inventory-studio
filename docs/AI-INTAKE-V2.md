@@ -9,3 +9,15 @@
 - LCSC 官方搜索入口：https://www.lcsc.com/search?q=C3019961&type=1；官方授权 API https://www.lcsc.com/docs/openapi/index.html，未配置商户授权，第一版仅使用可点击搜索入口及现有 Gateway 资料建议，不直接调用未授权 API。ZXing 0.21.3 及其依赖锁定；由既有 CI npm ci 核实包完整性，不修改宿主开发环境。
 
 - Packaging examples reviewed: structured LCSC QR envelope (`pc`, `pm`, `qty`) and simple model/package + quantity suffix (`PCS`), including rotated foreground labels. Synthetic regression cases only; original photos, actual customer order numbers and full decoded payloads are not committed. Unmapped category retains literal package; no forced substitution into unrelated categories. Catalog extension remains governed separately.
+
+## Dual-version Gateway browser verification
+
+The synthetic browser smoke now accepts `STUDIO_INVENTREE_API_VERSION=232` or `570`. The API 232 fixture reports the exact InvenTree 0.16.7/API 232 version and uses the legacy parameter template/value paths (`/api/part/parameter/template/`, `/api/part/parameter/`), `parameter_template` category relation, `part` parameter owner, and `/api/stock/location/{id}/metadata/` route. API 570 remains the default and retains its separate modern paths and relation fields. The same packaged-mode PWA and real Gateway HTTPS server are exercised; only the upstream service and AI provider are synthetic loopback fixtures.
+
+Run API 232 from a prepared build with `STUDIO_PAGES_DIST` set to the built Pages PWA:
+
+```sh
+STUDIO_INVENTREE_API_VERSION=232 STUDIO_PAGES_DIST=/path/to/pages-dist python tests/gateway-browser-smoke.py
+```
+
+The API 232 workflow runs the complete existing 13-case browser smoke plus AI-02/03/04/05/06/08 slices. These AI slices assert their actual UI interactions and state/readback in the test process; they are not yet independent full acceptance-runner registrations. Cancellation now also waits for the synthetic upstream's deliberately late response and verifies that no stale draft or match appears and no inventory mutation occurs. This is software-only evidence: it does not validate a real InvenTree service, a real AI provider, actual packaging photos, or mobile device behavior. API 232 and API 570 evidence must remain separate; neither implies the other passed.
