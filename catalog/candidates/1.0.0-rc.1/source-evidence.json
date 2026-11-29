@@ -1,0 +1,508 @@
+{
+  "catalogVersion": "1.0.0-rc.1",
+  "catalogSha256": "3a66e893d490ce3e54d82d94ecb958942e88015f51cc6359d674eadb5daf2ecb",
+  "scope": "public product vocabulary only; no source or semantic freeze approval",
+  "fieldPairs": [
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "package",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Package designation",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "polarity",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Unidirectional/bidirectional classification",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "tvs_standoff_voltage",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Reverse stand-off voltage",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "tvs_breakdown_at_test_current",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Breakdown voltage; test current not displayed",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "tvs_clamping_at_pulse",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Clamping voltage; pulse conditions not paired explicitly with value",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "tvs_peak_pulse_current",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Peak pulse current with waveform",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "tvs_peak_pulse_power",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Peak pulse dissipation with waveform",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "reverse_leakage_at_voltage",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Reverse leakage current; reverse voltage condition missing",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "diode.tvs",
+      "fieldKey": "operating_temperature",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C151254.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Temperature range; junction/ambient distinction requires review",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "package",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Package designation",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "opto_input_type",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Input kind",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "opto_output_type",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Phototransistor output",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "channel_count",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Channel count",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "opto_ctr_conditions",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "CTR range; exact bin and test conditions require datasheet",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "opto_isolation_voltage",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "RMS isolation rating; duration and test standard require review",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "opto_rise_time",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Rise time and load/current conditions",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "opto_fall_time",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Fall time; conditions require confirmation",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "forward_voltage_at_current",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Forward voltage; test current not paired in table",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "vce_sat_at_current",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Saturation voltage with test currents",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "isolator.optocoupler.phototransistor",
+      "fieldKey": "power_dissipation",
+      "sourceUrl": "https://www.lcsc.com/product-detail/Transistor-Output-Optocoupler_GOODWORK-PC817B_C3025163.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Total dissipation; temperature derating not displayed",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "package",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Package designation",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "switching_topology",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Buck topology",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "regulator_output_type",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Fixed output designation",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "regulator_output_count",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Number of outputs",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "switch_integration",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Internal switch",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "supply_voltage_range",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Operating input range, not absolute maximum",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "output_voltage_nominal",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Fixed output voltage",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "output_voltage_range",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "proposed-not-observed",
+      "note": "Category-level proposal only; not demonstrated in this product listing.",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "output_current",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Output current capability, thermal and input conditions require review",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "switching_frequency",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Switching frequency; tolerance and operating conditions require review",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "quiescent_current_conditions",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Quiescent current; operating/standby mode requires review",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "regulator.switching",
+      "fieldKey": "operating_temperature",
+      "sourceUrl": "https://www.lcsc.com/product-detail/dc-dc-converters_texas-instruments-lm2596s-5-0-nopb_C116713.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Junction temperature range",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "package",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Package designation",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "led_emission_color",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Emitted color",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "led_lens_color",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Lens tint",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "led_wavelength_range",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Wavelength interval",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "led_peak_wavelength",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Peak wavelength",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "led_luminous_intensity",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Intensity interval",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "led_viewing_angle",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Viewing angle",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "led_forward_current_conditions",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Forward current; test versus maximum role requires review",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "forward_voltage_at_current",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Forward voltage range; current condition requires review",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "led.indicator",
+      "fieldKey": "operating_temperature",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C375446.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Temperature range",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "package",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Package designation",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "fuse_type",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Surface-mount single-use fuse classification",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "rated_current",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Rated current",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "fuse_dc_voltage_rating",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "DC voltage rating",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "rated_ac_voltage",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "proposed-not-observed",
+      "note": "Category-level proposal only; not demonstrated in this product listing.",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "fuse_interrupt_rating",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Interrupt rating with DC voltage",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "fuse_melting_i2t",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "vocabulary-observed",
+      "note": "Melting I²t listing value lacks explicit unit",
+      "reviewed": false
+    },
+    {
+      "categoryKey": "protection.fuse",
+      "fieldKey": "operating_temperature",
+      "sourceUrl": "https://www.lcsc.com/product-detail/C41398696.html",
+      "locator": "Product specifications",
+      "observedDate": "2026-11-29",
+      "status": "proposed-not-observed",
+      "note": "Category-level proposal only; not demonstrated in this product listing.",
+      "reviewed": false
+    }
+  ],
+  "productionApproval": false
+}

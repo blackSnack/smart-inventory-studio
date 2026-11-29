@@ -17,7 +17,10 @@ try{
  const diff=read(new URL('diff.json',dir));
  for(const k of ['baseline','candidate','addedCategories','addedFields'])if(JSON.stringify(diff[k])!==JSON.stringify(audit[k]))throw Error('stale candidate diff');
  if([...diff.annotatedFields].sort().join(',')!==[...audit.annotatedFields].sort().join(',')||diff.candidateSha256!==candidate.hash||diff.baselineSha256!==base.hash||diff.privateCoverage!==null||diff.productionApproval!==false)throw Error('stale candidate diff');
- const result={version:candidate.catalog.catalogVersion,byteSha256:candidate.hash,logicalSha256:await nativeCatalogHash(candidate.catalog),...audit,privateCoverage:null,freezeStatus:'BLOCKED',requiresIndependentSourceReview:true};
+ const ledger=read(new URL('source-evidence.json',dir));
+ const expected=candidate.catalog.categories.filter(c=>audit.addedCategories.includes(c.key)).flatMap(c=>c.parameters.map(k=>c.key+'/'+k)).sort();
+ if(ledger.catalogVersion!==candidate.catalog.catalogVersion||ledger.catalogSha256!==candidate.hash||ledger.productionApproval!==false||!Array.isArray(ledger.fieldPairs)||JSON.stringify(ledger.fieldPairs.map(p=>p.categoryKey+'/'+p.fieldKey).sort())!==JSON.stringify(expected)||ledger.fieldPairs.some(p=>p.reviewed!==false||!['vocabulary-observed','proposed-not-observed'].includes(p.status)||p.sourceUrl!==candidate.catalog.categories.find(c=>c.key===p.categoryKey)?.source.url))throw Error('invalid candidate source ledger');
+ const result={version:candidate.catalog.catalogVersion,byteSha256:candidate.hash,logicalSha256:await nativeCatalogHash(candidate.catalog),...audit,publicVocabularyPairs:ledger.fieldPairs.length,publicVocabularyObserved:ledger.fieldPairs.filter(p=>p.status==='vocabulary-observed').length,independentFieldReviews:0,privateCoverage:null,freezeStatus:'BLOCKED',requiresIndependentSourceReview:true};
  const args=process.argv.slice(2);
  if(args.length){
   if(args.length!==2||!['--coverage','--freeze-review'].includes(args[0])||statSync(args[1]).size>32*1024*1024)throw Error('explicit private review or coverage file required');
