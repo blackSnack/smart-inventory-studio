@@ -1,6 +1,6 @@
 import {nativeApiVersion,parameterPath,type NativeApiVersion} from './native-api-version.js';
 import {readNativeStockByLocation} from './native-legacy-stock.js';
-import {authorizeProductionNativeTarget,authorizedNativeBase,assertNativeTarget,nativeCatalogHash,type ProductionNativeTarget} from './native-production-authorization.js';
+import {authorizeProductionNativeTarget,authorizedNativeBase,assertNativeTarget,nativeCatalogHash,productionStockMergeAuthorized,type ProductionNativeTarget} from './native-production-authorization.js';
 // Browser workflows use the same native runners as the CLI; production requires the separate verified-target gate.
 import {NativeReceiptAcceptance,nativeReceiptPreparationHash,type NativeReceiptEvidence} from './native-receipt-acceptance.js';
 import {NativePartCreateAcceptance,nativePartPreparationHash} from './native-part-create-acceptance.js';
@@ -55,6 +55,7 @@ const result=(status:NativeWorkResult['status'],reason:string):NativeWorkResult=
 export class BrowserNativeWorkflow{
  readonly scope:string;readonly mode:'disposable'|'production';readonly productionEvidenceSha256?:string;private catalog:Catalog;private api?:NativeApiVersion;
  private constructor(private base:URL,private token:string,catalog:Catalog,private catalogHash:string,private request:typeof fetch,private production?:ProductionNativeTarget){this.mode=production?'production':'disposable';this.scope=this.mode+':'+base.href;this.productionEvidenceSha256=production?.evidenceSha256;this.catalog=catalog}
+ get stockMergeAllowed(){return this.mode==='disposable'||productionStockMergeAuthorized(this.production)}
  static async open(base:string,token:string,catalog:unknown,request:typeof fetch=fetch){
   const u=localOperationBase(base);if(!token.trim()||/[\r\n]/.test(token))throw Error('isolated token required');
   const c=validateCatalog(structuredClone(catalog));const runner=new BrowserNativeWorkflow(u,token,c,await sha(snapshotKey(c)),request);
