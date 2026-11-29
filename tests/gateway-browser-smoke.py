@@ -9,6 +9,7 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png, response_label, completion
 from gateway_case_evidence import CaseEvidence, PREPARE, EXECUTE
+from gateway_definition_cases import csv_import
 
 case_evidence=CaseEvidence()
 suite_passed=False
@@ -52,6 +53,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path.startswith('/api/metadata/stocklocation/'):data={'metadata':metadata if path.split('/')[-2]=='1' else extra_metadata.get(path.split('/')[-2],{})}
             elif path=='/api/part/category/':data=categories
             elif path=='/api/parameter/template/':data=templates
+            elif path=='/api/part/' and q.get('IPN')==['FAIL-LOOKUP']:self.reply({'error':'synthetic lookup unavailable'},503);return
             elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
             elif path.startswith('/api/part/category/') and path.split('/')[-2].isdigit():data=next(x for x in categories if str(x['pk'])==path.split('/')[-2])
             elif path.startswith('/api/part/') and path.split('/')[-2].isdigit():data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
@@ -308,6 +310,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert page.get_by_text('FIX-BATCH-0 · Fixture part 0',exact=True).count()==0
             assert page.get_by_text('FIX-BATCH-1 · Fixture part 1',exact=True).count()==0
             case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/part/'),('GET','/api/part/42/|/api/part/[0-9]+/')],inventory_writes=2)
+            csv_import(page,origin,case_evidence,definition_writes,parts,stocks,approve_definition)
             def transfer(stock_id,quantity,split):
                 case_evidence.begin('STOCK-03' if split else 'STOCK-02')
                 page.get_by_role('button',name='返回库存',exact=True).click()

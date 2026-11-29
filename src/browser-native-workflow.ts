@@ -14,6 +14,7 @@ import {localOperationBase} from './local-operation-context.js';
 import {snapshotKey} from './approved-snapshot.js';
 import {validateCatalog,type Catalog} from './catalog.js';
 import {InvenTreeReadProvider} from './domain.js';
+import {nativeImportIpnExists} from './native-batch-import.js';
 import {inspectInvenTreeContract} from './inventree-contract-evidence.js';
 import type {Operation} from './operation-journal.js';
 
@@ -90,6 +91,7 @@ export class BrowserNativeWorkflow{
  async resolveQueueItem(item:NativeQueueItem,store:Pick<BrowserWorkStore,'get'>){if(item.kind==='cabinet-transfer'||item.kind==='cabinet-finalize')return resolveNativeLayoutItem(item,this.scope,store,item.kind==='cabinet-finalize'?nativeLocationTree(await this.listChoices('locations')):undefined);return resolveNativeQueueItem(item,this.scope,store)}
  async photoFields(draft:PhotoDraft,categoryId:string){const s=await (await InvenTreeAssociationReader.open(this.base.href,this.token,this.request)).readCandidate(this.scope);return photoInheritanceFields(this.catalog,draft,categoryId,s)}
  async readMetadata(locationId:string){const r=obj((await this.get(this.api===232?'api/stock/location/'+validId(locationId)+'/metadata/':'api/metadata/stocklocation/'+validId(locationId)+'/')).data);return obj(r.metadata)}
+ async partIpnExists(ipn:string){const read=new InvenTreeReadProvider(this.base.href,this.token,this.request);return nativeImportIpnExists(ipn,(path,params)=>read.list(path,params))}
  async searchParts(query:string){if(!query.trim())return [];return new InvenTreeReadProvider(this.base.href,this.token,this.request).searchParts(query.trim())}
  private async verifyPhotoMapping(input:Extract<NativeWorkInput,{kind:'enrichment'}>){
   const m=input.photoMapping;if(!m)return;

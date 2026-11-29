@@ -15,6 +15,7 @@ export class GatewayNativeRunner{
  }
  private contextRead<T>(action:string,extra:object){return this.client.request<T>('/api/v1/native-context/'+action,'POST',{...this.context,scope:this.scope,...extra})}
  async listChoices(kind:Parameters<BrowserNativeWorkflow['listChoices']>[0],locationId?:string){return (await this.contextRead<{items:Awaited<ReturnType<BrowserNativeWorkflow['listChoices']>>}>('choices',{kind,locationId})).items}
+ async partIpnExists(query:string){const r=await this.contextRead<{exists:boolean}>('part-ipn',{query});if(typeof r.exists!=='boolean')throw Error('invalid exact IPN result');return r.exists}
  async searchParts(query:string){return (await this.contextRead<{items:Awaited<ReturnType<BrowserNativeWorkflow['searchParts']>>}>('search',{query})).items}
  async readMetadata(locationId:string){return (await this.contextRead<{metadata:Awaited<ReturnType<BrowserNativeWorkflow['readMetadata']>>}>('metadata',{locationId})).metadata}
  async photoFields(draft:Parameters<BrowserNativeWorkflow['photoFields']>[0],categoryId:string){return (await this.contextRead<{items:Awaited<ReturnType<BrowserNativeWorkflow['photoFields']>>}>('photo-fields',{draft,categoryId})).items}

@@ -8,7 +8,7 @@ import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-clie
 const MAX_BODY=64*1024,MAX_QUEUE_BODY=4*1024*1024,MAX_RESPONSE=16*1024*1024;
 const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
 const operationIdPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|metadata|photo-fields|queue|history))?$/;
+const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|part-ipn|metadata|photo-fields|queue|history))?$/;
 const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}(?:\/(?:execute|recover|stop))?)?$/;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
 const fail=(status,code,message)=>new NativeRouteError(status,code,message);
@@ -107,6 +107,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       if(action!=='open'&&body.scope!==runner.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native target changed');
       if(action==='open')send(res,200,{scope:runner.scope,mode:runner.mode,productionEvidenceSha256:runner.productionEvidenceSha256,...(runner.mode==='production'&&runner.stockMergeAllowed?{productionStockMergeAuthorized:true}:{}),writeEnabled:false});
       else if(action==='choices'&&['categories','templates','locations','stock'].includes(body.kind))send(res,200,{items:await runner.listChoices(body.kind,body.locationId)});
+      else if(action==='part-ipn'&&typeof body.query==='string'&&body.query.length<=100)send(res,200,{exists:await runner.partIpnExists(body.query)});
       else if(action==='search'&&typeof body.query==='string'&&body.query.length<=200)send(res,200,{items:await runner.searchParts(body.query)});
       else if(action==='metadata'&&typeof body.locationId==='string')send(res,200,{metadata:await runner.readMetadata(body.locationId)});
       else if(action==='photo-fields'&&object(body.draft)&&typeof body.categoryId==='string')send(res,200,{items:await runner.photoFields(body.draft,body.categoryId)});
