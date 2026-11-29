@@ -47,7 +47,7 @@ for(const api of [232,570]){
     const barrier=hold(),hit=ai.arm('POST',path,barrier),pending=g.startCall(route,{method:'POST',body:input});
     const rejected=assert.rejects(pending.promise);
     // Attach rejection assertion only when actually cancelling, avoiding an unhandled request error.
-    try{await hit;pending.cancel();await rejected}finally{barrier.release()}
+    try{await hit;pending.cancel();await rejected;await Promise.race([barrier.closed,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('AI upstream did not disconnect on client cancellation')),5000);timer.unref()})])}finally{barrier.release()}
     assert.equal((await post(g,route,input)).status,200);
     assert.equal(inventory.events.length,0);assert.deepEqual(inventory.snapshot(),[initialStock]);
   });
@@ -98,6 +98,7 @@ for(const api of [232,570]){
     assert.equal((await queue('resume')).body.items[0].id,items[1].id);
     assert.equal((await prepare(g,items[2],scope)).status,409);
     assert.notEqual((await queue('stop',{head:items[2].id})).status,200);
+    assert.notEqual((await queue('stop',{head:items[1].id})).status,200);
     assert.equal((await journal(g,items[0].id)).body.state,'verified');
     assert.equal((await journal(g,items[2].id)).status,404);
     assert.equal(inventory.writes().length,2);assert.deepEqual(inventory.snapshot(),after);

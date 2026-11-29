@@ -45,14 +45,14 @@ export async function faultProvider(t,api,kind,options={}){
       event={method,path,query:Object.fromEntries(u.searchParams),body,applied:false,outcome:'pending'};
       events.push(event);
       assert.equal(req.headers.authorization,kind==='ai'?'Bearer synthetic-ai':'Token synthetic-inventory');
-      const rule=rules.find(x=>x.method===method&&x.path===path);
+      const rule=rules.find(x=>x.method===method&&x.path===path&&(!x.action.afterApplied||events.some(e=>e.applied)));
       let action;
       if(rule&&--rule.remaining===0){rules.splice(rules.indexOf(rule),1);action=rule.action;event.fault=action.type;rule.arrived(event)}
       if(action?.type==='status'){event.outcome=action.status;send(res,action.status,{error:'synthetic private diagnostic'});return}
       if(action?.type==='disconnect'){event.outcome='disconnect';req.socket.destroy();return}
       if(action?.type==='json'){event.outcome=200;send(res,200,'{bad json',true);return}
       if(action?.type==='shape'){event.outcome=200;send(res,200,action.value);return}
-      if(action?.type==='hold'){await action.gate;if(res.destroyed){event.outcome='cancelled';return}}
+      if(action?.type==='hold'){res.once('close',action.onClosed);await action.gate;if(res.destroyed){event.outcome='cancelled';return}}
       if(action?.type==='delay'){await delay(action.ms);if(res.destroyed){event.outcome='cancelled';return}}
       let value,status=200;
       if(kind==='ai'){
@@ -111,6 +111,7 @@ export async function faultProvider(t,api,kind,options={}){
         event.applied=true;status=method==='POST'?201:200;
       }
       if(action?.type==='hold-after-apply'){assert.equal(event.applied,true);event.outcome='held-after-apply';action.applied(event);await action.gate;if(res.destroyed){event.outcome='lost-ack';return}}
+      if(action?.type==='bad-ack'){assert.equal(event.applied,true);event.outcome='bad-ack';send(res,201,legacy?{...value,quantity:999}:value.map(x=>({...x,quantity:999})));return}
       if(action?.type==='lost-ack'){assert.equal(event.applied,true);event.outcome='lost-ack';req.socket.destroy();return}
       event.outcome=status;send(res,status,value);
     }catch(error){errors.push(String(error));if(event)event.outcome=400;send(res,400,{error:'fixture rejected'})}
@@ -133,7 +134,7 @@ export function holdAfterApply(){
   const barrier=hold();let applied;const committed=new Promise(resolve=>{applied=resolve});return {...barrier,type:'hold-after-apply',applied,committed};
 }
 export function hold(){
-  let release;const gate=new Promise(resolve=>{release=resolve});return {type:'hold',gate,release};
+  let release,onClosed;const gate=new Promise(resolve=>{release=resolve}),closed=new Promise(resolve=>{onClosed=resolve});return {type:'hold',gate,release,closed,onClosed};
 }
 
 export async function reliabilityGateway(t,inventory,ai){
