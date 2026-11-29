@@ -48,18 +48,18 @@ def _run(ctx):
     actual_final = evidence["readback"]
     actual_lookups = {}
     for row in evidence["inventory"]:
-        if row["method"] == "GET" and row["path"] == "/api/part/" and "IPN" in row["query"]:
-            key = row["query"]["IPN"]
+        if row["method"] == "GET" and row["path"] == "/api/part/" and ("search" in row["query"] or "IPN" in row["query"]):
+            key = row["query"].get("search", row["query"].get("IPN"))
             actual_lookups[key] = {"method": "GET", "path": "/api/part/",
-                                   "query": {"IPN": key}, "status": row["status"]}
+                                   "query": {"search": key}, "status": row["status"]}
     expected_lookups = [
-        {"method": "GET", "path": "/api/part/", "query": {"IPN": "R-01"}, "status": 200},
-        {"method": "GET", "path": "/api/part/", "query": {"IPN": "FIX-CSV-1"}, "status": 200},
-        {"method": "GET", "path": "/api/part/", "query": {"IPN": "FIX-CSV-2"}, "status": 200},
-        {"method": "GET", "path": "/api/part/", "query": {"IPN": "FAIL-LOOKUP"}, "status": 503},
+        {"method": "GET", "path": "/api/part/", "query": {"search": "R-01"}, "status": 200},
+        {"method": "GET", "path": "/api/part/", "query": {"search": "FIX-CSV-1"}, "status": 200},
+        {"method": "GET", "path": "/api/part/", "query": {"search": "FIX-CSV-2"}, "status": 200},
+        {"method": "GET", "path": "/api/part/", "query": {"search": "FAIL-LOOKUP"}, "status": 503},
     ]
     actual_lookup_rows = [actual_lookups[key] for key in sorted(actual_lookups)]
-    expected_lookup_rows = sorted(expected_lookups, key=lambda row: row["query"]["IPN"])
+    expected_lookup_rows = sorted(expected_lookups, key=lambda row: row["query"]["search"])
     actual_writes = evidence["sideEffects"]
     expected_write = {"method": "POST", "path": "/api/part/", "status": 201,
                       "body": PART_BODY, "query": {}}
