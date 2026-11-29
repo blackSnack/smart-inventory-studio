@@ -161,7 +161,7 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     print('CASE SLICE '+json.dumps({'case':'AI-05','apiVersion':api_version,'coverage':'real AI text suggestion and stripped fabricated evidence; verified retrieval BLOCKED','inventoryWrites':0}),flush=True)
 
 
-def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes,api_version=570):
+def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes,categories,association_writes,api_version=570):
     """Continue through the real native prepare/execute path, with synthetic fixtures."""
     from photo_intake_fixture import label_png
     from playwright.sync_api import expect
@@ -271,14 +271,8 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     assert len(writes)==count+2 and len(definition_writes)==definitions
     # Known identity with no association/name/IPN match. Create a separate Partial Part,
     # then resolve its durable acknowledged ID for the subsequent receipt.
-    # A direct compatible template is explicitly part of the synthetic initial fixture.
-    template=next(t for t in templates if t['pk']==5)
-    if api_version==232:
-        relations.append({'pk':1,'category':12,'parameter_template':5,'parameter_template_detail':template})
-    else:
-        relations.append({'pk':1,'category':12,'template':5,'template_detail':template})
     new_label=package('FIX-NEW-AI',11,'New SMD resistor fixture')
-    new_label['rawText']+='\n10kΩ';new_label['parameters']={'resistance':'10kΩ'}
+    new_label['rawText']+='\n10kΩ\n0603';new_label['parameters']={'resistance':'10kΩ','package':'0603'}
     recognize(new_label)
     page.get_by_label('Datasheet 链接',exact=True).fill('http://example.test/invalid')
     page.get_by_role('button',name='全部确认',exact=True).click()
@@ -290,46 +284,75 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     data=match('new','FIX-NEW-AI')
     assert data['result']['ids']==[]
     page.get_by_role('heading',name='未找到关联身份 · 建议新建').wait_for()
-    if data['categoryStatus']=='unmapped':
-        page.get_by_role('button',name='创建缺失分类',exact=True).wait_for()
-        page.get_by_role('button',name='创建缺失参数模板',exact=True).wait_for()
+    assert data['categoryStatus']=='unmapped',data['categoryStatus']
+    page.get_by_role('button',name='创建缺失分类',exact=True).click()
+    page.get_by_label('分类名称',exact=True).fill('贴片电阻')
+    page.get_by_label('描述',exact=True).fill('Synthetic unmapped category fixture')
+    approve(kind='create-category')
+    created_category=categories[-1]
+    assert created_category['name']=='贴片电阻' and created_category['structural'] is False
+    page.get_by_role('button',name='返回库存',exact=True).click()
+    page.get_by_role('button',name='创建缺失参数模板',exact=True).click()
+    page.get_by_label('模板名称',exact=True).fill('Package')
+    page.get_by_label('单位',exact=True).fill('')
+    page.get_by_label('描述',exact=True).fill('Synthetic package parameter')
+    approve(kind='create-parameter-template')
+    created_template=templates[-1]
+    assert created_template['name']=='Package' and created_template.get('units','')==''
+    page.get_by_role('button',name='返回库存',exact=True).click()
+    page.get_by_role('button',name='关联分类与参数模板',exact=True).click()
+    page.get_by_label('真实分类',exact=True).select_option(str(created_category['pk']))
+    page.get_by_label('真实参数模板',exact=True).select_option(str(created_template['pk']))
+    page.get_by_label('标准分类',exact=True).select_option('resistor.smd')
+    page.get_by_label('标准字段',exact=True).select_option('package')
+    approve(kind='associate-category-template')
+    expected_association={'category':created_category['pk'],'parameter_template':created_template['pk'],'default_value':''} if api_version==232 else {'category':created_category['pk'],'template':created_template['pk'],'default_value':''}
+    assert association_writes[-1]==('/api/part/category/parameters/',expected_association)
+    assert relations[-1]['category']==created_category['pk']
+    page.get_by_role('button',name='返回库存',exact=True).click()
     page.get_by_role('button',name='新建元件并入库',exact=True).click()
-    page.get_by_label('分类',exact=True).select_option('12')
+    page.get_by_label('分类',exact=True).select_option(str(created_category['pk']))
     page.get_by_label('新 IPN',exact=True).fill('FIX-NEW-AI')
     page.get_by_label('库位',exact=True).select_option('6')
     page.get_by_role('button',name='确认实际数量',exact=True).click()
     with page.expect_response(lambda r:r.url==origin+'/api/v1/native-context/photo-fields' and r.request.method=='POST') as photo_fields_response:
         page.get_by_role('button',name='读取分类参数映射',exact=True).click()
     photo_fields=photo_fields_response.value.json()['items']
+    package_field=next((x for x in photo_fields if x.get('key')=='package'),None)
     resistance=next((x for x in photo_fields if x.get('key')=='resistance'),None)
-    assert resistance is not None and any(x.get('templateId')=='5' for x in resistance.get('choices',[])), 'synthetic direct category/template association not returned by Gateway photo-fields'
-    page.get_by_label('resistance 继承决定',exact=True).select_option('include')
-    assert page.get_by_label('resistance 继承决定',exact=True).input_value()=='include'
-    # The label's accessible name includes the selected option text, so use a non-exact label match.
+    assert package_field is not None and any(x.get('templateId')==str(created_template['pk']) for x in package_field.get('choices',[])), 'created category/template association not returned by Gateway photo-fields'
+    assert resistance is not None and not resistance.get('choices'), 'unmapped resistance field must remain explicit and unbound'
+    page.get_by_label('package 继承决定',exact=True).select_option('include')
+    assert page.get_by_label('package 继承决定',exact=True).input_value()=='include'
     template_selector=page.get_by_label('直接参数模板')
-    template_selector.select_option('5')
-    assert template_selector.input_value()=='5'
+    template_selector.select_option(str(created_template['pk']))
+    assert template_selector.input_value()==str(created_template['pk'])
     page.get_by_label('已核验来源 HTTPS',exact=True).fill(sheet)
-    page.get_by_label('来源章节 / 表格',exact=True).fill('Synthetic fixture table 1')
+    page.get_by_label('来源章节 / 表格',exact=True).fill('Synthetic package label line')
+    page.get_by_label('resistance 继承决定',exact=True).select_option('omit')
     page.get_by_label('datasheetUrl 继承决定',exact=True).select_option('include')
     page.get_by_label('imageUrl 继承决定',exact=True).select_option('include')
     assert not enrichment_writes
     approve(kind='create-part')
-    assert len(definition_writes)==definitions+1 and len(writes)==count+2
+    assert len(definition_writes)==definitions+3 and len(writes)==count+2
     created=next(p for p in parts if p['IPN']=='FIX-NEW-AI')
-    assert created['category']==12
+    assert created['category']==created_category['pk']
     assert not any(s['part']==created['pk'] for s in stocks)
     pid=created['pk']
-    expected_parameter={'kind':'parameter','partId':str(pid),'ipn':'FIX-NEW-AI','templateId':'5','templateName':'Resistance','units':'Ω','value':'10kΩ','evidence':[{'url':sheet,'locator':'Synthetic fixture table 1'}]}
+    expected_parameter={'kind':'parameter','partId':str(pid),'ipn':'FIX-NEW-AI','templateId':str(created_template['pk']),'templateName':'Package','units':'','value':'0603','evidence':[{'url':sheet,'locator':'Synthetic package label line'}]}
     approve('读取并审核下一项',kind='enrichment',expected_payload=expected_parameter)
-    expected_parameter_write=('/api/part/parameter/',{'part':pid,'template':5,'data':'10kΩ'}) if api_version==232 else ('/api/parameter/',{'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ'})
+    expected_parameter_write=('/api/part/parameter/',{'part':pid,'template':created_template['pk'],'data':'0603'}) if api_version==232 else ('/api/parameter/',{'model_type':'part.part','model_id':pid,'template':created_template['pk'],'data':'0603'})
     assert enrichment_writes==[expected_parameter_write]
     for link,comment in [(sheet,'Reviewed datasheet link'),(image,'Reviewed image link')]:
         approve('读取并审核下一项',kind='enrichment',expected_payload={'kind':'source','partId':str(pid),'ipn':'FIX-NEW-AI','url':link,'comment':comment})
         assert enrichment_writes[-1]==('/api/attachment/',{'model_type':'part','model_id':pid,'link':link,'comment':comment})
     assert len(enrichment_writes)==3 and len(writes)==count+2
-    expected_parameter_row={'pk':1,'part':pid,'template':5,'data':'10kΩ'} if api_version==232 else {'pk':1,'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ','note':''}
+    expected_parameter_row={'pk':1,'part':pid,'template':created_template['pk'],'data':'0603'} if api_version==232 else {'pk':1,'model_type':'part.part','model_id':pid,'template':created_template['pk'],'data':'0603','note':''}
     assert parameters==[expected_parameter_row]
+    template=next(t for t in templates if t['pk']==5)
+    relation_pk=max([x['pk'] for x in relations]+[0])+1
+    if api_version==232:relations.append({'pk':relation_pk,'category':12,'parameter_template':5,'parameter_template_detail':template})
+    else:relations.append({'pk':relation_pk,'category':12,'template':5,'template_detail':template})
     assert [(a['model_id'],a['link'],a['attachment']) for a in attachments]==[(pid,sheet,None),(pid,image,None)]
     prepared=approve('读取并审核下一项',kind='receive-existing-part')
     assert prepared['input']['payload']['partId']==str(created['pk'])
