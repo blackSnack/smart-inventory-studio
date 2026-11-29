@@ -17,6 +17,9 @@ categories=[{'pk':1,'name':'Root','parent':None,'description':'','structural':Tr
 templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','model_type':'part.part','enabled':True,'checkbox':False,'choices':'','selectionlist':None}]
 part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','category':11,'active':True,'trackable':False,'virtual':False}
 schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/','/api/parameter/','/api/parameter/template/','/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']}}
+for path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
+    schema['paths'][path]['post']={}
+parts=[part]; definition_writes=[]
 schema['paths']['/api/stock/']['post']={}
 schema['paths']['/api/stock/transfer/']={'post':{}}
 writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
@@ -35,8 +38,9 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/stock/location/':data=locations
             elif path=='/api/part/category/':data=categories
             elif path=='/api/parameter/template/':data=templates
-            elif path=='/api/part/':data=[part]
-            elif path=='/api/part/42/':data=part
+            elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
+            elif path.startswith('/api/part/category/') and path.split('/')[-2].isdigit():data=next(x for x in categories if str(x['pk'])==path.split('/')[-2])
+            elif path.startswith('/api/part/') and path.split('/')[-2].isdigit():data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
             elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
             elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
             elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
@@ -53,6 +57,9 @@ class Fixture(BaseHTTPRequestHandler):
                 else:self.reply(completion('OK'))
                 return
             assert self.headers.get('Authorization')=='Token synthetic-native'
+            if self.path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
+                rows={'/api/part/':parts,'/api/part/category/':categories,'/api/parameter/template/':templates}[self.path]
+                row={'pk':max(x['pk'] for x in rows)+1,**body};rows.append(row);definition_writes.append((self.path,body));self.reply(row,201);return
             if self.path=='/api/stock/transfer/':
                 assert len(body['items'])==1 and body['items'][0]['merge'] is False
                 move=body['items'][0];item=next(x for x in stocks if x['pk']==move['pk'])
@@ -199,6 +206,50 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('button',name='确认执行本项').click()
             page.get_by_text('本项已读回验证。',exact=True).wait_for()
             assert writes==[{'part':42,'location':2,'quantity':3}]
+            # Definition operations use their normal Part page entries, not the generic acceptance selector.
+            page.get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('button',name='元件',exact=True).click()
+            page.get_by_role('button',name='创建分类',exact=True).click()
+            page.get_by_label('上级分类').select_option('1')
+            page.get_by_label('分类名称').fill('Fixture components')
+            def approve_definition():
+                count=len(definition_writes)
+                with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
+                    page.get_by_role('button',name='读取基线并生成审核').click()
+                assert prep.value.ok,prep.value.text()
+                page.get_by_role('heading',name='本次变更审核').wait_for()
+                assert len(definition_writes)==count
+                assert page.get_by_role('button',name='确认执行本项').is_disabled()
+                for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                    page.get_by_label(label,exact=False).check()
+                page.get_by_role('button',name='确认执行本项').click()
+                page.get_by_text('本项已读回验证。',exact=True).wait_for()
+                assert len(definition_writes)==count+1
+            approve_definition()
+            assert categories[-1]=={'pk':12,'name':'Fixture components','parent':1,'description':'','structural':False}
+            page.get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('button',name='创建参数模板',exact=True).click()
+            page.get_by_label('模板名称').fill('Fixture rating')
+            page.get_by_label('单位').fill('V')
+            approve_definition()
+            assert templates[-1]=={'pk':6,'name':'Fixture rating','units':'V','description':'','checkbox':False,'choices':'','model_type':'part.part','enabled':True,'selectionlist':None}
+            page.get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('button',name='新元件 / 批量建档',exact=True).click()
+            page.get_by_label('分类',exact=True).select_option('12')
+            for i in range(2):
+                page.get_by_label('新 IPN').fill('FIX-BATCH-'+str(i))
+                page.get_by_label('元件名称').fill('Fixture part '+str(i))
+                page.get_by_role('button',name='加入批量建档').click()
+            approve_definition()
+            page.get_by_role('button',name='读取并审核下一项').click()
+            page.get_by_role('heading',name='本次变更审核').wait_for()
+            assert len(definition_writes)==3
+            for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                page.get_by_label(label,exact=False).check()
+            page.get_by_role('button',name='确认执行本项').click()
+            page.get_by_text('本项已读回验证。',exact=True).wait_for()
+            assert len(definition_writes)==4 and [x['IPN'] for x in parts[1:]]==['FIX-BATCH-0','FIX-BATCH-1']
+            assert len(stocks)==2 and len(writes)==1
             def transfer(stock_id,quantity,split):
                 page.get_by_role('button',name='返回库存',exact=True).click()
                 page.get_by_role('button',name='仓储',exact=True).click()
