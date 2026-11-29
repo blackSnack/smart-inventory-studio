@@ -108,9 +108,14 @@ def _run(ctx):
                   for x in e["final"]["parts"]],
         "parameters": e["final"]["parameters"],
         "attachments": e["final"]["attachments"],
+        "relations": e["final"]["relations"],
+        "manufacturerParts": e["final"]["manufacturerParts"],
+        "templates": e["final"]["templates"],
     }
     expected_final = {"stock": initial_stock, "parts": initial_parts,
-                      "parameters": expected_final_parameters, "attachments": [attachment]}
+                      "parameters": expected_final_parameters, "attachments": [attachment],
+                      "relations": [relation], "manufacturerParts": [manufacturer],
+                      "templates": [base_template, rated_template]}
     ctx.equal("initial", expected_initial, actual_initial)
     ctx.equal("operation", {"kind": "ai-enrichment", "partId": 42,
                             "acceptedFields": ["rated_power", "datasheetUrl"],
