@@ -573,6 +573,8 @@ def run_case(chromium, api, case):
             assert not any(p["IPN"] in ("FIX-CSV-2", "DUP", "FAIL-LOOKUP", "NO-NAME")
                            for p in after["state"]["parts"])
             assert after["state"]["stock"] == before["state"]["stock"]
+        elif case == "CAB-05":
+            assert not writes and after["state"] == before["state"]
         elif case == "CAB-01":
             metadata_path = "/api/stock/location/1/metadata/" if api == 232 else "/api/metadata/stocklocation/1/"
             assert len(writes) == 1 and writes[0]["method"] == "PATCH"
@@ -606,7 +608,7 @@ def run_case(chromium, api, case):
             evidence["readback"] = [{"pk": x["pk"], "IPN": x["IPN"], "name": x["name"],
                                      "category": x["category"], "description": x.get("description", "")}
                                     for x in after["state"]["parts"]]
-        if case == "CAB-01":
+        if case in ("CAB-01", "CAB-05"):
             evidence["readback"] = after["state"]["metadata"]
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
