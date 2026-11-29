@@ -382,7 +382,8 @@ def run_case(chromium, api, case):
                                         "status": x["status"], "body": x.get("body")}
                                        for x in writes]
             evidence["readback"] = [{"pk": x["pk"], "part": x["part"], "location": x["location"],
-                                     "quantity": str(x["quantity"]), "parent": x.get("parent")}
+                                     "quantity": str(x["quantity"]), "batch": x.get("batch"),
+                                     "parent": x.get("parent")}
                                     for x in after["state"]["stock"]]
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
