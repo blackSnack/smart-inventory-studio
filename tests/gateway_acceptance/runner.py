@@ -65,7 +65,7 @@ def safe_path(path):
 
 
 def event(method, path, status, count=1):
-    if (method not in METHODS or type(status) is not int or not 100 <= status <= 599
+    if (method not in METHODS or (status is not None and (type(status) is not int or not 100 <= status <= 599))
             or type(count) is not int or count < 1):
         raise ValueError("invalid HTTP evidence")
     return {"method": method, "path": safe_path(path), "status": status, "count": count}
