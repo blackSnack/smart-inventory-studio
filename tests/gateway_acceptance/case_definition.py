@@ -202,12 +202,7 @@ def _run_association(ctx):
                           "templates": [{"pk": 5, "name": "Resistance", "units": "Ω",
                                          "description": "", "checkbox": False, "choices": "",
                                          **({"model_type": "part.part", "enabled": True, "selectionlist": None}
-                                            if ctx.version == 570 else {})},
-                                       *([{"pk": 6, "name": "Rated power", "units": "W",
-                                           "description": "", "checkbox": False, "choices": "",
-                                           **({"model_type": "part.part", "enabled": True, "selectionlist": None}
-                                              if ctx.version == 570 else {})}]
-                                         if False else [])],
+                                            if ctx.version == 570 else {})}],
                           "relations": []},
               {"categories": e["initial"]["categories"], "templates": e["initial"]["templates"],
                "relations": e["initial"]["relations"]})
