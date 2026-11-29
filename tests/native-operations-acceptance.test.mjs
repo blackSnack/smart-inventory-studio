@@ -33,7 +33,7 @@ function fixture(legacy=false){
  const locations=[{pk:1,name:'Cabinet',parent:null,structural:true},{pk:2,name:'A',parent:1,structural:false},{pk:3,name:'B',parent:1,structural:false}].map(x=>legacy?{...x,external:false}:x);
  const metadataPath=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
  const stocks=structuredClone([stock,dest]),writes=[];let metadata={other:4},lost=false,actor=1,ignoreLifecycleFilter=false;
- const schema={openapi:'3.0.3',paths:{'/api/part/category/':{get:{},post:{}},[templatePath]:{get:{},post:{}},'/api/part/category/parameters/':{get:{},post:{}},'/api/stock/location/':{get:{},post:{}},'/api/stock/location/{id}/':{get:{},patch:{}},[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/']:{get:{},patch:{}},'/api/stock/':{get:{}},'/api/stock/transfer/':{post:{}}}};
+ const schema={openapi:'3.0.3',paths:{'/api/part/category/':{get:{},post:{}},[templatePath]:{get:{},post:{}},'/api/part/category/parameters/':{get:{},post:{}},'/api/stock/location/':{get:{},post:{}},'/api/stock/location/{id}/':{get:{},patch:{}},[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/']:{get:{},patch:{}},'/api/stock/':{get:{}},'/api/stock/transfer/':{post:{}},'/api/stock/merge/':{post:{}}}};
  const request=async(u,i={})=>{
   const url=new URL(u),method=i.method??'GET',path=url.pathname;assert.equal(url.origin,'http://127.0.0.1:8123');assert.equal(i.redirect,'error');assert.equal(new Headers(i.headers).get('Authorization'),'Token fixture');
   if(path==='/api/')return Response.json({server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:legacy?232:570});
@@ -45,8 +45,11 @@ function fixture(legacy=false){
    if(path==='/api/part/category/parameters/')return Response.json(relations);
    if(path==='/api/stock/location/')return Response.json(locations);
    if(path===metadataPath)return Response.json({metadata});
-   if(path==='/api/stock/'){let rows=stocks.filter(r=>String(r.location)===url.searchParams.get('location'));if(legacy){const filter=url.searchParams.get('in_stock');if(filter!==null&&!ignoreLifecycleFilter)rows=rows.filter(r=>String(r.in_stock)===filter);rows=rows.map(({in_stock,...r})=>({...r,build:null,quantity:Number(r.quantity),allocated:Number(r.allocated)}))}return Response.json(rows)}
+   if(path==='/api/stock/'){let rows=stocks.filter(r=>(!url.searchParams.has('location')||String(r.location)===url.searchParams.get('location'))&&(!url.searchParams.has('part')||String(r.part)===url.searchParams.get('part')));if(legacy){const filter=url.searchParams.get('in_stock');if(filter!==null&&!ignoreLifecycleFilter)rows=rows.filter(r=>String(r.in_stock)===filter);rows=rows.map(({in_stock,...r})=>({...r,build:null,quantity:Number(r.quantity),allocated:Number(r.allocated)}))}return Response.json(rows)}
    if(/^\/api\/stock\/location\/\d+\/$/.test(path))return Response.json(locations.find(r=>r.pk===Number(path.split('/').at(-2))));
+   if(path==='/api/stock/test/'||path==='/api/attachment/'||path==='/api/note/')return Response.json([]);
+   if(/^\/api\/(?:stock\/\d+\/metadata\/|metadata\/stockitem\/\d+\/)$/.test(path))return Response.json({metadata:{}});
+   if(/^\/api\/stock\/\d+\/$/.test(path)){const item=stocks.find(r=>r.pk===Number(path.split('/').at(-2)));if(!item)return Response.json({}, {status:404});return Response.json({...item,build:null,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:null,delete_on_deplete:true})}
    throw Error('unexpected GET '+path);
   }
   const body=JSON.parse(i.body);writes.push({path,method,body});let result;
@@ -56,6 +59,7 @@ function fixture(legacy=false){
   else if(path==='/api/stock/location/'){result={pk:14+locations.filter(x=>x.pk>=14).length,...body};locations.push(result)}
   else if(/^\/api\/stock\/location\/\d+\/$/.test(path)&&method==='PATCH'){result=locations.find(x=>x.pk===Number(path.split('/').at(-2)));result.name=body.name}
   else if(path===metadataPath&&method==='PATCH'){metadata=body.metadata;result={metadata}}
+  else if(path==='/api/stock/merge/'){const keep=stocks.find(r=>r.pk===body.items[0].item),removed=body.items.slice(1).map(x=>x.item);keep.quantity=(Number(keep.quantity)+stocks.filter(r=>removed.includes(r.pk)).reduce((a,r)=>a+Number(r.quantity),0)).toFixed(4);keep.location=body.location;for(const id of removed)stocks.splice(stocks.findIndex(r=>r.pk===id),1);result=body}
   else if(path==='/api/stock/transfer/'){
    if(legacy)assert.equal(Object.hasOwn(body.items[0],'merge'),false);else assert.equal(body.items[0].merge,false);const item=stocks.find(r=>r.pk===body.items[0].pk);
    const q=Number(body.items[0].quantity),remaining=Number(item.quantity)-q;
@@ -207,3 +211,10 @@ test('232 cabinet rename and metadata preserve stock and unrelated namespace',as
  assert.deepEqual(f.stocks,before);assert.equal(f.metadata.other,4);assert.deepEqual(f.metadata,preview.nextMetadata);
  assert.equal(f.writes[1].path,'/api/stock/location/1/metadata/');
 });
+
+for(const legacy of [false,true])test('standalone merge: exact survivor, quantity, removed IDs and no replay (API '+(legacy?232:570)+')',async t=>{
+ const f=fixture(legacy),e=journal(t);for(const r of f.stocks){r.purchase_order=null;r.batch='B1'}
+ const op={id:'merge',kind:'merge-stock',payload:{physicalConfirmed:true,historyLossConfirmed:true,partId:'42',targetId:'3',items:[{stockItemId:'10',locationId:'3'},{stockItemId:'9',locationId:'2'}]}};
+ const {p}=await run(f,op,e);assert.deepEqual(p.wire.body,{items:[{item:10},{item:9}],location:3,allow_mismatched_suppliers:false,allow_mismatched_status:false});assert.equal(f.stocks.length,1);assert.equal(f.stocks[0].pk,10);assert.equal(f.stocks[0].quantity,'11.2500');
+});
+test('standalone merge refuses mismatch and lost acknowledgement',async t=>{const f=fixture(),e=journal(t);for(const r of f.stocks)r.purchase_order=null;const op={id:'merge',kind:'merge-stock',payload:{physicalConfirmed:true,historyLossConfirmed:true,partId:'42',targetId:'3',items:[{stockItemId:'10',locationId:'3'},{stockItemId:'9',locationId:'2'}]}};await assert.rejects(f.runner.prepare('fixture',op));assert.equal(f.writes.length,0);f.stocks[1].batch='B1';const p=await f.runner.prepare('fixture',op),a=await approval(p);f.lose();assert.equal((await f.runner.execute(p,a,e())).status,'unknown');assert.equal((await f.runner.observe(p,a,e())).status,'unknown');assert.equal(f.writes.length,1);});
