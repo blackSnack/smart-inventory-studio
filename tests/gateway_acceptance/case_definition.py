@@ -183,6 +183,31 @@ def _run_category(ctx):
     _observe_writes(ctx, gateway, writes, expected_gateway, [expected_write])
 
 
+def _run_association(ctx):
+    e = _browser_evidence(ctx, "DEF-04")
+    body = ({"category": 12, "parameter_template": 5, "default_value": ""}
+            if ctx.version == 232 else
+            {"category": 12, "template": 5, "default_value": ""})
+    expected_write = {"method": "POST", "path": "/api/part/category/parameters/",
+                      "status": 201, "body": body, "query": {}}
+    expected_relation = {"pk": 20, **body}
+    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    gateway, actual_gateway, expected_gateway = _gateway_events(e, 1)
+    ctx.equal("initial", {"relations": []}, {"relations": e["initial"]["relations"]})
+    ctx.equal("operation", {"kind": "associate-category-template", "categoryId": 12,
+                            "templateId": 5, "categoryKey": "resistor.smd",
+                            "fieldKey": "resistance"}, e["operation"])
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": [expected_write]},
+              {"gateway": actual_gateway, "upstream": writes})
+    ctx.equal("response", {"httpStatus": 200, "state": "verified", "result": "verified"}, e["response"])
+    ctx.equal("state", [expected_relation], e["final"]["relations"])
+    ctx.equal("journal", {"state": "verified", "result": "verified"}, e["journal"])
+    ctx.equal("readback", [expected_relation], e["readback"])
+    ctx.equal("ui", {"associationVerified": True}, e["ui"])
+    ctx.equal("side_effects", [expected_write], writes)
+    _observe_writes(ctx, gateway, writes, expected_gateway, [expected_write])
+
+
 def _run_template(ctx):
     e = _browser_evidence(ctx, "DEF-02")
     path = "/api/part/parameter/template/" if ctx.version == 232 else "/api/parameter/template/"
@@ -280,5 +305,7 @@ def register(registry):
     registry.add("DEF-02", 570, _run_template)
     registry.add("DEF-03", 232, _run_batch)
     registry.add("DEF-03", 570, _run_batch)
+    registry.add("DEF-04", 232, _run_association)
+    registry.add("DEF-04", 570, _run_association)
     registry.add("DEF-06", 232, _run)
     registry.add("DEF-06", 570, _run)
