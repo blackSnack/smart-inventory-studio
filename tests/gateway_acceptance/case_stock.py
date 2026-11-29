@@ -77,6 +77,24 @@ def _expected(case, api):
             ],
             "executions": 2,
         }
+    if case == "STOCK-07":
+        return {
+            "initial": [
+                {"pk": 9, "part": 42, "location": 2, "quantity": "4", "batch": "B1", "parent": None},
+                {"pk": 10, "part": 42, "location": 3, "quantity": "6", "batch": "B2", "parent": None},
+            ],
+            "operation": {"kind": "merge-stock", "targetId": 3, "survivorId": 10,
+                          "removedIds": [9], "rejectedBecause": "batch-mismatch"},
+            "final": [
+                {"pk": 9, "part": 42, "location": 2, "quantity": "4", "batch": "B1", "parent": None},
+                {"pk": 10, "part": 42, "location": 3, "quantity": "6", "batch": "B2", "parent": None},
+            ],
+            "ui": {"mergeReviewBlocked": True, "alertVisible": True},
+            "writes": [], "executions": 0,
+            "gateway": [{"method": "POST", "path": "/api/v1/native/prepare", "status": 502}],
+            "response": {"httpStatus": 502, "code": "NATIVE_OPERATION_FAILED"},
+            "journal": {"state": "not-created", "writeReserved": False},
+        }
     raise ValueError("unsupported stock case")
 
 
@@ -110,12 +128,13 @@ def _run(ctx, case):
             re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"])
         ):
             gateway.append({"method": row["method"], "path": row["path"], "status": row["status"]})
-    expected_gateway = []
-    for _ in range(expected["executions"]):
-        expected_gateway.extend([
-            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
-            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
-        ])
+    expected_gateway = expected.get("gateway", [])
+    if not expected_gateway:
+        for _ in range(expected["executions"]):
+            expected_gateway.extend([
+                {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+                {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+            ])
     actual_gateway_for_compare = [
         {"method": row["method"],
          "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
@@ -135,12 +154,17 @@ def _run(ctx, case):
     ctx.equal("operation", expected["operation"], evidence["operation"])
     ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_upstream},
               {"gateway": actual_gateway_for_compare, "upstream": upstream})
-    ctx.equal("response", {"httpStatus": 200, "executions": expected["executions"]},
-              ({"httpStatus": evidence["response"]["httpStatus"],
-                "executions": evidence["response"].get("executions", 1)}))
+    actual_response = evidence["response"]
+    expected_response = expected.get("response", {"httpStatus": 200, "executions": expected["executions"]})
+    actual_response = ({key: actual_response[key] for key in expected_response}
+                       if "executions" not in expected_response else
+                       {"httpStatus": actual_response["httpStatus"],
+                        "executions": actual_response.get("executions", 1)})
+    ctx.equal("response", expected_response, actual_response)
     ctx.equal("state", expected["final"], actual_final)
-    expected_journal = ([{"state": "verified", "result": "verified"}] * expected["executions"]
-                        if expected["executions"] > 1 else {"state": "verified", "result": "verified"})
+    expected_journal = expected.get("journal",
+        [{"state": "verified", "result": "verified"}] * expected["executions"]
+        if expected["executions"] > 1 else {"state": "verified", "result": "verified"})
     ctx.equal("journal", expected_journal, evidence["journal"])
     ctx.equal("readback", expected["final"], actual_readback)
     ctx.equal("ui", expected["ui"], actual_ui)
