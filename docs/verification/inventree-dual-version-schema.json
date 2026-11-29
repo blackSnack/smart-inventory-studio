@@ -1,0 +1,2374 @@
+{
+  "scope": "Pinned official archived OpenAPI YAML, targeted indentation extraction, not a general YAML parser. Source declarations only; no runtime or write authorization.",
+  "runtimeVerified": false,
+  "writeEnabled": false,
+  "versions": [
+    {
+      "api": 232,
+      "software": "0.16.7",
+      "commit": "01ae6b95d4ba6083b79de63e2615dca9cdfa75f7",
+      "blob": "e42da2e7e576be99f871374318ba925920884684",
+      "url": "https://github.com/inventree/schema/blob/01ae6b95d4ba6083b79de63e2615dca9cdfa75f7/export/232/api.yaml",
+      "characters": 855133,
+      "pathCount": 291,
+      "operations": [
+        {
+          "key": "auth",
+          "method": "GET",
+          "path": "/api/user/me/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "ExendedUser"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "roles",
+          "method": "GET",
+          "path": "/api/user/roles/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Role"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "part-list",
+          "method": "GET",
+          "path": "/api/part/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedPartList"
+          ],
+          "queryNames": [
+            "IPN",
+            "IPN_regex",
+            "active",
+            "ancestor",
+            "assembly",
+            "bom_valid",
+            "component",
+            "convert_from",
+            "created_after",
+            "created_before",
+            "default_location",
+            "depleted_stock",
+            "exclude_tree",
+            "has_ipn",
+            "has_pricing",
+            "has_revisions",
+            "has_stock",
+            "has_units",
+            "in_bom_for",
+            "is_revision",
+            "is_template",
+            "locked",
+            "low_stock",
+            "name_regex",
+            "purchaseable",
+            "revision_of",
+            "salable",
+            "starred",
+            "stock_to_build",
+            "stocktake",
+            "tags_name",
+            "tags_slug",
+            "trackable",
+            "unallocated_stock",
+            "variant_of",
+            "virtual"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "part-detail",
+          "method": "GET",
+          "path": "/api/part/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Part"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "category-list",
+          "method": "GET",
+          "path": "/api/part/category/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedCategoryList"
+          ],
+          "queryNames": [
+            "cascade",
+            "depth",
+            "exclude_tree",
+            "name",
+            "parent",
+            "starred",
+            "structural",
+            "top_level"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "category-detail",
+          "method": "GET",
+          "path": "/api/part/category/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Category"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "template-list",
+          "method": "GET",
+          "path": "/api/part/parameter/template/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedPartParameterTemplateList"
+          ],
+          "queryNames": [
+            "category",
+            "checkbox",
+            "has_choices",
+            "has_units",
+            "name",
+            "part",
+            "units"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "template-detail",
+          "method": "GET",
+          "path": "/api/part/parameter/template/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PartParameterTemplate"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "category-bindings",
+          "method": "GET",
+          "path": "/api/part/category/parameters/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedCategoryParameterTemplateList"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "parameters",
+          "method": "GET",
+          "path": "/api/part/parameter/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedPartParameterList"
+          ],
+          "queryNames": [
+            "part",
+            "template"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "parameter-detail",
+          "method": "GET",
+          "path": "/api/part/parameter/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PartParameter"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "manufacturer-parts",
+          "method": "GET",
+          "path": "/api/company/part/manufacturer/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedManufacturerPartList"
+          ],
+          "queryNames": [
+            "MPN",
+            "manufacturer",
+            "manufacturer_active",
+            "part",
+            "part_active",
+            "tags__name",
+            "tags__slug"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "supplier-parts",
+          "method": "GET",
+          "path": "/api/company/part/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedSupplierPartList"
+          ],
+          "queryNames": [
+            "MPN",
+            "SKU",
+            "active",
+            "manufacturer_part",
+            "part",
+            "part_active",
+            "supplier",
+            "supplier_active",
+            "tags__name",
+            "tags__slug"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "attachments",
+          "method": "GET",
+          "path": "/api/attachment/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedAttachmentList"
+          ],
+          "queryNames": [
+            "is_file",
+            "is_link",
+            "model_id",
+            "model_type",
+            "upload_user"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "attachment-detail",
+          "method": "GET",
+          "path": "/api/attachment/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Attachment"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "stock-list",
+          "method": "GET",
+          "path": "/api/stock/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedStockItemList"
+          ],
+          "queryNames": [
+            "IPN",
+            "IPN_contains",
+            "IPN_regex",
+            "active",
+            "allocated",
+            "ancestor",
+            "assembly",
+            "available",
+            "batch",
+            "batch_regex",
+            "belongs_to",
+            "bom_item",
+            "build",
+            "category",
+            "company",
+            "consumed_by",
+            "customer",
+            "depleted",
+            "expired",
+            "expiry_date_gte",
+            "expiry_date_lte",
+            "external",
+            "has_batch",
+            "has_child_items",
+            "has_installed_items",
+            "has_purchase_price",
+            "in_stock",
+            "installed",
+            "is_building",
+            "manufacturer",
+            "max_stock",
+            "min_stock",
+            "name",
+            "name_contains",
+            "name_regex",
+            "part_tree",
+            "purchase_order",
+            "salable",
+            "sales_order",
+            "sent_to_customer",
+            "serial",
+            "serial_gte",
+            "serial_lte",
+            "serialized",
+            "stale",
+            "status",
+            "supplier",
+            "supplier_part",
+            "tags__name",
+            "tags__slug",
+            "tracked",
+            "updated_after",
+            "updated_before"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "stock-detail",
+          "method": "GET",
+          "path": "/api/stock/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "StockItem"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "location-list",
+          "method": "GET",
+          "path": "/api/stock/location/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedLocationList"
+          ],
+          "queryNames": [
+            "cascade",
+            "depth",
+            "external",
+            "has_location_type",
+            "location_type",
+            "name",
+            "parent",
+            "structural",
+            "top_level"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "location-detail",
+          "method": "GET",
+          "path": "/api/stock/location/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Location"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "location-metadata",
+          "method": "GET",
+          "path": "/api/stock/location/{id}/metadata/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Metadata"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "part-create",
+          "method": "POST",
+          "path": "/api/part/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Part"
+          ],
+          "responseComponentRefs": [
+            "Part"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "category-create",
+          "method": "POST",
+          "path": "/api/part/category/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Category"
+          ],
+          "responseComponentRefs": [
+            "Category"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "category-edit",
+          "method": "PATCH",
+          "path": "/api/part/category/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedCategory"
+          ],
+          "responseComponentRefs": [
+            "Category"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "template-create",
+          "method": "POST",
+          "path": "/api/part/parameter/template/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PartParameterTemplate"
+          ],
+          "responseComponentRefs": [
+            "PartParameterTemplate"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "category-association",
+          "method": "POST",
+          "path": "/api/part/category/parameters/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "CategoryParameterTemplate"
+          ],
+          "responseComponentRefs": [
+            "CategoryParameterTemplate"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "parameter-create",
+          "method": "POST",
+          "path": "/api/part/parameter/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PartParameter"
+          ],
+          "responseComponentRefs": [
+            "PartParameter"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "parameter-update",
+          "method": "PATCH",
+          "path": "/api/part/parameter/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedPartParameter"
+          ],
+          "responseComponentRefs": [
+            "PartParameter"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "source-create",
+          "method": "POST",
+          "path": "/api/attachment/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Attachment"
+          ],
+          "responseComponentRefs": [
+            "Attachment"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "image-attachment-create",
+          "method": "POST",
+          "path": "/api/attachment/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Attachment"
+          ],
+          "responseComponentRefs": [
+            "Attachment"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "stock-create",
+          "method": "POST",
+          "path": "/api/stock/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "StockItem"
+          ],
+          "responseComponentRefs": [
+            "StockItem"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "location-create",
+          "method": "POST",
+          "path": "/api/stock/location/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Location"
+          ],
+          "responseComponentRefs": [
+            "Location"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "location-rename",
+          "method": "PATCH",
+          "path": "/api/stock/location/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedLocation"
+          ],
+          "responseComponentRefs": [
+            "Location"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "metadata-update",
+          "method": "PATCH",
+          "path": "/api/stock/location/{id}/metadata/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedMetadata"
+          ],
+          "responseComponentRefs": [
+            "Metadata"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "stock-transfer",
+          "method": "POST",
+          "path": "/api/stock/transfer/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "StockTransfer"
+          ],
+          "responseComponentRefs": [
+            "StockTransfer"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "stock-record-merge",
+          "method": "POST",
+          "path": "/api/stock/merge/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "StockMerge"
+          ],
+          "responseComponentRefs": [
+            "StockMerge"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "part-image-update",
+          "method": "PATCH",
+          "path": "/api/part/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedPart"
+          ],
+          "responseComponentRefs": [
+            "Part"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        }
+      ],
+      "components": {
+        "Part": {
+          "properties": [
+            "active",
+            "assembly",
+            "barcode_hash",
+            "category",
+            "category_name",
+            "component",
+            "creation_date",
+            "creation_user",
+            "default_expiry",
+            "default_location",
+            "default_supplier",
+            "description",
+            "full_name",
+            "image",
+            "remote_image",
+            "existing_image",
+            "IPN",
+            "is_template",
+            "keywords",
+            "last_stocktake",
+            "link",
+            "locked",
+            "minimum_stock",
+            "name",
+            "pk",
+            "purchaseable",
+            "revision",
+            "revision_of",
+            "revision_count",
+            "salable",
+            "starred",
+            "thumbnail",
+            "trackable",
+            "units",
+            "variant_of",
+            "virtual",
+            "pricing_min",
+            "pricing_max",
+            "pricing_updated",
+            "responsible",
+            "allocated_to_build_orders",
+            "allocated_to_sales_orders",
+            "building",
+            "category_default_location",
+            "in_stock",
+            "ordering",
+            "required_for_build_orders",
+            "required_for_sales_orders",
+            "stock_item_count",
+            "suppliers",
+            "total_in_stock",
+            "external_stock",
+            "unallocated_stock",
+            "variant_stock",
+            "duplicate",
+            "initial_stock",
+            "initial_supplier",
+            "copy_category_parameters",
+            "tags"
+          ],
+          "required": [
+            "allocated_to_build_orders",
+            "allocated_to_sales_orders",
+            "barcode_hash",
+            "building",
+            "category_default_location",
+            "category_name",
+            "creation_date",
+            "external_stock",
+            "full_name",
+            "in_stock",
+            "minimum_stock",
+            "name",
+            "ordering",
+            "pk",
+            "pricing_max",
+            "pricing_min",
+            "pricing_updated",
+            "required_for_build_orders",
+            "required_for_sales_orders",
+            "revision_count",
+            "starred",
+            "stock_item_count",
+            "suppliers",
+            "thumbnail",
+            "total_in_stock",
+            "unallocated_stock",
+            "variant_stock"
+          ]
+        },
+        "Category": {
+          "properties": [
+            "pk",
+            "name",
+            "description",
+            "default_location",
+            "default_keywords",
+            "level",
+            "parent",
+            "part_count",
+            "subcategories",
+            "pathstring",
+            "starred",
+            "url",
+            "structural",
+            "icon",
+            "parent_default_location"
+          ],
+          "required": [
+            "level",
+            "name",
+            "parent_default_location",
+            "part_count",
+            "pathstring",
+            "pk",
+            "starred",
+            "subcategories",
+            "url"
+          ]
+        },
+        "PartParameterTemplate": {
+          "properties": [
+            "pk",
+            "name",
+            "units",
+            "description",
+            "parts",
+            "checkbox",
+            "choices"
+          ],
+          "required": [
+            "name",
+            "parts",
+            "pk"
+          ]
+        },
+        "PartParameter": {
+          "properties": [
+            "pk",
+            "part",
+            "template",
+            "template_detail",
+            "data",
+            "data_numeric"
+          ],
+          "required": [
+            "data",
+            "part",
+            "pk",
+            "template",
+            "template_detail"
+          ]
+        },
+        "CategoryParameterTemplate": {
+          "properties": [
+            "pk",
+            "category",
+            "category_detail",
+            "parameter_template",
+            "parameter_template_detail",
+            "default_value"
+          ],
+          "required": [
+            "category",
+            "category_detail",
+            "parameter_template",
+            "parameter_template_detail",
+            "pk"
+          ]
+        },
+        "Attachment": {
+          "properties": [
+            "pk",
+            "attachment",
+            "filename",
+            "link",
+            "comment",
+            "upload_date",
+            "upload_user",
+            "user_detail",
+            "file_size",
+            "model_type",
+            "model_id",
+            "tags"
+          ],
+          "required": [
+            "file_size",
+            "model_id",
+            "model_type",
+            "pk",
+            "upload_date",
+            "upload_user",
+            "user_detail"
+          ]
+        },
+        "StockItem": {
+          "properties": [
+            "batch",
+            "belongs_to",
+            "build",
+            "consumed_by",
+            "customer",
+            "delete_on_deplete",
+            "expiry_date",
+            "is_building",
+            "link",
+            "location",
+            "location_name",
+            "notes",
+            "owner",
+            "packaging",
+            "parent",
+            "part",
+            "purchase_order",
+            "purchase_order_reference",
+            "pk",
+            "quantity",
+            "sales_order",
+            "sales_order_reference",
+            "serial",
+            "status",
+            "status_text",
+            "stocktake_date",
+            "supplier_part",
+            "sku",
+            "barcode_hash",
+            "updated",
+            "purchase_price",
+            "purchase_price_currency",
+            "use_pack_size",
+            "allocated",
+            "expired",
+            "installed_items",
+            "child_items",
+            "stale",
+            "tracking_items",
+            "tags"
+          ],
+          "required": [
+            "allocated",
+            "barcode_hash",
+            "child_items",
+            "expired",
+            "installed_items",
+            "location_name",
+            "parent",
+            "part",
+            "pk",
+            "purchase_order_reference",
+            "quantity",
+            "sales_order_reference",
+            "sku",
+            "stale",
+            "status_text",
+            "stocktake_date",
+            "tracking_items",
+            "updated"
+          ]
+        },
+        "Location": {
+          "properties": [
+            "pk",
+            "barcode_hash",
+            "url",
+            "name",
+            "level",
+            "description",
+            "parent",
+            "pathstring",
+            "items",
+            "sublocations",
+            "owner",
+            "icon",
+            "custom_icon",
+            "structural",
+            "external",
+            "location_type",
+            "location_type_detail",
+            "tags"
+          ],
+          "required": [
+            "barcode_hash",
+            "icon",
+            "items",
+            "level",
+            "location_type_detail",
+            "name",
+            "pathstring",
+            "pk",
+            "sublocations",
+            "url"
+          ]
+        },
+        "Metadata": {
+          "properties": [
+            "metadata"
+          ],
+          "required": [
+            "metadata"
+          ]
+        },
+        "PatchedMetadata": {
+          "properties": [
+            "metadata"
+          ],
+          "required": []
+        },
+        "StockAdjustmentItem": {
+          "properties": [
+            "pk",
+            "quantity",
+            "batch",
+            "status",
+            "packaging"
+          ],
+          "required": [
+            "pk",
+            "quantity"
+          ]
+        },
+        "StockTransfer": {
+          "properties": [
+            "items",
+            "notes",
+            "location"
+          ],
+          "required": [
+            "items",
+            "location"
+          ]
+        },
+        "StockMerge": {
+          "properties": [
+            "items",
+            "location",
+            "notes",
+            "allow_mismatched_suppliers",
+            "allow_mismatched_status"
+          ],
+          "required": [
+            "items",
+            "location"
+          ]
+        },
+        "StockMergeItem": {
+          "properties": [
+            "item"
+          ],
+          "required": [
+            "item"
+          ]
+        }
+      }
+    },
+    {
+      "api": 570,
+      "software": "1.7.4",
+      "commit": "87540eb25438cdd6d32461c8b3eccdd67dc95dcc",
+      "blob": "b2a8b52c849e57e4f59bb7af515bcad92a74fe62",
+      "url": "https://github.com/inventree/schema/blob/87540eb25438cdd6d32461c8b3eccdd67dc95dcc/export/570/api.yaml",
+      "characters": 1292468,
+      "pathCount": 326,
+      "operations": [
+        {
+          "key": "auth",
+          "method": "GET",
+          "path": "/api/user/me/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "MeUser"
+          ],
+          "queryNames": [
+            "roles"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "roles",
+          "method": "GET",
+          "path": "/api/user/roles/",
+          "declared": false,
+          "replacement": {
+            "path": "/api/user/me/roles/",
+            "method": "GET",
+            "declared": true,
+            "responseComponentRefs": [
+              "Role"
+            ],
+            "successStatus": [
+              "200"
+            ],
+            "source": "https://github.com/inventree/InvenTree/blob/1.7.4/src/backend/InvenTree/users/api.py"
+          }
+        },
+        {
+          "key": "part-list",
+          "method": "GET",
+          "path": "/api/part/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedPartList"
+          ],
+          "queryNames": [
+            "IPN",
+            "IPN_regex",
+            "active",
+            "ancestor",
+            "assembly",
+            "bom_valid",
+            "cascade",
+            "category",
+            "category_detail",
+            "component",
+            "consumable",
+            "convert_from",
+            "created_after",
+            "created_before",
+            "default_location",
+            "depleted_stock",
+            "exclude_id",
+            "exclude_related",
+            "exclude_tree",
+            "has_ipn",
+            "has_pricing",
+            "has_revisions",
+            "has_stock",
+            "has_units",
+            "high_stock",
+            "in_bom_for",
+            "is_revision",
+            "is_template",
+            "is_variant",
+            "location_detail",
+            "locked",
+            "low_stock",
+            "name_regex",
+            "on_order",
+            "parameters",
+            "path_detail",
+            "price_breaks",
+            "purchaseable",
+            "related",
+            "revision_of",
+            "salable",
+            "starred",
+            "stock_to_build",
+            "tag_name",
+            "tags",
+            "testable",
+            "trackable",
+            "unallocated_stock",
+            "variant_of",
+            "virtual"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "part-detail",
+          "method": "GET",
+          "path": "/api/part/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Part"
+          ],
+          "queryNames": [
+            "category_detail",
+            "location_detail",
+            "parameters",
+            "path_detail",
+            "price_breaks",
+            "tags"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "category-list",
+          "method": "GET",
+          "path": "/api/part/category/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedCategoryList"
+          ],
+          "queryNames": [
+            "cascade",
+            "depth",
+            "exclude_tree",
+            "name",
+            "parent",
+            "path_detail",
+            "starred",
+            "structural",
+            "top_level"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "category-detail",
+          "method": "GET",
+          "path": "/api/part/category/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Category"
+          ],
+          "queryNames": [
+            "path_detail"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "template-list",
+          "method": "GET",
+          "path": "/api/parameter/template/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedParameterTemplateList"
+          ],
+          "queryNames": [
+            "checkbox",
+            "enabled",
+            "exists_for_model",
+            "exists_for_model_id",
+            "exists_for_related_model",
+            "exists_for_related_model_id",
+            "for_model",
+            "has_choices",
+            "has_units",
+            "model_type",
+            "name",
+            "unique",
+            "units"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "template-detail",
+          "method": "GET",
+          "path": "/api/parameter/template/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "ParameterTemplate"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "category-bindings",
+          "method": "GET",
+          "path": "/api/part/category/parameters/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedCategoryParameterTemplateList"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "parameters",
+          "method": "GET",
+          "path": "/api/parameter/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedParameterList"
+          ],
+          "queryNames": [
+            "enabled",
+            "model_id",
+            "model_type",
+            "template",
+            "updated_by"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "parameter-detail",
+          "method": "GET",
+          "path": "/api/parameter/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Parameter"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "manufacturer-parts",
+          "method": "GET",
+          "path": "/api/company/part/manufacturer/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedManufacturerPartList"
+          ],
+          "queryNames": [
+            "MPN",
+            "manufacturer",
+            "manufacturer_active",
+            "manufacturer_detail",
+            "part",
+            "part_active",
+            "part_detail",
+            "pretty",
+            "tag_name",
+            "tags__name",
+            "tags__slug"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "supplier-parts",
+          "method": "GET",
+          "path": "/api/company/part/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedSupplierPartList"
+          ],
+          "queryNames": [
+            "MPN",
+            "SKU",
+            "active",
+            "company",
+            "has_stock",
+            "manufacturer",
+            "manufacturer_detail",
+            "manufacturer_part",
+            "manufacturer_part_detail",
+            "on_order",
+            "part",
+            "part_active",
+            "part_detail",
+            "pretty",
+            "primary",
+            "supplier",
+            "supplier_active",
+            "supplier_detail",
+            "tag_name",
+            "tags__name",
+            "tags__slug"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "attachments",
+          "method": "GET",
+          "path": "/api/attachment/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedAttachmentList"
+          ],
+          "queryNames": [
+            "filename",
+            "has_thumbnail",
+            "is_file",
+            "is_image",
+            "is_link",
+            "model_id",
+            "model_type",
+            "tag_name",
+            "upload_user"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "attachment-detail",
+          "method": "GET",
+          "path": "/api/attachment/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Attachment"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "stock-list",
+          "method": "GET",
+          "path": "/api/stock/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedStockItemList"
+          ],
+          "queryNames": [
+            "IPN",
+            "IPN_contains",
+            "IPN_regex",
+            "active",
+            "allocated",
+            "assembly",
+            "available",
+            "batch",
+            "batch_regex",
+            "belongs_to",
+            "bom_item",
+            "build",
+            "cascade",
+            "category",
+            "company",
+            "consumed",
+            "consumed_by",
+            "created_after",
+            "created_before",
+            "customer",
+            "depleted",
+            "expired",
+            "expiry_after",
+            "expiry_before",
+            "external",
+            "has_batch",
+            "has_child_items",
+            "has_installed_items",
+            "has_purchase_price",
+            "has_stocktake",
+            "in_stock",
+            "include_variants",
+            "installed",
+            "is_building",
+            "location",
+            "location_detail",
+            "manufacturer",
+            "manufacturer_part",
+            "max_stock",
+            "min_stock",
+            "name",
+            "name_contains",
+            "name_regex",
+            "parent",
+            "part",
+            "part_detail",
+            "part_tree",
+            "path_detail",
+            "purchase_order",
+            "salable",
+            "sales_order",
+            "sent_to_customer",
+            "serial",
+            "serial_gte",
+            "serial_lte",
+            "serialized",
+            "stale",
+            "status",
+            "stocktake_after",
+            "stocktake_before",
+            "supplier",
+            "supplier_part",
+            "supplier_part_detail",
+            "tag_name",
+            "tags__name",
+            "tags__slug",
+            "tests",
+            "tracked",
+            "updated_after",
+            "updated_before"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "stock-detail",
+          "method": "GET",
+          "path": "/api/stock/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "StockItem"
+          ],
+          "queryNames": [
+            "location_detail",
+            "part_detail",
+            "path_detail",
+            "supplier_part_detail",
+            "tests"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "location-list",
+          "method": "GET",
+          "path": "/api/stock/location/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "PaginatedLocationList"
+          ],
+          "queryNames": [
+            "cascade",
+            "depth",
+            "external",
+            "has_location_type",
+            "location_type",
+            "name",
+            "parent",
+            "path_detail",
+            "structural",
+            "tag_name",
+            "top_level"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "location-detail",
+          "method": "GET",
+          "path": "/api/stock/location/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Location"
+          ],
+          "queryNames": [
+            "path_detail"
+          ],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "location-metadata",
+          "method": "GET",
+          "path": "/api/metadata/{model}/{id}/",
+          "declared": true,
+          "requestMedia": [],
+          "requestComponentRefs": [],
+          "responseComponentRefs": [
+            "Metadata"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "part-create",
+          "method": "POST",
+          "path": "/api/part/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Part"
+          ],
+          "responseComponentRefs": [
+            "Part"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "category-create",
+          "method": "POST",
+          "path": "/api/part/category/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Category"
+          ],
+          "responseComponentRefs": [
+            "Category"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "category-edit",
+          "method": "PATCH",
+          "path": "/api/part/category/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedCategory"
+          ],
+          "responseComponentRefs": [
+            "Category"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "template-create",
+          "method": "POST",
+          "path": "/api/parameter/template/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "ParameterTemplate"
+          ],
+          "responseComponentRefs": [
+            "ParameterTemplate"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "category-association",
+          "method": "POST",
+          "path": "/api/part/category/parameters/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "CategoryParameterTemplate"
+          ],
+          "responseComponentRefs": [
+            "CategoryParameterTemplate"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "parameter-create",
+          "method": "POST",
+          "path": "/api/parameter/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Parameter"
+          ],
+          "responseComponentRefs": [
+            "Parameter"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "parameter-update",
+          "method": "PATCH",
+          "path": "/api/parameter/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedParameter"
+          ],
+          "responseComponentRefs": [
+            "Parameter"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "source-create",
+          "method": "POST",
+          "path": "/api/attachment/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Attachment"
+          ],
+          "responseComponentRefs": [
+            "Attachment"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "image-attachment-create",
+          "method": "POST",
+          "path": "/api/attachment/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Attachment"
+          ],
+          "responseComponentRefs": [
+            "Attachment"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "stock-create",
+          "method": "POST",
+          "path": "/api/stock/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "StockItem"
+          ],
+          "responseComponentRefs": [
+            "StockItem"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "location-create",
+          "method": "POST",
+          "path": "/api/stock/location/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "Location"
+          ],
+          "responseComponentRefs": [
+            "Location"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "location-rename",
+          "method": "PATCH",
+          "path": "/api/stock/location/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedLocation"
+          ],
+          "responseComponentRefs": [
+            "Location"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "metadata-update",
+          "method": "PATCH",
+          "path": "/api/metadata/{model}/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedMetadata"
+          ],
+          "responseComponentRefs": [
+            "Metadata"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        },
+        {
+          "key": "stock-transfer",
+          "method": "POST",
+          "path": "/api/stock/transfer/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "StockTransfer"
+          ],
+          "responseComponentRefs": [
+            "StockTransfer"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "stock-record-merge",
+          "method": "POST",
+          "path": "/api/stock/merge/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "StockMerge"
+          ],
+          "responseComponentRefs": [
+            "StockMerge"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "201"
+          ]
+        },
+        {
+          "key": "part-image-update",
+          "method": "PATCH",
+          "path": "/api/part/{id}/",
+          "declared": true,
+          "requestMedia": [
+            "application/json",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data"
+          ],
+          "requestComponentRefs": [
+            "PatchedPart"
+          ],
+          "responseComponentRefs": [
+            "Part"
+          ],
+          "queryNames": [],
+          "successStatus": [
+            "200"
+          ]
+        }
+      ],
+      "components": {
+        "Part": {
+          "properties": [
+            "active",
+            "assembly",
+            "barcode_hash",
+            "category",
+            "category_detail",
+            "category_path",
+            "category_name",
+            "component",
+            "creation_date",
+            "creation_user",
+            "default_expiry",
+            "default_location",
+            "default_location_detail",
+            "description",
+            "full_name",
+            "image",
+            "existing_image",
+            "IPN",
+            "is_template",
+            "keywords",
+            "link",
+            "locked",
+            "minimum_stock",
+            "maximum_stock",
+            "name",
+            "parameters",
+            "pk",
+            "purchaseable",
+            "revision",
+            "revision_of",
+            "revision_count",
+            "salable",
+            "starred",
+            "thumbnail",
+            "testable",
+            "trackable",
+            "units",
+            "variant_of",
+            "virtual",
+            "consumable",
+            "pricing_min",
+            "pricing_max",
+            "pricing_updated",
+            "responsible",
+            "price_breaks",
+            "allocated_to_build_orders",
+            "allocated_to_sales_orders",
+            "building",
+            "scheduled_to_build",
+            "category_default_location",
+            "in_stock",
+            "ordering",
+            "required_for_build_orders",
+            "required_for_sales_orders",
+            "stock_item_count",
+            "total_in_stock",
+            "external_stock",
+            "unallocated_stock",
+            "variant_stock",
+            "duplicate",
+            "initial_stock",
+            "initial_supplier",
+            "copy_category_parameters",
+            "tags"
+          ],
+          "required": [
+            "barcode_hash",
+            "category_name",
+            "full_name",
+            "name",
+            "pk",
+            "starred",
+            "thumbnail"
+          ]
+        },
+        "Category": {
+          "properties": [
+            "pk",
+            "name",
+            "description",
+            "default_location",
+            "default_keywords",
+            "level",
+            "parent",
+            "part_count",
+            "subcategories",
+            "pathstring",
+            "path",
+            "starred",
+            "structural",
+            "icon",
+            "parent_default_location",
+            "parameters"
+          ],
+          "required": [
+            "level",
+            "name",
+            "pathstring",
+            "pk",
+            "starred"
+          ]
+        },
+        "CategoryParameterTemplate": {
+          "properties": [
+            "pk",
+            "category",
+            "category_detail",
+            "template",
+            "template_detail",
+            "default_value"
+          ],
+          "required": [
+            "category",
+            "pk",
+            "template",
+            "template_detail"
+          ]
+        },
+        "ParameterTemplate": {
+          "properties": [
+            "pk",
+            "name",
+            "units",
+            "description",
+            "model_type",
+            "checkbox",
+            "choices",
+            "selectionlist",
+            "enabled",
+            "unique"
+          ],
+          "required": [
+            "name",
+            "pk"
+          ]
+        },
+        "Parameter": {
+          "properties": [
+            "pk",
+            "template",
+            "model_type",
+            "model_id",
+            "data",
+            "data_numeric",
+            "note",
+            "updated",
+            "updated_by",
+            "template_detail",
+            "updated_by_detail"
+          ],
+          "required": [
+            "data",
+            "model_id",
+            "pk",
+            "template",
+            "template_detail"
+          ]
+        },
+        "Attachment": {
+          "properties": [
+            "pk",
+            "attachment",
+            "thumbnail",
+            "filename",
+            "link",
+            "comment",
+            "is_image",
+            "upload_date",
+            "upload_user",
+            "user_detail",
+            "file_size",
+            "model_type",
+            "model_id",
+            "tags"
+          ],
+          "required": [
+            "file_size",
+            "is_image",
+            "model_id",
+            "model_type",
+            "pk",
+            "upload_date",
+            "user_detail"
+          ]
+        },
+        "StockItem": {
+          "properties": [
+            "pk",
+            "part",
+            "quantity",
+            "serial",
+            "batch",
+            "location",
+            "belongs_to",
+            "build",
+            "consumed_by",
+            "customer",
+            "delete_on_deplete",
+            "expiry_date",
+            "in_stock",
+            "is_building",
+            "link",
+            "owner",
+            "packaging",
+            "parent",
+            "purchase_order",
+            "purchase_order_reference",
+            "sales_order",
+            "sales_order_reference",
+            "status",
+            "status_text",
+            "status_custom_key",
+            "supplier_part",
+            "SKU",
+            "MPN",
+            "barcode_hash",
+            "creation_date",
+            "stocktake_date",
+            "updated",
+            "purchase_price",
+            "purchase_price_currency",
+            "use_pack_size",
+            "serial_numbers",
+            "duplicate",
+            "allocated",
+            "expired",
+            "installed_items",
+            "child_items",
+            "stale",
+            "location_detail",
+            "location_path",
+            "part_detail",
+            "supplier_part_detail",
+            "tags",
+            "tests"
+          ],
+          "required": [
+            "barcode_hash",
+            "in_stock",
+            "part",
+            "pk",
+            "quantity"
+          ]
+        },
+        "Location": {
+          "properties": [
+            "pk",
+            "barcode_hash",
+            "name",
+            "level",
+            "description",
+            "parent",
+            "pathstring",
+            "path",
+            "items",
+            "sublocations",
+            "owner",
+            "icon",
+            "custom_icon",
+            "structural",
+            "external",
+            "location_type",
+            "location_type_detail",
+            "tags",
+            "parameters"
+          ],
+          "required": [
+            "barcode_hash",
+            "icon",
+            "items",
+            "level",
+            "name",
+            "pathstring",
+            "pk",
+            "sublocations"
+          ]
+        },
+        "Metadata": {
+          "properties": [
+            "metadata"
+          ],
+          "required": [
+            "metadata"
+          ]
+        },
+        "PatchedMetadata": {
+          "properties": [
+            "metadata"
+          ],
+          "required": []
+        },
+        "StockAdjustmentItem": {
+          "properties": [
+            "pk",
+            "quantity",
+            "batch",
+            "status",
+            "packaging",
+            "merge"
+          ],
+          "required": [
+            "pk",
+            "quantity"
+          ]
+        },
+        "StockTransfer": {
+          "properties": [
+            "items",
+            "notes",
+            "location"
+          ],
+          "required": [
+            "items",
+            "location"
+          ]
+        },
+        "StockMerge": {
+          "properties": [
+            "items",
+            "location",
+            "notes",
+            "allow_mismatched_suppliers",
+            "allow_mismatched_status"
+          ],
+          "required": [
+            "items",
+            "location"
+          ]
+        },
+        "StockMergeItem": {
+          "properties": [
+            "item"
+          ],
+          "required": [
+            "item"
+          ]
+        }
+      }
+    }
+  ]
+}
