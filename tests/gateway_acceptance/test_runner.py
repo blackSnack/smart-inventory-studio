@@ -39,6 +39,18 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(subset["softwareAccepted"])
         self.assertEqual(sum(r["reason"] == "filtered" for r in subset["cases"]), 83)
 
+    def test_registered_only_is_not_acceptance(self):
+        registry = Registry()
+        empty = self.run_report(registry, registered_only=True)
+        self.assertEqual(empty["scope"], "registered-only")
+        self.assertEqual(empty["counts"]["NOT RUN"], 84)
+        self.assertFalse(empty["softwareAccepted"])
+        registry.add("GW-01", 570, valid)
+        result = self.run_report(registry, registered_only=True)
+        self.assertEqual(result["counts"]["PASS"], 1)
+        self.assertEqual(len(result["missingRegistrations"]), 83)
+        self.assertFalse(result["softwareAccepted"])
+
     def test_wrong_request_and_state_fail(self):
         for stage in ("requests", "state"):
             registry = Registry()
@@ -133,6 +145,7 @@ class RunnerTests(unittest.TestCase):
                 registry.add(case, version, valid)
         self.assertTrue(self.run_report(registry)["softwareAccepted"])
         self.assertFalse(self.run_report(registry, versions=[570])["softwareAccepted"])
+        self.assertFalse(self.run_report(registry, registered_only=True)["softwareAccepted"])
 
     def test_baseline_requires_all_and_success_exit(self):
         lines = []

@@ -8,9 +8,10 @@ Run from repository root with the existing Python 3.12 test environment:
 - `python tests/gateway_acceptance/runner.py --out artifacts/acceptance-full`
 - `python tests/gateway_acceptance/runner.py --module STOCK --api 232 --out artifacts/stock-232`
 - `python tests/gateway_acceptance/runner.py --case GW-01 --case READ-01 --api 570 --out artifacts/selected`
+- `python tests/gateway_acceptance/runner.py --registered-only --out artifacts/registered` (CI integration only, reports all unregistered items as NOT RUN and never accepts software; empty registry is explicitly NOT RUN).
 - `python tests/gateway_acceptance/runner.py --baseline-only --out artifacts/baseline` (requires the existing React CI Gateway/core and Pages builds, Playwright and STUDIO_PAGES_DIST; executes the original smoke unchanged).
 
-Output directories must be new. Full and filtered commands exit nonzero for selected FAIL/BLOCKED/NOT RUN. The baseline-only exit code reflects the original shared smoke, **not acceptance**. The report always retains the 42 x 2 denominator and the three manual REAL cases. A subset never marks software accepted. Matrix drift is an error.
+Output directories must be new. Full and filtered commands exit nonzero for selected FAIL/BLOCKED/NOT RUN. The baseline-only exit code reflects the original shared smoke, **not acceptance**. Its roster can grow with the existing smoke registry but the 13 original checkpoints may not be dropped. The registered-only mode runs all delivered adapters and fails on any registered FAIL/BLOCKED; unregistered cases remain NOT RUN and fail strict acceptance. The report always retains the 42 x 2 denominator and the three manual REAL cases. A subset never marks software accepted. Matrix drift is an error.
 
 ## Adapter contract for #189/#191/#200/#201
 

@@ -20,9 +20,24 @@ MODULES = {"GW": 3, "READ": 3, "STOCK": 9, "DEF": 7, "CAB": 7,
 REQUIRED = tuple(f"{module}-{i:02}" for module, n in MODULES.items()
                  for i in range(1, n + 1))
 REAL = ("REAL-01", "REAL-02", "REAL-03")
-BASELINE = ("GW-01", "READ-01", "AI-01", "STOCK-01", "DEF-01",
+BASELINE_MINIMUM = ("GW-01", "READ-01", "AI-01", "STOCK-01", "DEF-01",
             "DEF-02", "DEF-03", "STOCK-02", "STOCK-03", "CAB-01",
             "STOCK-04", "STOCK-05", "CAB-02")
+
+
+def shared_smoke_cases():
+    spec = importlib.util.spec_from_file_location(
+        "gateway_case_evidence", ROOT / "tests/gateway_case_evidence.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cases = tuple(mod.BASELINE_CASES)
+    if (len(cases) != len(set(cases)) or not set(BASELINE_MINIMUM) <= set(cases)
+            or not set(cases) <= set(REQUIRED)):
+        raise ValueError("shared smoke case matrix drift")
+    return cases
+
+
+BASELINE = shared_smoke_cases()
 LAYERS = ("gateway", "upstream")
 CHECKS = ("initial", "operation", "requests", "response", "state",
           "journal", "readback", "ui", "side_effects")
@@ -248,7 +263,7 @@ def baseline_evidence(stdout, returncode):
               and summary.get("passed") == list(records)
               and summary.get("notPassed") == []
               and summary.get("activeAtFailure") is None
-              and tuple(begun) == BASELINE and tuple(records) == BASELINE)
+              and tuple(begun) == tuple(records) and set(begun) == set(BASELINE))
     return {"suitePassed": passed, "exitCode": returncode, "cases": [
         records.get(case, {"case": case, "apiVersion": 570,
                           "scope": "shared-smoke-only",
@@ -266,9 +281,9 @@ def run_baseline(screenshot):
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
 
 
-def report(registry, out, *, cases=None, versions=None, baseline=None):
-    selected = set(cases or REQUIRED)
-    selected_versions = set(versions or VERSIONS)
+def report(registry, out, *, cases=None, versions=None, baseline=None, registered_only=False):
+    selected = set(REQUIRED if cases is None else cases)
+    selected_versions = set(VERSIONS if versions is None else versions)
     if not selected <= set(REQUIRED) or not selected_versions <= set(VERSIONS):
         raise ValueError("invalid selection")
     out.mkdir(parents=True, exist_ok=False)
@@ -276,12 +291,13 @@ def report(registry, out, *, cases=None, versions=None, baseline=None):
     for case in REQUIRED:
         for version in VERSIONS:
             key = (case, version)
-            if case not in selected or version not in selected_versions:
+            if (case not in selected or version not in selected_versions
+                    or (registered_only and key not in registry.cases)):
                 rows.append({"case": case, "apiVersion": version, "status": "NOT RUN",
                              "reason": "filtered", "checks": [], "http": {}})
             else:
                 rows.append(execute(case, version, registry.cases.get(key), out))
-    full = cases is None and versions is None
+    full = cases is None and versions is None and not registered_only
     counts = {s: sum(r["status"] == s for r in rows)
               for s in ("PASS", "FAIL", "BLOCKED", "NOT RUN")}
     def env_id(name, pattern):
@@ -297,7 +313,8 @@ def report(registry, out, *, cases=None, versions=None, baseline=None):
     result = {"schemaVersion": 1, "commit": sha,
               "ciRunId": env_id("GITHUB_RUN_ID", r"[0-9]+"),
               "ciRunAttempt": env_id("GITHUB_RUN_ATTEMPT", r"[0-9]+"),
-              "scope": "baseline-only" if baseline is not None else ("full" if full else "subset"),
+              "scope": ("baseline-only" if baseline is not None else
+                        "registered-only" if registered_only else "full" if full else "subset"),
               "counts": counts,
               "softwareAccepted": full and counts["PASS"] == len(REQUIRED) * len(VERSIONS),
               "missingRegistrations": [{"case": r["case"], "apiVersion": r["apiVersion"]}
@@ -327,11 +344,14 @@ def main():
     parser.add_argument("--module", action="append", choices=MODULES)
     parser.add_argument("--api", action="append", type=int, choices=VERSIONS)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--baseline-only", action="store_true",
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--registered-only", action="store_true",
+                       help="CI integration of registered adapters only; never full acceptance")
+    modes.add_argument("--baseline-only", action="store_true",
                         help="run existing shared smoke, not an acceptance gate")
     args = parser.parse_args()
-    if args.baseline_only and (args.case or args.module or args.api):
-        parser.error("baseline-only cannot be filtered")
+    if (args.baseline_only or args.registered_only) and (args.case or args.module or args.api):
+        parser.error("baseline-only and registered-only cannot be filtered")
     verify_matrix()
     registry = Registry()
     discover(registry, Path(__file__).parent)
@@ -349,8 +369,12 @@ def main():
             if screenshot.is_file():
                 shutil.copyfile(screenshot, args.out / screenshot.name)
         return 0 if baseline["suitePassed"] else 1
-    result = report(registry, args.out, cases=selected, versions=args.api)
+    result = report(registry, args.out, cases=selected, versions=args.api,
+                    registered_only=args.registered_only)
     rows = [r for r in result["cases"] if r["reason"] != "filtered"]
+    if args.registered_only and not rows:
+        print("NOT RUN: no independent adapters registered; full acceptance remains false")
+        return 0
     return 0 if rows and all(r["status"] == "PASS" for r in rows) else 1
 
 
