@@ -24,6 +24,12 @@ def snapshot(proc):
     assert line, "fixture host exited before snapshot"
     return json.loads(line)
 
+def mutate_stock(proc):
+    proc.stdin.write("mutate-stock\\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line and json.loads(line).get("mutated") is True, "fixture stock mutation failed"
+
 def configure(page, provider, url, secret):
     panel = page.get_by_role("heading", name=provider, exact=True).locator("..").locator("..")
     panel.get_by_role("button", name="配置连接").click()
