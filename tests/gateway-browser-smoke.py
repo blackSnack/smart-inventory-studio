@@ -487,7 +487,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 page.get_by_label(label,exact=False).check()
             page.get_by_role('button',name='确认执行本项').click()
             page.get_by_text('柜体根库位已验证。请审核格子与实际库位绑定，再保存柜体。',exact=True).wait_for()
-            assert location_writes==[{'name':'Fixture new cabinet','description':'','parent':None,'structural':True,'external':False,'exclude_from_stock':False}]
+            assert location_writes==[{'name':'Fixture new cabinet','description':'','parent':None,'structural':True,'external':False}]
             expect(page.get_by_label('柜体根库位',exact=True)).to_have_value('4')
             expect(page.get_by_label('A-L1-R1-C1 · 1 库位',exact=True)).to_have_value('@new')
             page.get_by_role('button',name='读取库存并分配迁移').click()
