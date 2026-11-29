@@ -14,6 +14,7 @@ export async function listenFixture(t, handler){
       const raw=Buffer.concat(chunks).toString('utf8');
       if(raw) event.body=JSON.parse(raw);
       const [status,data]=await handler(event,req.headers);
+      if(status===0){event.status=null;res.destroy();return;}
       event.status=status;res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));
     }catch(error){
       violations.push({method:event.method,path:event.path,message:error.message});
@@ -43,7 +44,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
-  let fault=null;
+  let fault=null,dropTransferAck=scenario==='STOCK-09';
   const f=await listenFixture(t,(e,headers)=>{
     assert.equal(headers.authorization,'Token synthetic-issue200-inventory');
     const {path,method,query:q,body}=e;
@@ -70,6 +71,7 @@ export async function inventoryFixture(t,api,scenario='default'){
           item.quantity=legacy?remaining:String(remaining);item.child_items=legacy?Number(item.child_items)+1:String(Number(item.child_items)+1);
           stock.push({...item,pk:Math.max(...stock.map(x=>x.pk))+1,parent:item.pk,location:body.location,quantity:legacy?quantity:String(quantity),child_items:legacy?0:'0',build:null});
         }
+        if(dropTransferAck){dropTransferAck=false;return [0,null];}
         return [201,body];
       }
       if(path==='/api/stock/merge/'){
