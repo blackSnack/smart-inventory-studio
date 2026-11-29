@@ -38,7 +38,7 @@ The API 232 and API 570 contracts are intentionally tested separately. The API 2
 - **Expected data change:** exactly one Stock row per approved package; quantity and location correspond to that package only; no Part/definition writes.
 - **Readback/UI:** Gateway re-reads Stock and the selected Part; the UI echoes the resulting quantity/location. The other package remains unchanged.
 - **Evidence:** AI-02 receipt slices plus stock baseline assertions.
-- **Not yet claimed:** concurrent double-submit/idempotency at the photo-match button is a separate pending regression; native operation idempotency is covered by the Gateway reliability suite.
+- **Duplicate request check:** the browser dispatches two synchronous clicks while the synthetic identity upstream is held open; exactly one Gateway `POST /api/v1/photo-intake/match` is permitted. A synchronous in-flight ref guards both recognition and matching. Native operation idempotency remains covered by the Gateway reliability suite.
 
 ### AI-03 — Unbranded Partial Part, missing category/template, explicit mapping
 
