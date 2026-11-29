@@ -321,6 +321,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             decoded={(item['format'],item['raw']) for item in photo_evidence['codes']}
             assert ('qr_code','C123456') in decoded and ('code_128','C123456') in decoded,decoded
             assert photo_evidence['draft'].get('sku')!='C123456','locally decoded raw code must not silently replace the reviewed SKU'
+            page.get_by_text('原始标签文字与编码',exact=True).click()
             page.get_by_text('qr_code：C123456',exact=True).wait_for()
             page.get_by_text('code_128：C123456',exact=True).wait_for()
             assert len(ai_calls)>=2
