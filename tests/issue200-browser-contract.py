@@ -600,7 +600,7 @@ def run_case(chromium, api, case):
         elif case == "DEF-01":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/category/" and writes[0]["status"] == 201
-            assert writes[0]["body"] == {"name": "Fixture components", "parent": 1, "description": ""}
+            assert writes[0]["body"] == {"name": "Fixture components", "parent": 1, "description": "", "structural": False}
             assert after["state"]["categories"][-1] == {
                 "pk": 12, "name": "Fixture components", "parent": 1,
                 "description": "", "structural": False}
