@@ -1182,7 +1182,19 @@
           "key": "roles",
           "method": "GET",
           "path": "/api/user/roles/",
-          "declared": false
+          "declared": false,
+          "replacement": {
+            "path": "/api/user/me/roles/",
+            "method": "GET",
+            "declared": true,
+            "responseComponentRefs": [
+              "Role"
+            ],
+            "successStatus": [
+              "200"
+            ],
+            "source": "https://github.com/inventree/InvenTree/blob/1.7.4/src/backend/InvenTree/users/api.py"
+          }
         },
         {
           "key": "part-list",
