@@ -238,7 +238,12 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     page.get_by_label('新 IPN',exact=True).fill('FIX-NEW-AI')
     page.get_by_label('库位',exact=True).select_option('6')
     page.get_by_role('button',name='确认实际数量',exact=True).click()
-    page.get_by_role('button',name='读取分类参数映射',exact=True).click()
+    with page.expect_response(lambda r:r.url==origin+'/api/v1/native-context/photo-fields' and r.request.method=='POST') as photo_fields_response:
+        page.get_by_role('button',name='读取分类参数映射',exact=True).click()
+    photo_fields=photo_fields_response.value.json()['items']
+    resistance=next((x for x in photo_fields if x.get('key')=='resistance'),None)
+    print('AI PHOTO FIELD FIXTURE '+json.dumps({'categoryId':'12','fieldFound':resistance is not None,'choices':[{'templateId':x.get('templateId'),'templateName':x.get('templateName'),'units':x.get('units')} for x in (resistance or {}).get('choices',[])],'reason':(resistance or {}).get('reason')}),flush=True)
+    assert resistance is not None and any(x.get('templateId')=='5' for x in resistance.get('choices',[])), 'synthetic direct category/template association not returned by Gateway photo-fields'
     page.get_by_label('resistance 继承决定',exact=True).select_option('include')
     page.get_by_label('直接参数模板',exact=True).select_option('5')
     page.get_by_label('已核验来源 HTTPS',exact=True).fill(sheet)
