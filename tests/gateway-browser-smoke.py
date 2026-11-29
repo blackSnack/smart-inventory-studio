@@ -10,14 +10,16 @@ from playwright.sync_api import sync_playwright
 from photo_intake_fixture import label_png, response_label, completion
 
 ROOT=Path(__file__).resolve().parents[1]
-stocks=[{'pk':9,'part':42,'location':2,'quantity':'10','batch':'B1','serial':None,'status':10}]
-locations=[{'pk':1,'name':'Cabinet','parent':None,'structural':True,'external':False},{'pk':2,'name':'A-01','parent':1,'structural':False,'external':False}]
+lifecycle={'supplier_part':None,'purchase_order':None,'sales_order':None,'owner':None,'customer':None,'parent':None,'belongs_to':None,'consumed_by':None,'packaging':'','expiry_date':None,'allocated':'0','in_stock':True,'is_building':False,'child_items':0,'installed_items':0}
+stocks=[{'pk':9,'part':42,'location':2,'quantity':'10','batch':'B1','serial':None,'status':10,**lifecycle}]
+locations=[{'pk':1,'name':'Cabinet','parent':None,'structural':True,'external':False},{'pk':2,'name':'A-01','parent':1,'structural':False,'external':False},{'pk':3,'name':'A-02','parent':1,'structural':False,'external':False}]
 categories=[{'pk':1,'name':'Root','parent':None,'description':'','structural':True},{'pk':11,'name':'Resistors','parent':1,'description':'','structural':False}]
 templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','model_type':'part.part','enabled':True,'checkbox':False,'choices':'','selectionlist':None}]
 part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','category':11,'active':True,'trackable':False,'virtual':False}
 schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/','/api/parameter/','/api/parameter/template/','/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']}}
 schema['paths']['/api/stock/']['post']={}
-writes=[]; ai_calls=[]; upstream_errors=[]
+schema['paths']['/api/stock/transfer/']={'post':{}}
+writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def reply(self,data,status=200):
@@ -50,8 +52,21 @@ class Fixture(BaseHTTPRequestHandler):
                 if isinstance(body['messages'][-1]['content'],list):self.reply(completion(response_label()))
                 else:self.reply(completion('OK'))
                 return
-            assert self.path=='/api/stock/' and self.headers.get('Authorization')=='Token synthetic-native'
-            writes.append(body);row={'pk':100+len(writes),**body,'batch':None,'serial':None,'status':10};stocks.append(row);self.reply([row],201)
+            assert self.headers.get('Authorization')=='Token synthetic-native'
+            if self.path=='/api/stock/transfer/':
+                assert len(body['items'])==1 and body['items'][0]['merge'] is False
+                move=body['items'][0];item=next(x for x in stocks if x['pk']==move['pk'])
+                from decimal import Decimal
+                quantity=Decimal(move['quantity']);remaining=Decimal(item['quantity'])-quantity
+                assert quantity>0 and remaining>=0 and item['location']!=body['location']
+                transfers.append(body)
+                if remaining:
+                    stocks.append({**item,'pk':max(x['pk'] for x in stocks)+1,'parent':item['pk'],'location':body['location'],'quantity':str(quantity),'child_items':0})
+                    item['quantity']=str(remaining);item['child_items']+=1
+                else:item['location']=body['location']
+                self.reply(body,201);return
+            assert self.path=='/api/stock/'
+            writes.append(body);row={'pk':100+len(writes),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply([row],201)
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
 
 with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
@@ -132,6 +147,14 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_label('管理员密码',exact=True).fill('synthetic-admin-password')
             page.get_by_role('button',name='登录 Gateway').click()
             page.get_by_text('已连接 · 只读',exact=True).wait_for()
+            page.get_by_role('button',name='仓储',exact=True).click()
+            assert page.get_by_role('button',name='库存转移 / 拆分',exact=True).is_disabled()
+            page.get_by_role('button',name='A-01 (2) 查看库存').click()
+            location_dialog=page.get_by_role('dialog',name='库位库存详情')
+            location_dialog.get_by_text('库存 #9 · 10 件',exact=True).wait_for()
+            assert location_dialog.get_by_role('button',name='移库 / 拆分').is_disabled()
+            location_dialog.get_by_role('button',name='关闭').click()
+            assert not writes and not transfers
             page.get_by_role('button',name='首页',exact=True).click()
             page.get_by_label('全局库存搜索').fill('R-01')
             page.get_by_role('button',name='搜索',exact=True).click()
@@ -170,12 +193,51 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('button',name='确认执行本项').click()
             page.get_by_text('本项已读回验证。',exact=True).wait_for()
             assert writes==[{'part':42,'location':2,'quantity':3}]
+            def transfer(stock_id,quantity,split):
+                page.get_by_role('button',name='返回库存',exact=True).click()
+                page.get_by_role('button',name='仓储',exact=True).click()
+                page.get_by_role('button',name='A-01 (2) 查看库存').click()
+                dialog=page.get_by_role('dialog',name='库位库存详情')
+                row=dialog.get_by_text('库存 #'+str(stock_id)+' · '+('3' if split else '10')+' 件',exact=True).locator('../..')
+                row.get_by_role('button',name='移库 / 拆分').click()
+                page.get_by_label('来源库位',exact=True).wait_for()
+                assert page.get_by_label('来源库位',exact=True).input_value()=='2'
+                page.get_by_role('button',name='读取库存条目').click()
+                page.wait_for_function("document.querySelector('[aria-label=\\"库存条目\\"]')?.value === "+json.dumps(str(stock_id))+" || Array.from(document.querySelectorAll('select')).some(s=>s.value==="+json.dumps(str(stock_id))+" && s.parentElement.textContent.includes('库存条目'))")
+                page.get_by_label('目标库位',exact=True).select_option('3')
+                page.get_by_label('转移数量',exact=True).fill(quantity)
+                if split:page.get_by_label('确认部分库存拆分',exact=False).check()
+                count=len(transfers)
+                with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
+                    page.get_by_role('button',name='读取基线并生成审核').click()
+                assert prep.value.ok,prep.value.text()
+                page.get_by_role('heading',name='本次变更审核').wait_for()
+                assert len(transfers)==count
+                assert page.get_by_role('button',name='确认执行本项').is_disabled()
+                for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                    page.get_by_label(label,exact=False).check()
+                with page.expect_response(lambda r:r.url.startswith(origin+'/api/v1/native/') and r.url.endswith('/execute') and r.request.method=='POST') as sent:
+                    page.get_by_role('button',name='确认执行本项').click()
+                assert sent.value.ok,sent.value.text()
+                page.get_by_text('本项已读回验证。',exact=True).wait_for()
+                assert len(transfers)==count+1
+                assert transfers[-1]=={'items':[{'pk':stock_id,'quantity':quantity,'merge':False}],'location':3}
+            transfer(9,'10',False)
+            transfer(101,'1',True)
+            assert sorted((x['pk'],x['location'],str(x['quantity']),x['parent']) for x in stocks)==[(9,3,'10',None),(101,2,'2',None),(102,3,'1',101)]
+            page.get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('button',name='仓储',exact=True).click()
+            page.get_by_role('button',name='A-02 (3) 查看库存').click()
+            target=page.get_by_role('dialog',name='库位库存详情')
+            target.get_by_text('库存 #9 · 10 件',exact=True).wait_for()
+            target.get_by_text('库存 #102 · 1 件',exact=True).wait_for()
+            target.get_by_role('button',name='关闭').click()
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
             assert not upstream_errors,upstream_errors
             browser.close()
-        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume and explicitly approved receipt; synthetic only.')
+        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, whole transfer and partial split through contextual stock entry; synthetic only.')
     finally:
         if public:public.shutdown();public.server_close()
         proc.terminate()
