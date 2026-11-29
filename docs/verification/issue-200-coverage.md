@@ -27,28 +27,28 @@ Baseline main: `1cbb1bca5c8361894496a8ecb7fed1afbbb27be0`. Source: `docs/GATEWAY
 | STOCK-05 | 5、7 件选中批量移库；每项审批、两条保留 ID、目标合计 12 | #189 | B | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | STOCK-07 | 超量/负数/零/同库位/重复 ID/混合不兼容批次或分配、谱系、附件；拒绝且零写入 | #189 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | STOCK-08 | 基线改变、第一次写入失败、批量中途失败；停止后续队列、未发送项可取消 | #189 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
-| STOCK-09 | 正式库存合并权限、真实契约证据缺失则阻塞；仅合成授权 profile 测试正式分支，不写真实服务 | #189 #157 | N | Pending; see baseline tests/feature PR | BLOCKED | BLOCKED |
+| STOCK-09 | 正式库存合并权限、真实契约证据缺失则阻塞；仅合成授权 profile 测试正式分支，不写真实服务 | #189 #157 | N | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | DEF-01 | 创建分类，精确 parent、名称及新 ID | #191 | B | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | DEF-02 | 创建参数模板，名称、单位、类型一致 | #191 | B | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | DEF-03 | 批量建立两个独立 IPN，不创建库存；逐项审核 | #191 | B | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | DEF-04 | 关联分类与参数模板，映射确认，已有关联不覆盖 | #191 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | DEF-05 | 单条新元件、重复 IPN、身份冲突、创建后追加库存；失败不生成重复身份 | #191 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
-| DEF-06 | 批量导入预览、无效行、重复行、部分接受、重新打开及逐项确认 | #191 | N | Pending; see baseline tests/feature PR | BLOCKED | BLOCKED |
-| DEF-07 | 分类整理/迁移、制造商与供应商关系新增、重复/冲突；不覆盖未知信息 | #191 | N | Pending; see baseline tests/feature PR | BLOCKED | BLOCKED |
+| DEF-06 | 批量导入预览、无效行、重复行、部分接受、重新打开及逐项确认 | #191 | N | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
+| DEF-07 | 分类整理/迁移、制造商与供应商关系新增、重复/冲突；不覆盖未知信息 | #191 | N | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | CAB-01 | 1:2 上下分隔、撤销/重做、格子合并预览、真实绑定 metadata 保存 | #190 | B | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | CAB-02 | 新建根柜体、叶库位、metadata 绑定；读回真实 ID、初始空库存 | #190 | B | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | CAB-03 | 普通库位新建/重命名、同名冲突；旧 ID/库存保留 | #190 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | CAB-04 | 柜体扩容 2x2→3x3，新增 5 抽屉，旧坐标、ID、库存保留 | #190 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | CAB-05 | 递归 5/7 格、整数比例、非法非矩形合并、未保存取消；草稿不触发写入 | #190 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
-| CAB-06 | 有库存柜体拆分/合并，分配目标、逐项迁移、归档旧叶、最终 metadata；库存守恒、无影响 ID 不变 | #190 | N | Pending; see baseline tests/feature PR | BLOCKED | BLOCKED |
-| CAB-07 | 分配不足/超量/目标未知、写入失败/恢复、重开草稿与最终矩阵读回 | #190 | N | Pending; see baseline tests/feature PR | BLOCKED | BLOCKED |
+| CAB-06 | 有库存柜体拆分/合并，分配目标、逐项迁移、归档旧叶、最终 metadata；库存守恒、无影响 ID 不变 | #190 | N | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
+| CAB-07 | 分配不足/超量/目标未知、写入失败/恢复、重开草稿与最终矩阵读回 | #190 | N | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | AI-01 | 上传合成包装标签；真实 recognize API、AI 图像消息、仅草稿，库存零写入 | #159 | B | multipart, image message and draft-only | NOT RUN | NOT RUN |
 | AI-02 | 字段确认、修改取消确认、条码辅助、匹配已有元件→确认数量→入库读回 | #159 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | AI-03 | 新件/未知/多个候选/身份检索失败；未知不判新，分类映射确认后建档和入库 | #159 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | AI-04 | 裸件与多包装独立选择、数量冲突、补拍/取消、两件分别完成 | #159 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | AI-05 | AI 文本 enrichment、真实商品检索、来源证据与冲突、AI 不能直接写 | #159 | P | text draft; retrieval not supported | NOT RUN | NOT RUN |
 | AI-06 | 选定资料链接、参数模板和来源位置，逐字段审核、写入读回 | #191 #159 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
-| AI-07 | 图片/Datasheet 检索、人工审核来源及许可、关联写入、读回，恶意 URL/无效文件拒绝 | #159 | N | Pending; see baseline tests/feature PR | BLOCKED | BLOCKED |
+| AI-07 | 图片/Datasheet 检索、人工审核来源及许可、关联写入、读回，恶意 URL/无效文件拒绝 | #159 | N | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
 | AI-08 | AI 超时/错误 JSON/401/429/取消，错误不冒充空结果、不触发库存写入 | #159 | P | 401/429/malformed; timeout/cancel pending | NOT RUN | NOT RUN |
 | ERR-01 | 审核前取消、权限拒绝、重复点击、同一 ID 重复请求、两客户端并发；零或恰好一次写入 | #192 | P | approval rejection, exact once and replay; concurrency pending | NOT RUN | NOT RUN |
 | ERR-02 | 上游写入后 ACK 丢失、Gateway 进程重启、SQLite 恢复、仅读回不重发；未知与冲突明确 | #192 | P | Pending; see baseline tests/feature PR | NOT RUN | NOT RUN |
@@ -60,10 +60,10 @@ Baseline main: `1cbb1bca5c8361894496a8ecb7fed1afbbb27be0`. Source: `docs/GATEWAY
 
 | API | PASS | FAIL | BLOCKED | NOT RUN | Total |
 |---|---:|---:|---:|---:|---:|
-| 232 | 0 | 0 | 6 | 36 | 42 |
-| 570 | 0 | 0 | 6 | 36 | 42 |
+| 232 | 0 | 0 | 0 | 42 | 42 |
+| 570 | 0 | 0 | 0 | 42 | 42 |
 
-BLOCKED rows correspond to missing full baseline capabilities (N in plan); reevaluate before final acceptance. The other N cases are not silently omitted. All rows require current-head PR/CI evidence. No assertion failure has yet been observed in this audit.
+The six N rows are known full-E2E coverage gaps, not automatically runtime BLOCKED: a missing full test does not prove a missing business capability. Keep them NOT RUN until the common runner observes a concrete blocker or runs the complete case. All rows require current-head PR/CI evidence. No full-case assertion failure has yet been observed in this audit.
 
 ## Reproduction / evidence
 
@@ -139,7 +139,7 @@ The following results are for **measured heads only**, not a claim about later c
 | New direct HTTPS groups on Windows | 5 PASS / 0 FAIL | 5 PASS / 0 FAIL |
 | Existing browser normal-path baseline on head 2210f9f | NOT RUN | 13 scoped PASS |
 | New standalone browser increments (3 per API) | NOT RUN | NOT RUN |
-| Full acceptance | 0 PASS / 6 BLOCKED / 36 NOT RUN | 0 PASS / 6 BLOCKED / 36 NOT RUN |
+| Full acceptance | 0 PASS / 0 BLOCKED / 42 NOT RUN | 0 PASS / 0 BLOCKED / 42 NOT RUN |
 
 ### Independent browser increments
 
