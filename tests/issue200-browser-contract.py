@@ -693,6 +693,14 @@ def run_case(chromium, api, case):
             assert [x["body"]["name"] for x in writes] == ["Fixture part 0", "Fixture part 1"]
             assert [x["body"]["category"] for x in writes] == [12, 12]
             assert len(after["state"]["parts"]) == 3 and after["state"]["stock"] == before["state"]["stock"]
+        elif case == "DEF-04":
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["path"] == "/api/part/category/parameters/" and writes[0]["status"] == 201
+            expected_body = ({"category": 12, "parameter_template": 5, "default_value": ""}
+                             if api == 232 else
+                             {"category": 12, "template": 5, "default_value": ""})
+            assert writes[0]["body"] == expected_body
+            assert after["state"]["relations"] == [{"pk": 20, **expected_body}]
         elif case == "DEF-06":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
@@ -735,6 +743,8 @@ def run_case(chromium, api, case):
                                     for x in after["state"]["stock"]]
         if case == "DEF-01":
             evidence["readback"] = after["state"]["categories"]
+        if case == "DEF-04":
+            evidence["readback"] = after["state"]["relations"]
         if case == "DEF-02":
             evidence["readback"] = after["state"]["templates"]
         if case in ("DEF-03", "DEF-06"):
