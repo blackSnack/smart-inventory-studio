@@ -158,7 +158,7 @@ class Context:
         for layer in LAYERS:
             self.httpChecks.append({
                 "layer": layer,
-"passed": exact_equal([project_http(row) for row in self._expected[layer]],
+                "passed": exact_equal([project_http(row) for row in self._expected[layer]],
                 [project_http(row) for row in self._observed[layer]]),
                 "expected": [project_http(row) for row in self._expected[layer]],
                 "actual": self.http[layer],
