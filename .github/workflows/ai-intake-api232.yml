@@ -50,6 +50,6 @@ jobs:
         if: always()
         with:
           name: ai-intake-api232-browser-evidence
-          path: \${{ runner.temp }}/ai-intake-api232/
+          path: ${{ runner.temp }}/ai-intake-api232/
           if-no-files-found: warn
           retention-days: 30
