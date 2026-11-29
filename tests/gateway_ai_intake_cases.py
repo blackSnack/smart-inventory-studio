@@ -11,7 +11,7 @@ def multi_label():
     return {'kind':'multiple','readability':'clear','rawText':'Two synthetic packages','parameters':{},
             'packages':[package('FIX-A',7),package('FIX-B',13)]}
 
-def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_writes):
+def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_writes,api_version=570):
     stock_before=[dict(s) for s in stocks]
     write_before=len(writes),len(definition_writes)
     def no_write():
@@ -35,7 +35,8 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     failures.append(request_response({'private':'synthetic'},401,403,'AI_PERMISSION_DENIED'))
     failures.append(request_response({'private':'synthetic'},429,503,'AI_RATE_LIMITED'))
     entered,release=Event(),Event()
-    ai_overrides.append(('delay',completion(response_label()),200,entered,release))
+    late_response_sent=Event()
+    ai_overrides.append(('delay',completion(response_label()),200,entered,release,late_response_sent))
     try:
         page.get_by_role('button',name='发送照片并获取草稿').click()
         assert entered.wait(10),'synthetic AI did not receive request'
@@ -44,6 +45,10 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
         assert page.get_by_role('heading',name='元件资料审核').count()==0
     finally:
         release.set()
+    assert late_response_sent.wait(10),'synthetic late response was not sent after cancellation'
+    page.wait_for_timeout(100)
+    assert page.get_by_role('heading',name='元件资料审核').count()==0
+    assert page.get_by_role('heading',name='库存匹配结果').count()==0
     no_write()
     # Exercise the unchanged real 60 s server timeout, not a shortened test-only gate.
     entered,release=Event(),Event()
@@ -59,7 +64,7 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
         failures.append({'http':r.status,'code':'AI_TIMEOUT'})
     finally:release.set()
     no_write()
-    print('CASE SLICE '+json.dumps({'case':'AI-08','apiVersion':570,'coverage':'malformed JSON, empty choices, 401, 429, cancel, actual server timeout','results':failures,'inventoryWrites':0}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-08','apiVersion':api_version,'coverage':'malformed JSON, empty choices, 401, 429, cancel, actual server timeout','results':failures,'inventoryWrites':0}),flush=True)
     ai_overrides.append(('reply',completion(multi_label()),200,None,None))
     with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as event:
         page.get_by_role('button',name='发送照片并获取草稿').click()
@@ -83,7 +88,7 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     assert page.get_by_label('MPN',exact=True).input_value()=='FIX-B'
     assert page.get_by_text('包装标记数量：7 件 · 待确认',exact=True).count()==0
     no_write()
-    print('CASE SLICE '+json.dumps({'case':'AI-04','apiVersion':570,'coverage':'independent selection, discarded edits, independent quantity labels; no receipt approval exercised','inventoryWrites':0}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-04','apiVersion':api_version,'coverage':'independent selection, discarded edits, independent quantity labels; no receipt approval exercised','inventoryWrites':0}),flush=True)
     page.get_by_role('button',name='全部确认',exact=True).click()
     page.get_by_text('已阻塞：当前 Gateway 未提供可验证的外部商品检索接口，不能自动获取原厂资料、图片或 Datasheet。',exact=True).wait_for()
     ai_overrides.append(('reply',completion({'suggestions':[{'key':'resistance','value':'10 kΩ','evidence':[{'url':'https://fabricated.example/a','locator':'page 1'}]}]}),200,None,None))
@@ -101,10 +106,10 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     page.get_by_text('未验证 · 无来源证据 · 不自动采用',exact=True).wait_for()
     assert page.get_by_text('https://fabricated.example/a',exact=True).count()==0
     no_write()
-    print('CASE SLICE '+json.dumps({'case':'AI-05','apiVersion':570,'coverage':'real AI text suggestion and stripped fabricated evidence; verified retrieval BLOCKED','inventoryWrites':0}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-05','apiVersion':api_version,'coverage':'real AI text suggestion and stripped fabricated evidence; verified retrieval BLOCKED','inventoryWrites':0}),flush=True)
 
 
-def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes):
+def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes,api_version=570):
     """Continue through the real native prepare/execute path, with synthetic fixtures."""
     from photo_intake_fixture import label_png
     from playwright.sync_api import expect
@@ -183,8 +188,8 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
         page.get_by_role('button',name='放弃当前草稿并返回包装列表',exact=True).click()
     assert stocks[:len(before)]==before and len(stocks)==len(before)+2
     assert len(definition_writes)==definitions
-    print('CASE SLICE '+json.dumps({'case':'AI-02','apiVersion':570,'coverage':'two matched package identities, actual quantity confirmation, approved exact receipts, readback; existing records unchanged','inventoryWrites':2,'stockBodies':writes[-2:]}),flush=True)
-    print('CASE SLICE '+json.dumps({'case':'AI-04','apiVersion':570,'coverage':'two independently selected and approved package receipts; separate locations and quantities','inventoryWrites':2}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-02','apiVersion':api_version,'coverage':'two matched package identities, actual quantity confirmation, approved exact receipts, readback; existing records unchanged','inventoryWrites':2,'stockBodies':writes[-2:]}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-04','apiVersion':api_version,'coverage':'two independently selected and approved package receipts; separate locations and quantities','inventoryWrites':2}),flush=True)
     # Conflict between two visible manufacturer associations is not a new identity.
     identity['extra'].append({'pk':23,'part':other['pk'],'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'})
     recognize(package('FIX-10K',3,'SMD resistor'))
@@ -216,7 +221,10 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     # then resolve its durable acknowledged ID for the subsequent receipt.
     # A direct compatible template is explicitly part of the synthetic initial fixture.
     template=next(t for t in templates if t['pk']==5)
-    relations.append({'pk':1,'category':12,'template':5,'template_detail':template})
+    if api_version==232:
+        relations.append({'pk':1,'category':12,'parameter_template':5,'parameter_template_detail':template})
+    else:
+        relations.append({'pk':1,'category':12,'template':5,'template_detail':template})
     new_label=package('FIX-NEW-AI',11,'New SMD resistor fixture')
     new_label['rawText']+='\n10kΩ';new_label['parameters']={'resistance':'10kΩ'}
     recognize(new_label)
@@ -262,19 +270,21 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     pid=created['pk']
     expected_parameter={'kind':'parameter','partId':str(pid),'ipn':'FIX-NEW-AI','templateId':'5','templateName':'Resistance','units':'Ω','value':'10kΩ','evidence':[{'url':sheet,'locator':'Synthetic fixture table 1'}]}
     approve('读取并审核下一项',kind='enrichment',expected_payload=expected_parameter)
-    assert enrichment_writes==[('/api/parameter/',{'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ'})]
+    expected_parameter_write=('/api/part/parameter/',{'part':pid,'template':5,'data':'10kΩ'}) if api_version==232 else ('/api/parameter/',{'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ'})
+    assert enrichment_writes==[expected_parameter_write]
     for link,comment in [(sheet,'Reviewed datasheet link'),(image,'Reviewed image link')]:
         approve('读取并审核下一项',kind='enrichment',expected_payload={'kind':'source','partId':str(pid),'ipn':'FIX-NEW-AI','url':link,'comment':comment})
         assert enrichment_writes[-1]==('/api/attachment/',{'model_type':'part','model_id':pid,'link':link,'comment':comment})
     assert len(enrichment_writes)==3 and len(writes)==count+2
-    assert parameters==[{'pk':1,'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ','note':''}]
+    expected_parameter_row={'pk':1,'part':pid,'template':5,'data':'10kΩ'} if api_version==232 else {'pk':1,'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ','note':''}
+    assert parameters==[expected_parameter_row]
     assert [(a['model_id'],a['link'],a['attachment']) for a in attachments]==[(pid,sheet,None),(pid,image,None)]
     prepared=approve('读取并审核下一项',kind='receive-existing-part')
     assert prepared['input']['payload']['partId']==str(created['pk'])
     assert writes[-1]=={'part':created['pk'],'location':6,'quantity':11}
     assert len(writes)==count+3
     assert any(s['part']==created['pk'] and s['location']==6 and int(s['quantity'])==11 for s in stocks)
-    print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':570,'coverage':'conflicting associations, failed index, insufficient bare identity, reviewed new Partial Part and ID-bound receipt; manufacturer relation writes not covered','partAndStockWrites':2,'partId':created['pk']}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':api_version,'coverage':'conflicting associations, failed index, insufficient bare identity, reviewed new Partial Part and ID-bound receipt; manufacturer relation writes not covered','partAndStockWrites':2,'partId':created['pk']}),flush=True)
     page.get_by_role('button',name='返回库存',exact=True).click()
     page.get_by_label('全局库存搜索').fill('FIX-NEW-AI')
     page.get_by_role('button',name='搜索',exact=True).click()
@@ -286,4 +296,4 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     detail.get_by_role('button',name='读取库存条目').click()
     detail.get_by_text('库存 #'+str(stocks[-1]['pk'])+' · 11 件',exact=True).wait_for()
     detail.get_by_role('button',name='关闭').click()
-    print('CASE SLICE '+json.dumps({'case':'AI-06','apiVersion':570,'coverage':'explicit human-reviewed synthetic links and parameter locator, invalid HTTP blocked, direct template mapping, real writes and reopened Part detail; binary retrieval not supported','enrichmentWrites':enrichment_writes}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-06','apiVersion':api_version,'coverage':'explicit human-reviewed synthetic links and parameter locator, invalid HTTP blocked, direct template mapping, real writes and reopened Part detail; binary retrieval not supported','enrichmentWrites':enrichment_writes}),flush=True)

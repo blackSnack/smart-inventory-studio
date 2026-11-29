@@ -11,25 +11,55 @@ from photo_intake_fixture import label_png, response_label, completion
 from gateway_case_evidence import CaseEvidence, PREPARE, EXECUTE
 from gateway_ai_intake_cases import ai_intake_slices, ai_receipt_slices
 
-case_evidence=CaseEvidence()
+API_VERSION=int(os.environ.get('STUDIO_INVENTREE_API_VERSION','570'))
+if API_VERSION not in (232,570):
+    raise SystemExit('STUDIO_INVENTREE_API_VERSION must be 232 or 570')
+LEGACY_API=API_VERSION==232
+TEMPLATE_PATH='/api/part/parameter/template/' if LEGACY_API else '/api/parameter/template/'
+PARAMETER_PATH='/api/part/parameter/' if LEGACY_API else '/api/parameter/'
+METADATA_PATH='/api/stock/location/{id}/metadata/' if LEGACY_API else '/api/metadata/stocklocation/{id}/'
+
+class VersionedCaseEvidence(CaseEvidence):
+    def finish(self, *, gateway=(), upstream=(), inventory_writes):
+        assert self.active is not None
+        case,g,u=self.active
+        browser,provider=self.gateway[g:],self.upstream[u:]
+        self._require(browser,gateway,'gateway')
+        self._require(provider,upstream,'upstream')
+        mutations=[e for e in provider if e[0] in ('POST','PUT','PATCH','DELETE') and e[1].startswith('/api/')]
+        assert len(mutations)==inventory_writes,(case,inventory_writes,mutations)
+        print('CASE PASS '+json.dumps({'case':case,'apiVersion':API_VERSION,
+              'gateway':self._counts(browser),'upstream':self._counts(provider),
+              'inventoryWrites':len(mutations)},ensure_ascii=False),flush=True)
+        self.completed.append(case)
+        self.active=None
+
+case_evidence=VersionedCaseEvidence()
 suite_passed=False
 
 ROOT=Path(__file__).resolve().parents[1]
-lifecycle={'supplier_part':None,'purchase_order':None,'sales_order':None,'owner':None,'customer':None,'parent':None,'belongs_to':None,'consumed_by':None,'packaging':'','expiry_date':None,'allocated':'0','in_stock':True,'is_building':False,'child_items':0,'installed_items':0}
+lifecycle={'supplier_part':None,'purchase_order':None,'sales_order':None,'owner':None,'customer':None,'parent':None,'belongs_to':None,'consumed_by':None,'packaging':'','expiry_date':None,'allocated':'0','in_stock':True,'is_building':False,'child_items':0,'installed_items':0,'build':None}
 stocks=[{'pk':9,'part':42,'location':2,'quantity':'10','batch':'B1','serial':None,'status':10,**lifecycle}]
 locations=[{'pk':1,'name':'Cabinet','parent':None,'structural':True,'external':False},{'pk':2,'name':'A-01','parent':1,'structural':False,'external':False},{'pk':3,'name':'A-02','parent':1,'structural':False,'external':False}]
 categories=[{'pk':1,'name':'Root','parent':None,'description':'','structural':True},{'pk':11,'name':'Resistors','parent':1,'description':'','structural':False}]
-templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','model_type':'part.part','enabled':True,'checkbox':False,'choices':'','selectionlist':None}]
+templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','checkbox':False,'choices':''}]
+if not LEGACY_API:
+    templates[0].update({'model_type':'part.part','enabled':True,'selectionlist':None})
 part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','category':11,'active':True,'trackable':False,'virtual':False}
-schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/','/api/parameter/','/api/parameter/template/','/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']}}
-for path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
+schema_paths=['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/',PARAMETER_PATH,TEMPLATE_PATH,'/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']
+if LEGACY_API:
+    schema_paths.append('/api/stock/location/{id}/metadata/')
+else:
+    schema_paths.append('/api/metadata/{model}/{id}/')
+schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in schema_paths}}
+for path in ('/api/part/','/api/part/category/',TEMPLATE_PATH):
     schema['paths'][path]['post']={}
 parts=[part]; definition_writes=[]
 relations=[]; parameters=[]; attachments=[]; enrichment_writes=[]
 schema['paths']['/api/attachment/']['post']={}
-schema['paths']['/api/parameter/']['post']={}
-schema['paths']['/api/parameter/{id}/']={'patch':{}}
-schema['paths']['/api/parameter/template/{id}/']={'get':{}}
+schema['paths'][PARAMETER_PATH]['post']={}
+schema['paths'][PARAMETER_PATH+'{id}/']={'patch':{}}
+schema['paths'][TEMPLATE_PATH+'{id}/']={'get':{}}
 schema['paths']['/api/stock/']['post']={}
 schema['paths']['/api/stock/transfer/']={'post':{}}
 schema['paths']['/api/stock/merge/']={'post':{}}
@@ -37,7 +67,10 @@ merges=[]
 schema['paths']['/api/stock/location/']['post']={}
 schema['paths']['/api/stock/location/{id}/']={'get':{},'patch':{}}
 location_writes=[]; extra_metadata={}
-schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
+if LEGACY_API:
+    schema['paths']['/api/stock/location/{id}/metadata/']={'get':{},'patch':{}}
+else:
+    schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
 metadata={'unrelated':'preserve'}; metadata_writes=[]
 writes=[]; transfers=[]; ai_calls=[]; ai_overrides=[]; upstream_errors=[]
 identity_fixture={'mode':'normal','extra':[]}
@@ -51,30 +84,38 @@ class Fixture(BaseHTTPRequestHandler):
         try:
             assert self.headers.get('Authorization')=='Token synthetic-native'
             path=urlparse(self.path).path;q=parse_qs(urlparse(self.path).query)
-            if path=='/api/':data={'server':'InvenTree','version':'1.7.4','apiVersion':570}
+            if path=='/api/':data={'server':'InvenTree','version':'0.16.7' if LEGACY_API else '1.7.4','apiVersion':API_VERSION}
             elif path=='/api/user/me/':data={'pk':1}
             elif path=='/api/schema/':data=schema
             elif path=='/api/stock/location/':data=locations
             elif path.startswith('/api/stock/location/') and path.split('/')[-2].isdigit():data=next(x for x in locations if str(x['pk'])==path.split('/')[-2])
-            elif path.startswith('/api/metadata/stocklocation/'):data={'metadata':metadata if path.split('/')[-2]=='1' else extra_metadata.get(path.split('/')[-2],{})}
+            elif path.startswith('/api/metadata/stocklocation/') or (LEGACY_API and path.startswith('/api/stock/location/') and path.endswith('/metadata/')):
+                location_id=path.rstrip('/').split('/')[-2] if LEGACY_API else path.split('/')[-2]
+                data={'metadata':metadata if location_id=='1' else extra_metadata.get(location_id,{})}
             elif path=='/api/part/category/':data=categories
-            elif path=='/api/parameter/template/':data=templates
-            elif path.startswith('/api/parameter/template/') and path.split('/')[-2].isdigit():data=next(x for x in templates if str(x['pk'])==path.split('/')[-2])
+            elif path==TEMPLATE_PATH:data=templates
+            elif path.startswith(TEMPLATE_PATH) and path.split('/')[-2].isdigit():data=next(x for x in templates if str(x['pk'])==path.split('/')[-2])
             elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
             elif path.startswith('/api/part/category/') and path.split('/')[-2].isdigit():data=next(x for x in categories if str(x['pk'])==path.split('/')[-2])
             elif path.startswith('/api/part/') and path.split('/')[-2].isdigit():data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
             elif path.startswith('/api/metadata/stockitem/'):data={'metadata':{}}
             elif path=='/api/stock/test/' or path=='/api/note/':data=[]
             elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
-            elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
+            elif path=='/api/stock/':
+                data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
+                if 'in_stock' in q:data=[x for x in data if str(bool(x.get('in_stock'))).lower()==q['in_stock'][0]]
             elif path=='/api/company/part/manufacturer/':
                 if identity_fixture['mode']=='fail':self.reply({'error':'synthetic identity index unavailable'},503);return
                 data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'},*identity_fixture['extra']]
                 if 'part' in q:data=[x for x in data if str(x['part'])==q['part'][0]]
             elif path=='/api/part/category/parameters/':data=relations
-            elif path=='/api/parameter/':
-                assert not {'part'}&q.keys() and ('model_type' not in q or q['model_type']==['part.part'])
-                data=[x for x in parameters if ('model_id' not in q or str(x['model_id'])==q['model_id'][0]) and ('template' not in q or str(x['template'])==q['template'][0])]
+            elif path==PARAMETER_PATH:
+                if LEGACY_API:
+                    assert not {'model_id','model_type'}&q.keys()
+                    data=[x for x in parameters if ('part' not in q or str(x['part'])==q['part'][0]) and ('template' not in q or str(x['template'])==q['template'][0])]
+                else:
+                    assert not {'part'}&q.keys() and ('model_type' not in q or q['model_type']==['part.part'])
+                    data=[x for x in parameters if ('model_id' not in q or str(x['model_id'])==q['model_id'][0]) and ('template' not in q or str(x['template'])==q['template'][0])]
             elif path=='/api/attachment/':
                 assert q.get('model_type') in (['part'],['stockitem']) and 'model_id' in q
                 data=[x for x in attachments if x['model_type']==q['model_type'][0] and str(x['model_id'])==q['model_id'][0]]
@@ -89,26 +130,40 @@ class Fixture(BaseHTTPRequestHandler):
                 assert self.headers.get('Authorization')=='Bearer synthetic-agent'
                 assert body['model']=='fixture-model';ai_calls.append(body)
                 if ai_overrides:
-                    mode,payload,status,entered,release=ai_overrides.pop(0)
+                    mode,payload,status,entered,release,*signals=ai_overrides.pop(0)
+                    finished=signals[0] if signals else None
                     if mode in ('delay','timeout'):
                         entered.set()
                         assert release.wait(80 if mode=='timeout' else 20),'synthetic delay was not released'
                         try:self.reply(payload,status)
                         except (BrokenPipeError,ConnectionResetError):pass # expected cancelled socket
-                    else:self.reply(payload,status)
+                        finally:
+                            if finished:finished.set()
+                    else:
+                        self.reply(payload,status)
+                        if finished:finished.set()
                     return
                 if isinstance(body['messages'][-1]['content'],list):self.reply(completion(response_label()))
                 else:self.reply(completion('OK'))
                 return
             assert self.headers.get('Authorization')=='Token synthetic-native'
-            if self.path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
-                rows={'/api/part/':parts,'/api/part/category/':categories,'/api/parameter/template/':templates}[self.path]
+            if self.path in ('/api/part/','/api/part/category/',TEMPLATE_PATH):
+                rows={'/api/part/':parts,'/api/part/category/':categories,TEMPLATE_PATH:templates}[self.path]
                 row={'pk':max(x['pk'] for x in rows)+1,**body};rows.append(row);definition_writes.append((self.path,body));self.reply(row,201);return
-            if self.path=='/api/parameter/':
-                assert set(body)=={'model_type','model_id','template','data'} and body['model_type']=='part.part'
-                assert any(x['pk']==body['model_id'] for x in parts) and any(x['pk']==body['template'] for x in templates)
-                assert not any(x['model_id']==body['model_id'] and x['template']==body['template'] for x in parameters)
-                row={'pk':max([x['pk'] for x in parameters]+[0])+1,**body,'note':''};parameters.append(row);enrichment_writes.append((self.path,body));self.reply(row,201);return
+            if self.path==PARAMETER_PATH:
+                if LEGACY_API:
+                    assert set(body)=={'part','template','data'}
+                    part_id=body['part']
+                    assert any(x['pk']==part_id for x in parts) and any(x['pk']==body['template'] for x in templates)
+                    assert not any(x['part']==part_id and x['template']==body['template'] for x in parameters)
+                    row={'pk':max([x['pk'] for x in parameters]+[0])+1,**body}
+                else:
+                    assert set(body)=={'model_type','model_id','template','data'} and body['model_type']=='part.part'
+                    part_id=body['model_id']
+                    assert any(x['pk']==part_id for x in parts) and any(x['pk']==body['template'] for x in templates)
+                    assert not any(x['model_id']==part_id and x['template']==body['template'] for x in parameters)
+                    row={'pk':max([x['pk'] for x in parameters]+[0])+1,**body,'note':''}
+                parameters.append(row);enrichment_writes.append((self.path,body));self.reply(row,201);return
             if self.path=='/api/attachment/':
                 assert set(body)=={'model_type','model_id','link','comment'} and body['model_type']=='part'
                 assert any(x['pk']==body['model_id'] for x in parts) and body['link'].startswith('https://example.test/')
@@ -141,11 +196,11 @@ class Fixture(BaseHTTPRequestHandler):
     def do_PATCH(self):
         try:
             assert self.headers.get('Authorization')=='Token synthetic-native'
-            if self.path.startswith('/api/parameter/') and self.path.split('/')[-2].isdigit():
+            if self.path.startswith(PARAMETER_PATH) and self.path.split('/')[-2].isdigit():
                 row=next(x for x in parameters if str(x['pk'])==self.path.split('/')[-2]);body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 assert set(body)=={'data'} and not row['data'].strip();row.update(body);enrichment_writes.append((self.path,body));self.reply(row);return
-            assert self.path.startswith('/api/metadata/stocklocation/')
-            root=self.path.split('/')[-2]
+            assert (self.path.startswith('/api/stock/location/') and self.path.endswith('/metadata/')) if LEGACY_API else self.path.startswith('/api/metadata/stocklocation/')
+            root=self.path.rstrip('/').split('/')[-2] if LEGACY_API else self.path.split('/')[-2]
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             if root=='1':
                 assert body['metadata']['unrelated']=='preserve'
@@ -265,7 +320,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert len(ai_calls)>=2
             assert any(isinstance(c['messages'][-1]['content'],list) and any(x.get('type')=='image_url' and x['image_url']['url'].startswith('data:image/jpeg;base64,') for x in c['messages'][-1]['content']) for c in ai_calls)
             case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize')],upstream=[('POST','/v1/chat/completions')],inventory_writes=0)
-            ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_writes)
+            ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_writes,API_VERSION)
             case_evidence.begin('STOCK-01')
             def activate():
                 page.get_by_role('button',name='设置',exact=True).click()
@@ -325,8 +380,10 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_label('模板名称').fill('Fixture rating')
             page.get_by_label('单位').fill('V')
             approve_definition()
-            assert templates[-1]=={'pk':6,'name':'Fixture rating','units':'V','description':'','checkbox':False,'choices':'','model_type':'part.part','enabled':True,'selectionlist':None}
-            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/parameter/template/'),('GET','/api/parameter/template/')],inventory_writes=1)
+            expected_template={'pk':6,'name':'Fixture rating','units':'V','description':'','checkbox':False,'choices':''}
+            if not LEGACY_API:expected_template.update({'model_type':'part.part','enabled':True,'selectionlist':None})
+            assert templates[-1]==expected_template
+            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST',TEMPLATE_PATH),('GET',TEMPLATE_PATH)],inventory_writes=1)
             case_evidence.begin('DEF-03')
             page.get_by_role('button',name='返回库存',exact=True).click()
             page.get_by_role('button',name='新元件 / 批量建档',exact=True).click()
@@ -442,7 +499,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert len(compartments)==2 and compartments[0]['width']==compartments[1]['width'] and compartments[1]['height']==2*compartments[0]['height']
             assert [b['locationId'] for b in saved['leafBindings']]==['2','3']
             assert len(transfers)==2
-            case_evidence.finish(gateway=[PREPARE,EXECUTE,('POST','/api/v1/native-context/metadata')],upstream=[('PATCH','/api/metadata/stocklocation/1/'),('GET','/api/metadata/stocklocation/1/')],inventory_writes=1)
+            case_evidence.finish(gateway=[PREPARE,EXECUTE,('POST','/api/v1/native-context/metadata')],upstream=[('PATCH',METADATA_PATH.format(id=1)),('GET',METADATA_PATH.format(id=1))],inventory_writes=1)
             case_evidence.begin('STOCK-04')
             # Distinct ordinary stock with matching batch; earlier split lineage is deliberately not merged.
             stocks.extend([{'pk':201,'part':42,'location':2,'quantity':'4','batch':'M1','serial':None,'status':10,**lifecycle},{'pk':202,'part':42,'location':3,'quantity':'6','batch':'M1','serial':None,'status':10,**lifecycle}])
@@ -545,8 +602,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert location_writes[1]['parent']==4 and location_writes[1]['structural'] is False
             assert extra_metadata['4']['smart_inventory']['cabinet']['leafBindings'][0]['locationId']=='5'
             assert not any(x['location'] in (4,5) for x in stocks)
-            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH','/api/metadata/stocklocation/4/'),('GET','/api/metadata/stocklocation/4/')],inventory_writes=3)
-            ai_receipt_slices(page,origin,ai_overrides,identity_fixture,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes)
+            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH',METADATA_PATH.format(id=4)),('GET',METADATA_PATH.format(id=4))],inventory_writes=3)
+            ai_receipt_slices(page,origin,ai_overrides,identity_fixture,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes,API_VERSION)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
