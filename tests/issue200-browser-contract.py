@@ -167,6 +167,38 @@ def run_case(chromium, api, case):
             page.get_by_role("heading", name="标签识别证据").wait_for()
             assert not page.get_by_label("已核对草稿和来源，不代表确认库存身份").is_checked()
             assert require(evidence["gateway"], "POST", "/api/v1/photo-intake/recognize")[0]["multipart"]
+        elif case == "AI-06":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="元件", exact=True).click()
+            page.get_by_label("全局库存搜索").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            page.get_by_label("选择 R-01 补全").check()
+            page.get_by_role("button", name="批量补全资料").click()
+            page.get_by_role("button", name="读取待审核元件").click()
+            page.get_by_label("标准分类 R-01").select_option("resistor.smd")
+            page.get_by_role("checkbox", name=re.compile("额定功率")).check()
+            page.get_by_label("已核对原有资料，缺少数据手册").check()
+            page.get_by_label("已核对公开型号、分类及勾选映射").check()
+            page.get_by_label("允许向已配置 Gateway 发送公开型号及已核对参数（不发送库存、IPN 或内部链接）").check()
+            page.get_by_role("button", name="获取资料", exact=True).click()
+            page.get_by_text("0.1W", exact=True).wait_for()
+            page.get_by_text("Table 1", exact=True).wait_for()
+            page.get_by_label("采用 R-01 额定功率").check()
+            page.get_by_label("采用 R-01 数据手册").check()
+            page.get_by_label("已核对选中字段的来源、参数及关联基线完整性；仅生成待执行计划").check()
+            page.get_by_role("button", name="生成审核计划（2）", exact=True).click()
+            page.get_by_text("已生成 2 项待执行操作，未写入库存。", exact=True).wait_for()
+            page.get_by_role("button", name="进入隔离写入审核", exact=True).click()
+            evidence["operation"] = {"kind": "ai-enrichment", "partId": 42,
+                                      "acceptedFields": ["rated_power", "datasheetUrl"],
+                                      "parameterTemplateId": 6, "sourceUrl": "https://example.test/datasheet.pdf"}
+            first = approve_operation(page, origin)
+            second = approve_operation(page, origin, next_item=True)
+            evidence["response"] = {"httpStatus": second["httpStatus"], "executions": 2}
+            evidence["journal"] = [{"state": first["state"], "result": first["result"]},
+                                   {"state": second["state"], "result": second["result"]}]
+            evidence["ui"] = {"planOperations": 2, "verifiedOperations": 2, "queueCleared": True}
         elif case == "STOCK-01":
             activate(page)
             page.get_by_label("查找真实元件").fill("R-01")
