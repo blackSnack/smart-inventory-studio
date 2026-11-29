@@ -49,7 +49,7 @@ function fixture(legacy=false){
    if(/^\/api\/stock\/location\/\d+\/$/.test(path))return Response.json(locations.find(r=>r.pk===Number(path.split('/').at(-2))));
    if(path==='/api/stock/test/'||path==='/api/attachment/'||path==='/api/note/')return Response.json([]);
    if(/^\/api\/(?:stock\/\d+\/metadata\/|metadata\/stockitem\/\d+\/)$/.test(path))return Response.json({metadata:{}});
-   if(/^\/api\/stock\/\d+\/$/.test(path)){const item=stocks.find(r=>r.pk===Number(path.split('/').at(-2)));if(!item)return Response.json({}, {status:404});return Response.json({...item,build:null,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:null,delete_on_deplete:true})}
+   if(/^\/api\/stock\/\d+\/$/.test(path)){const item=stocks.find(r=>r.pk===Number(path.split('/').at(-2)));if(!item)return Response.json({}, {status:404});return Response.json({...item,build:null,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:item.status,delete_on_deplete:true})}
    throw Error('unexpected GET '+path);
   }
   const body=JSON.parse(i.body);writes.push({path,method,body});let result;

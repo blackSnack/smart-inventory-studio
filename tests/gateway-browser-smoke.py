@@ -49,7 +49,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path.startswith('/api/part/') and path.split('/')[-2].isdigit():data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
             elif path.startswith('/api/metadata/stockitem/'):data={'metadata':{}}
             elif path=='/api/stock/test/' or path=='/api/note/':data=[]
-            elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':None,'delete_on_deplete':True}
+            elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
             elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
             elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
             elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]

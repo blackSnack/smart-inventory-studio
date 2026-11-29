@@ -59,7 +59,7 @@ async function checkReferences(ctx:LocalOperationContext,p:ReturnType<typeof pla
   const detail=await readObject(ctx,'api/stock/'+item.id+'/?tags=true');
   const actual=normalizeNativeTransferStock({...detail,...(legacy?{in_stock:true,quantity:legacyStockDecimal(detail.quantity),allocated:legacyStockDecimal(detail.allocated)}:{})});
   if(!eq(actual,p.before.find(x=>x.id===item.id)))throw Error('stock detail changed');
-  if(detail.build!==null||detail.purchase_price!==null||!emptyText(detail.link)||!emptyText(detail.barcode_hash)||!Array.isArray(detail.tags)||detail.tags.length||legacy&&!emptyText(detail.notes)||!legacy&&!emptyText(detail.status_custom_key)||typeof detail.delete_on_deplete!=='boolean')throw Error('stock has protected attributes or incomplete evidence');
+  if(detail.build!==null||detail.purchase_price!==null||!emptyText(detail.link)||!emptyText(detail.barcode_hash)||!Array.isArray(detail.tags)||detail.tags.length||legacy&&!emptyText(detail.notes)||!legacy&&String(detail.status_custom_key)!==actual.status||typeof detail.delete_on_deplete!=='boolean')throw Error('stock has protected attributes or incomplete evidence');
   if(policy!==undefined&&policy!==detail.delete_on_deplete)throw Error('different depletion policy');policy=detail.delete_on_deplete;
   const meta=await readObject(ctx,legacy?'api/stock/'+item.id+'/metadata/':'api/metadata/stockitem/'+item.id+'/');
   if(Object.keys(obj(meta.metadata)).length)throw Error('stock metadata requires preservation');
