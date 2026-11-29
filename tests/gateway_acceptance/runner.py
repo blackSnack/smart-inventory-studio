@@ -49,8 +49,9 @@ SAFE_SEGMENTS = set("""api v1 native prepare execute recover stop native-context
 metadata setup admin connections inventree ai auth login logout session health
 capabilities parts categories parameters locations stock search photo-intake
 recognize match enrichment suggest part category template parameter company
-manufacturer attachment transfer merge location user me schema note test
-stockitem stocklocation chat completions context status""".split())
+manufacturer attachment transfer merge location user me roles schema note test
+stockitem stocklocation chat completions context status part-ipn
+association-baseline history""".split())
 
 
 class Blocked(Exception):

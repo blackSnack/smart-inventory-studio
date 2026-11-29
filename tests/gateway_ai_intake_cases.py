@@ -110,8 +110,11 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     from playwright.sync_api import expect
     other=next(p for p in parts if p['IPN']=='FIX-BATCH-0')
     identity['extra']=[{'pk':22,'part':other['pk'],'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-OTHER'}]
-    # Explicit fixture initialization: one unused storage leaf for the new Part.
-    locations.append({'pk':6,'name':'AI receipt empty leaf','parent':4,'structural':False,'external':False})
+    # Explicit fixture initialization: unused storage leaves for the existing-other and new Parts.
+    other_loc=max(l['pk'] for l in locations)+1
+    new_loc=other_loc+1
+    locations.append({'pk':other_loc,'name':'AI receipt other leaf','parent':4,'structural':False,'external':False})
+    locations.append({'pk':new_loc,'name':'AI receipt empty leaf','parent':4,'structural':False,'external':False})
     page.reload()
     activate()
     page.get_by_role('button',name='返回库存',exact=True).click()
@@ -160,7 +163,7 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     definitions=len(definition_writes)
     recognize({'kind':'multiple','readability':'clear','rawText':'two separate synthetic labels','parameters':{},
                'packages':[package('FIX-10K',7,'SMD resistor'),package('FIX-OTHER',13,'SMD resistor')]})
-    for i,mpn,qty,part_id,location in [(1,'FIX-10K',7,42,2),(2,'FIX-OTHER',13,other['pk'],5)]:
+    for i,mpn,qty,part_id,location in [(1,'FIX-10K',7,42,2),(2,'FIX-OTHER',13,other['pk'],other_loc)]:
         page.get_by_role('button',name='选择包装 '+str(i),exact=True).click()
         page.get_by_text('包装标记数量：'+str(qty)+' 件 · 待确认',exact=True).wait_for()
         data=match('reuse',mpn)
@@ -236,7 +239,7 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     page.get_by_role('button',name='新建元件并入库',exact=True).click()
     page.get_by_label('分类',exact=True).select_option('12')
     page.get_by_label('新 IPN',exact=True).fill('FIX-NEW-AI')
-    page.get_by_label('库位',exact=True).select_option('6')
+    page.get_by_label('库位',exact=True).select_option(str(new_loc))
     page.get_by_role('button',name='确认实际数量',exact=True).click()
     with page.expect_response(lambda r:r.url==origin+'/api/v1/native-context/photo-fields' and r.request.method=='POST') as photo_fields_response:
         page.get_by_role('button',name='读取分类参数映射',exact=True).click()
@@ -271,9 +274,9 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     assert [(a['model_id'],a['link'],a['attachment']) for a in attachments]==[(pid,sheet,None),(pid,image,None)]
     prepared=approve('读取并审核下一项',kind='receive-existing-part')
     assert prepared['input']['payload']['partId']==str(created['pk'])
-    assert writes[-1]=={'part':created['pk'],'location':6,'quantity':11}
+    assert writes[-1]=={'part':created['pk'],'location':new_loc,'quantity':11}
     assert len(writes)==count+3
-    assert any(s['part']==created['pk'] and s['location']==6 and int(s['quantity'])==11 for s in stocks)
+    assert any(s['part']==created['pk'] and s['location']==new_loc and int(s['quantity'])==11 for s in stocks)
     print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':570,'coverage':'conflicting associations, failed index, insufficient bare identity, reviewed new Partial Part and ID-bound receipt; manufacturer relation writes not covered','partAndStockWrites':2,'partId':created['pk']}),flush=True)
     page.get_by_role('button',name='返回库存',exact=True).click()
     page.get_by_label('全局库存搜索').fill('FIX-NEW-AI')

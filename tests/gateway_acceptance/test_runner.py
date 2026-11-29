@@ -28,11 +28,10 @@ class RunnerTests(unittest.TestCase):
         verify_matrix()
         self.assertEqual(len(REQUIRED), 42)
 
-    def test_independent_browser_adapters_are_registered_by_version(self):
+    def test_independent_adapters_are_registered_by_version(self):
         registry = Registry()
         discover(registry, Path(__file__).parent)
-        expected = {(case, api) for case in ("READ-01", "AI-01", "STOCK-01")
-                    for api in (232, 570)}
+        expected = {(case, api) for case in REQUIRED for api in (232, 570)}
         self.assertEqual(set(registry.cases), expected)
 
     def test_missing_and_filtered_never_accept(self):
