@@ -8,6 +8,10 @@ from urllib.parse import urlparse, parse_qs
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png, response_label, completion
+from gateway_case_evidence import CaseEvidence, PREPARE, EXECUTE
+
+case_evidence=CaseEvidence()
+suite_passed=False
 
 ROOT=Path(__file__).resolve().parents[1]
 lifecycle={'supplier_part':None,'purchase_order':None,'sales_order':None,'owner':None,'customer':None,'parent':None,'belongs_to':None,'consumed_by':None,'packaging':'','expiry_date':None,'allocated':'0','in_stock':True,'is_building':False,'child_items':0,'installed_items':0}
@@ -33,6 +37,7 @@ writes=[]; transfers=[]; ai_calls=[]; upstream_errors=[]
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def reply(self,data,status=200):
+        case_evidence.upstream_response(self.command,self.path,status)
         payload=json.dumps(data,ensure_ascii=False).encode()
         self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
     def do_GET(self):
@@ -144,6 +149,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
         with sync_playwright() as p:
             browser=p.chromium.launch(args=['--ignore-certificate-errors-spki-list='+pin])
             page=browser.new_page(viewport={'width':390,'height':844});page.set_default_timeout(25000)
+            page.on('response',lambda res:case_evidence.browser_response(res,origin))
+            case_evidence.begin('GW-01')
             page.goto(public_origin+'/')
             page.locator('#bottom').get_by_text('设置').click()
             page.get_by_role('link',name='连接本地 Gateway').click()
@@ -188,6 +195,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_label('管理员密码',exact=True).fill('synthetic-admin-password')
             page.get_by_role('button',name='登录 Gateway').click()
             page.get_by_text('已连接 · 只读',exact=True).wait_for()
+            case_evidence.finish(gateway=[('POST','/api/v1/setup'),('PUT','/api/v1/admin/connections/inventree'),('PUT','/api/v1/admin/connections/ai'),('POST','/api/v1/auth/login')],upstream=[('GET','/api/'),('POST','/v1/chat/completions')],inventory_writes=0)
+            case_evidence.begin('READ-01')
             page.get_by_role('button',name='仓储',exact=True).click()
             assert page.get_by_role('button',name='库存转移 / 拆分',exact=True).is_disabled()
             page.get_by_role('button',name='A-01 (2) 查看库存').click()
@@ -207,12 +216,17 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             part_dialog.get_by_text('库存 #9 · 10 件',exact=True).wait_for()
             assert part_dialog.get_by_role('button',name='移库 / 拆分').is_disabled()
             part_dialog.get_by_role('button',name='关闭').click()
+            case_evidence.finish(gateway=[('GET','/api/v1/parts'),('GET','/api/v1/parts/42'),('GET','/api/v1/stock')],upstream=[('GET','/api/part/'),('GET','/api/stock/')],inventory_writes=0)
+            case_evidence.begin('AI-01')
             page.get_by_role('button',name='首页',exact=True).click()
             page.get_by_test_id('receipt-file').set_input_files({'name':'synthetic.png','mimeType':'image/png','buffer':label_png()})
             with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as recognized:
                 page.get_by_role('button',name='发送照片并获取草稿').click()
             assert recognized.value.ok,recognized.value.text()
             assert len(ai_calls)>=2
+            assert any(isinstance(c['messages'][-1]['content'],list) and any(x.get('type')=='image_url' and x['image_url']['url'].startswith('data:image/jpeg;base64,') for x in c['messages'][-1]['content']) for c in ai_calls)
+            case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize')],upstream=[('POST','/v1/chat/completions')],inventory_writes=0)
+            case_evidence.begin('STOCK-01')
             def activate():
                 page.get_by_role('button',name='设置',exact=True).click()
                 page.get_by_text('已连接 · 只读',exact=True).wait_for()
@@ -240,6 +254,9 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('button',name='确认执行本项').click()
             page.get_by_text('本项已读回验证。',exact=True).wait_for()
             assert writes==[{'part':42,'location':2,'quantity':3}]
+            assert any(x['part']==42 and x['location']==2 and str(x['quantity'])=='3' for x in stocks)
+            case_evidence.finish(gateway=[PREPARE,EXECUTE,('POST','/api/v1/native-context/queue')],upstream=[('POST','/api/stock/'),('GET','/api/stock/')],inventory_writes=1)
+            case_evidence.begin('DEF-01')
             # Definition operations use their normal Part page entries, not the generic acceptance selector.
             page.get_by_role('button',name='返回库存',exact=True).click()
             page.get_by_role('button',name='元件',exact=True).click()
@@ -261,12 +278,16 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 assert len(definition_writes)==count+1
             approve_definition()
             assert categories[-1]=={'pk':12,'name':'Fixture components','parent':1,'description':'','structural':False}
+            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/part/category/'),('GET','/api/part/category/')],inventory_writes=1)
+            case_evidence.begin('DEF-02')
             page.get_by_role('button',name='返回库存',exact=True).click()
             page.get_by_role('button',name='创建参数模板',exact=True).click()
             page.get_by_label('模板名称').fill('Fixture rating')
             page.get_by_label('单位').fill('V')
             approve_definition()
             assert templates[-1]=={'pk':6,'name':'Fixture rating','units':'V','description':'','checkbox':False,'choices':'','model_type':'part.part','enabled':True,'selectionlist':None}
+            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/parameter/template/'),('GET','/api/parameter/template/')],inventory_writes=1)
+            case_evidence.begin('DEF-03')
             page.get_by_role('button',name='返回库存',exact=True).click()
             page.get_by_role('button',name='新元件 / 批量建档',exact=True).click()
             page.get_by_label('分类',exact=True).select_option('12')
@@ -286,7 +307,9 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert len(stocks)==2 and len(writes)==1
             assert page.get_by_text('FIX-BATCH-0 · Fixture part 0',exact=True).count()==0
             assert page.get_by_text('FIX-BATCH-1 · Fixture part 1',exact=True).count()==0
+            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/part/'),('GET','/api/part/42/|/api/part/[0-9]+/')],inventory_writes=2)
             def transfer(stock_id,quantity,split):
+                case_evidence.begin('STOCK-03' if split else 'STOCK-02')
                 page.get_by_role('button',name='返回库存',exact=True).click()
                 page.get_by_role('button',name='仓储',exact=True).click()
                 page.get_by_role('button',name='A-01 (2) 查看库存').click()
@@ -314,6 +337,13 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 page.get_by_text('本项已读回验证。',exact=True).wait_for()
                 assert len(transfers)==count+1
                 assert transfers[-1]=={'items':[{'pk':stock_id,'quantity':quantity,'merge':False}],'location':3}
+                if split:
+                    assert any(x['parent']==stock_id and x['location']==3 and str(x['quantity'])==quantity for x in stocks)
+                    assert next(x for x in stocks if x['pk']==stock_id)['location']==2
+                else:
+                    assert next(x for x in stocks if x['pk']==stock_id)['location']==3
+                    assert str(next(x for x in stocks if x['pk']==stock_id)['quantity'])==quantity
+                case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/transfer/'),('GET','/api/stock/')],inventory_writes=1)
             transfer(9,'10',False)
             transfer(101,'1',True)
             assert sorted((x['pk'],x['location'],str(x['quantity']),x['parent']) for x in stocks)==[(9,3,'10',None),(101,2,'2',None),(102,3,'1',101)]
@@ -324,6 +354,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             target.get_by_text('库存 #9 · 10 件',exact=True).wait_for()
             target.get_by_text('库存 #102 · 1 件',exact=True).wait_for()
             target.get_by_role('button',name='关闭').click()
+            case_evidence.begin('CAB-01')
             page.get_by_role('button',name='柜体布局绑定').click()
             page.get_by_label('柜体根库位').select_option('1')
             page.get_by_role('button',name='1 格',exact=True).click()
@@ -371,6 +402,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert len(compartments)==2 and compartments[0]['width']==compartments[1]['width'] and compartments[1]['height']==2*compartments[0]['height']
             assert [b['locationId'] for b in saved['leafBindings']]==['2','3']
             assert len(transfers)==2
+            case_evidence.finish(gateway=[PREPARE,EXECUTE,('POST','/api/v1/native-context/metadata')],upstream=[('PATCH','/api/metadata/stocklocation/1/'),('GET','/api/metadata/stocklocation/1/')],inventory_writes=1)
+            case_evidence.begin('STOCK-04')
             # Distinct ordinary stock with matching batch; earlier split lineage is deliberately not merged.
             stocks.extend([{'pk':201,'part':42,'location':2,'quantity':'4','batch':'M1','serial':None,'status':10,**lifecycle},{'pk':202,'part':42,'location':3,'quantity':'6','batch':'M1','serial':None,'status':10,**lifecycle}])
             page.get_by_role('button',name='返回库存',exact=True).click()
@@ -404,6 +437,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('button',name='A-02 (3) 查看库存').click()
             page.get_by_role('dialog',name='库位库存详情').get_by_text('库存 #202 · 10 件',exact=True).wait_for()
             page.get_by_role('dialog',name='库位库存详情').get_by_role('button',name='关闭').click()
+            case_evidence.finish(gateway=[PREPARE,EXECUTE,('GET','/api/v1/stock')],upstream=[('POST','/api/stock/merge/'),('GET','/api/stock/')],inventory_writes=1)
+            case_evidence.begin('STOCK-05')
             # Batch transfer must queue individually reviewed whole moves, never merge.
             stocks.extend([{'pk':301,'part':42,'location':2,'quantity':'5','batch':'B3','serial':None,'status':10,**lifecycle},{'pk':302,'part':42,'location':2,'quantity':'7','batch':'B4','serial':None,'status':10,**lifecycle}])
             page.get_by_role('button',name='A-01 (2) 查看库存').click()
@@ -437,6 +472,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             dialog.get_by_text('库存 #301 · 5 件',exact=True).wait_for()
             dialog.get_by_text('库存 #302 · 7 件',exact=True).wait_for()
             dialog.get_by_role('button',name='关闭').click()
+            case_evidence.finish(gateway=[PREPARE,EXECUTE,('GET','/api/v1/stock')],upstream=[('POST','/api/stock/transfer/'),('GET','/api/stock/')],inventory_writes=2)
+            case_evidence.begin('CAB-02')
             # Independently create a new real cabinet and bind a new leaf through reviewed operations.
             page.get_by_role('button',name='新建柜体',exact=True).click()
             page.get_by_label('新柜体名称').fill('Fixture new cabinet')
@@ -468,15 +505,20 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert location_writes[1]['parent']==4 and location_writes[1]['structural'] is False
             assert extra_metadata['4']['smart_inventory']['cabinet']['leafBindings'][0]['locationId']=='5'
             assert not any(x['location'] in (4,5) for x in stocks)
+            case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH','/api/metadata/stocklocation/4/'),('GET','/api/metadata/stocklocation/4/')],inventory_writes=3)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
             assert not upstream_errors,upstream_errors
             browser.close()
+        suite_passed=True
         print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, category/template creation, batch part creation, whole transfer, partial split, cabinet ratio/undo/redo/merge, reviewed metadata, standalone stock merge, batch whole transfers, independent cabinet creation and exact readback; synthetic only.')
     finally:
-        if public:public.shutdown();public.server_close()
-        proc.terminate()
-        try:proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:proc.kill();proc.wait()
-        fixture.shutdown();fixture.server_close()
+        try:case_evidence.summary(suite_passed)
+        finally:
+            if public:public.shutdown();public.server_close()
+            proc.terminate()
+            try:proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
+            fixture.shutdown();fixture.server_close()
+
