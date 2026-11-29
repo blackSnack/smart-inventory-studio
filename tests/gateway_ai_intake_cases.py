@@ -1,7 +1,28 @@
 """Partial AI-04/05/08 browser scenarios: real HTTPS Gateway, synthetic AI only."""
 import json
+import os
+from pathlib import Path
 from threading import Event
 from photo_intake_fixture import completion, response_label
+
+def capture_responsive_ai_screenshots(page):
+    target=os.environ.get('STUDIO_AI_VISUAL_EVIDENCE_DIR')
+    if not target:
+        return
+    directory=Path(target)
+    directory.mkdir(parents=True,exist_ok=True)
+    original=page.viewport_size or {'width':1280,'height':720}
+    try:
+        for width,height in ((390,844),(768,1024),(1280,900)):
+            page.set_viewport_size({'width':width,'height':height})
+            page.wait_for_timeout(50)
+            assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),f'horizontal overflow at {width}px'
+            assert page.get_by_role('button',name='发送照片并获取草稿').is_visible()
+            page.screenshot(path=str(directory/f'ai-intake-{width}.png'),full_page=True,
+                            mask=[page.locator('input, textarea, img, canvas, video, [contenteditable=true]')])
+    finally:
+        page.set_viewport_size(original)
+
 
 def multi_label():
     def package(mpn, qty):
@@ -87,6 +108,7 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     page.get_by_text('包装标记数量：13 件 · 待确认',exact=True).wait_for()
     assert page.get_by_label('MPN',exact=True).input_value()=='FIX-B'
     assert page.get_by_text('包装标记数量：7 件 · 待确认',exact=True).count()==0
+    capture_responsive_ai_screenshots(page)
     no_write()
     print('CASE SLICE '+json.dumps({'case':'AI-04','apiVersion':api_version,'coverage':'independent selection, discarded edits, independent quantity labels; no receipt approval exercised','inventoryWrites':0}),flush=True)
     page.get_by_role('button',name='全部确认',exact=True).click()

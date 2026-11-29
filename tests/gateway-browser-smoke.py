@@ -317,6 +317,13 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as recognized:
                 page.get_by_role('button',name='发送照片并获取草稿').click()
             assert recognized.value.ok,recognized.value.text()
+            photo_evidence=recognized.value.json()['evidence']
+            decoded={(item['format'],item['raw']) for item in photo_evidence['codes']}
+            assert ('qr_code','C123456') in decoded and ('code_128','C123456') in decoded,decoded
+            assert '标签料号与解码结果不一致，请核对原图' in photo_evidence['conflicts']
+            page.get_by_text('qr_code：C123456',exact=True).wait_for()
+            page.get_by_text('code_128：C123456',exact=True).wait_for()
+            page.get_by_text('标签料号与解码结果不一致，请核对原图',exact=True).wait_for()
             assert len(ai_calls)>=2
             assert any(isinstance(c['messages'][-1]['content'],list) and any(x.get('type')=='image_url' and x['image_url']['url'].startswith('data:image/jpeg;base64,') for x in c['messages'][-1]['content']) for c in ai_calls)
             case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize')],upstream=[('POST','/v1/chat/completions')],inventory_writes=0)

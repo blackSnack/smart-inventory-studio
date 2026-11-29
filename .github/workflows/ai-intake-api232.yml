@@ -44,6 +44,7 @@ jobs:
           STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" \
           STUDIO_INVENTREE_API_VERSION=232 \
           STUDIO_CASE_FAILURE_SCREENSHOT="$RUNNER_TEMP/ai-intake-api232/failure.png" \
+          STUDIO_AI_VISUAL_EVIDENCE_DIR="$RUNNER_TEMP/ai-intake-api232" \
           python tests/gateway-browser-smoke.py 2>&1 | tee "$RUNNER_TEMP/ai-intake-api232/run.log"
       - uses: actions/upload-artifact@v4
         if: always()
