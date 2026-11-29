@@ -90,7 +90,7 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     print('CASE SLICE '+json.dumps({'case':'AI-05','apiVersion':570,'coverage':'real AI text suggestion and stripped fabricated evidence; verified retrieval BLOCKED','inventoryWrites':0}),flush=True)
 
 
-def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,writes,definition_writes,activate):
+def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes):
     """Continue through the real native prepare/execute path, with synthetic fixtures."""
     from photo_intake_fixture import label_png
     from playwright.sync_api import expect
@@ -200,7 +200,19 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     assert len(writes)==count+2 and len(definition_writes)==definitions
     # Known identity with no association/name/IPN match. Create a separate Partial Part,
     # then resolve its durable acknowledged ID for the subsequent receipt.
-    recognize(package('FIX-NEW-AI',11,'New SMD resistor fixture'))
+    # A direct compatible template is explicitly part of the synthetic initial fixture.
+    template=next(t for t in templates if t['pk']==5)
+    relations.append({'pk':1,'category':12,'template':5,'template_detail':template})
+    new_label=package('FIX-NEW-AI',11,'New SMD resistor fixture')
+    new_label['rawText']+='\n10kΩ';new_label['parameters']={'resistance':'10kΩ'}
+    recognize(new_label)
+    page.get_by_label('Datasheet 链接',exact=True).fill('http://example.test/invalid')
+    page.get_by_role('button',name='全部确认',exact=True).click()
+    assert page.get_by_role('button',name='核对已有库存',exact=True).is_disabled()
+    sheet='https://example.test/fixture-datasheet';image='https://example.test/fixture-image'
+    page.get_by_label('Datasheet 链接',exact=True).fill(sheet)
+    page.get_by_label('产品图片链接',exact=True).fill(image)
+    page.get_by_label('来源链接（每行一个）',exact=True).fill(sheet)
     data=match('new','FIX-NEW-AI')
     assert data['result']['ids']==[]
     page.get_by_role('heading',name='未找到关联身份 · 建议新建').wait_for()
@@ -213,15 +225,43 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     page.get_by_label('库位',exact=True).select_option('6')
     page.get_by_role('button',name='确认实际数量',exact=True).click()
     page.get_by_role('button',name='读取分类参数映射',exact=True).click()
-    page.get_by_text('没有待继承的非空参数或资料链接。',exact=True).wait_for()
+    page.get_by_label('resistance 继承决定',exact=True).select_option('include')
+    page.get_by_label('直接参数模板',exact=True).select_option('5')
+    page.get_by_label('已核验来源 HTTPS',exact=True).fill(sheet)
+    page.get_by_label('来源章节 / 表格',exact=True).fill('Synthetic fixture table 1')
+    page.get_by_label('datasheetUrl 继承决定',exact=True).select_option('include')
+    page.get_by_label('imageUrl 继承决定',exact=True).select_option('include')
+    assert not enrichment_writes
     approve(kind='create-part')
     assert len(definition_writes)==definitions+1 and len(writes)==count+2
     created=next(p for p in parts if p['IPN']=='FIX-NEW-AI')
     assert created['category']==12
     assert not any(s['part']==created['pk'] for s in stocks)
+    pid=created['pk']
+    expected_parameter={'kind':'parameter','partId':str(pid),'ipn':'FIX-NEW-AI','templateId':'5','templateName':'Resistance','units':'Ω','value':'10kΩ','evidence':[{'url':sheet,'locator':'Synthetic fixture table 1'}]}
+    approve('读取并审核下一项',kind='enrichment',expected_payload=expected_parameter)
+    assert enrichment_writes==[('/api/parameter/',{'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ'})]
+    for link,comment in [(sheet,'Reviewed datasheet link'),(image,'Reviewed image link')]:
+        approve('读取并审核下一项',kind='enrichment',expected_payload={'kind':'source','partId':str(pid),'ipn':'FIX-NEW-AI','url':link,'comment':comment})
+        assert enrichment_writes[-1]==('/api/attachment/',{'model_type':'part','model_id':pid,'link':link,'comment':comment})
+    assert len(enrichment_writes)==3 and len(writes)==count+2
+    assert parameters==[{'pk':1,'model_type':'part.part','model_id':pid,'template':5,'data':'10kΩ','note':''}]
+    assert [(a['model_id'],a['link'],a['attachment']) for a in attachments]==[(pid,sheet,None),(pid,image,None)]
     prepared=approve('读取并审核下一项',kind='receive-existing-part')
     assert prepared['input']['payload']['partId']==str(created['pk'])
     assert writes[-1]=={'part':created['pk'],'location':6,'quantity':11}
     assert len(writes)==count+3
     assert any(s['part']==created['pk'] and s['location']==6 and int(s['quantity'])==11 for s in stocks)
-    print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':570,'coverage':'conflicting associations, failed index, insufficient bare identity, reviewed new Partial Part and ID-bound receipt; manufacturer relation writes not covered','inventoryWrites':2,'partId':created['pk']}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':570,'coverage':'conflicting associations, failed index, insufficient bare identity, reviewed new Partial Part and ID-bound receipt; manufacturer relation writes not covered','partAndStockWrites':2,'partId':created['pk']}),flush=True)
+    page.get_by_role('button',name='返回库存',exact=True).click()
+    page.get_by_label('全局库存搜索').fill('FIX-NEW-AI')
+    page.get_by_role('button',name='搜索',exact=True).click()
+    page.get_by_role('button',name='查看 FIX-NEW-AI 详情',exact=True).click()
+    detail=page.get_by_role('dialog',name='元件详情')
+    detail.get_by_text('10kΩ',exact=True).wait_for()
+    assert detail.locator('a[href="'+sheet+'"]').count()==1
+    assert detail.locator('a[href="'+image+'"]').count()==1
+    detail.get_by_role('button',name='读取库存条目').click()
+    detail.get_by_text('库存 #'+str(stocks[-1]['pk'])+' · 11 件',exact=True).wait_for()
+    detail.get_by_role('button',name='关闭').click()
+    print('CASE SLICE '+json.dumps({'case':'AI-06','apiVersion':570,'coverage':'explicit human-reviewed synthetic links and parameter locator, invalid HTTP blocked, direct template mapping, real writes and reopened Part detail; binary retrieval not supported','enrichmentWrites':enrichment_writes}),flush=True)

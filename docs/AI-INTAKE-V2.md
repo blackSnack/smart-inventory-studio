@@ -16,3 +16,5 @@
 - `tests/gateway_ai_intake_cases.py` exercises partial AI-04, AI-05, AI-08 on the existing real HTTPS Gateway + synthetic API 570 fixture. The `CASE SLICE` output is deliberately not a full Case PASS. Independent two-package receipts, true timeout and complete API 232 browser evidence remain outstanding.
 
 - Additional synthetic browser scenarios exercise actual two-package approved receipts, identity conflict/index failure, bare insufficient identity, and a reviewed new Partial Part followed by an ID-bound receipt. Category read failure is distinguished from missing mapping. This does not claim manufacturer/supplier association writes or full independent dual-version acceptance.
+
+- AI-06 scenario explicitly uses synthetic operator-supplied HTTPS links and source locator, a direct compatible template, and per-operation approval. It checks exact parameter/attachment payloads, correlated readback and reopened Part detail; it does not fetch files or treat synthetic links as externally verified retrieval.
