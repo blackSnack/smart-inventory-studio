@@ -396,12 +396,45 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('button',name='A-02 (3) 查看库存').click()
             page.get_by_role('dialog',name='库位库存详情').get_by_text('库存 #202 · 10 件',exact=True).wait_for()
             page.get_by_role('dialog',name='库位库存详情').get_by_role('button',name='关闭').click()
+            # Batch transfer must queue individually reviewed whole moves, never merge.
+            stocks.extend([{'pk':301,'part':42,'location':2,'quantity':'5','batch':'B3','serial':None,'status':10,**lifecycle},{'pk':302,'part':42,'location':2,'quantity':'7','batch':'B4','serial':None,'status':10,**lifecycle}])
+            page.get_by_role('button',name='A-01 (2) 查看库存').click()
+            dialog=page.get_by_role('dialog',name='库位库存详情')
+            dialog.get_by_text('库存 #301 · 5 件',exact=True).locator('../..').get_by_role('button',name='批量移库',exact=True).click()
+            expect(page.get_by_label('批量来源库位')).to_have_value('2')
+            page.get_by_role('button',name='读取批量候选库存').click()
+            expect(page.get_by_label('选择库存 #301',exact=True)).to_be_checked()
+            page.get_by_label('选择库存 #302',exact=True).check()
+            page.get_by_label('批量目标库位').select_option('3')
+            page.get_by_text('总数量：12 件',exact=True).wait_for()
+            count=len(transfers)
+            for i,stock_id in enumerate((301,302)):
+                with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
+                    page.get_by_role('button',name='读取基线并生成审核' if i==0 else '读取并审核下一项').click()
+                assert prep.value.ok,prep.value.text()
+                page.get_by_role('heading',name='本次变更审核').wait_for()
+                assert len(transfers)==count+i
+                assert page.get_by_role('button',name='确认执行本项').is_disabled()
+                for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+                    page.get_by_label(label,exact=False).check()
+                page.get_by_role('button',name='确认执行本项').click()
+                page.get_by_text('本项已读回验证。',exact=True).wait_for()
+                assert len(transfers)==count+i+1
+                assert transfers[-1]=={'items':[{'pk':stock_id,'quantity':'5' if i==0 else '7','merge':False}],'location':3}
+            assert sorted((x['pk'],x['location'],x['quantity']) for x in stocks if x['pk'] in (301,302))==[(301,3,'5'),(302,3,'7')]
+            assert len(merges)==1
+            page.get_by_role('button',name='返回库存',exact=True).click()
+            page.get_by_role('button',name='A-02 (3) 查看库存').click()
+            dialog=page.get_by_role('dialog',name='库位库存详情')
+            dialog.get_by_text('库存 #301 · 5 件',exact=True).wait_for()
+            dialog.get_by_text('库存 #302 · 7 件',exact=True).wait_for()
+            dialog.get_by_role('button',name='关闭').click()
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
             assert not upstream_errors,upstream_errors
             browser.close()
-        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, category/template creation, batch part creation, whole transfer, partial split, cabinet ratio/undo/redo/merge, reviewed metadata, standalone stock merge and exact readback; synthetic only.')
+        print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, category/template creation, batch part creation, whole transfer, partial split, cabinet ratio/undo/redo/merge, reviewed metadata, standalone stock merge, batch whole transfers and exact readback; synthetic only.')
     finally:
         if public:public.shutdown();public.server_close()
         proc.terminate()
