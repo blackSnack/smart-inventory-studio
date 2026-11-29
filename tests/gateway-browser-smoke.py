@@ -190,7 +190,7 @@ class Fixture(BaseHTTPRequestHandler):
                 else:item['location']=body['location']
                 self.reply(body,201);return
             assert self.path=='/api/stock/'
-            writes.append(body);row={'pk':max(100+len(writes),max(x['pk'] for x in stocks)+1),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply([row],201)
+            writes.append(body);row={'pk':max(100+len(writes),max(x['pk'] for x in stocks)+1),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply(row if LEGACY_API else [row],201)
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
 
     def do_PATCH(self):
