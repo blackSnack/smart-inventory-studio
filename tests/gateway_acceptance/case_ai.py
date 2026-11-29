@@ -80,9 +80,26 @@ def _run(ctx):
                   for x in e["initial"]["parts"]],
         "parameters": e["initial"]["parameters"],
         "attachments": e["initial"]["attachments"],
+        "relations": e["initial"]["relations"],
+        "manufacturerParts": e["initial"]["manufacturerParts"],
+        "templates": e["initial"]["templates"],
     }
+    relation = {"pk": 19, "category": 11,
+                ("parameter_template" if ctx.version == 232 else "template"): 6,
+                "default_value": ""}
+    manufacturer = {"pk": 1, "part": 42, "manufacturer": 1, "MPN": "FIX-MPN",
+                    "manufacturer_detail": {"pk": 1, "name": "Fixture Manufacturer"}}
+    base_template = {"pk": 5, "name": "Resistance", "units": "Ω", "description": "",
+                     "checkbox": False, "choices": ""}
+    rated_template = {"pk": 6, "name": "Rated power", "units": "W", "description": "",
+                      "checkbox": False, "choices": ""}
+    if ctx.version == 570:
+        base_template.update({"model_type": "part.part", "enabled": True, "selectionlist": None})
+        rated_template.update({"model_type": "part.part", "enabled": True, "selectionlist": None})
     expected_initial = {"stock": initial_stock, "parts": initial_parts,
-                        "parameters": [initial_parameter], "attachments": []}
+                        "parameters": [initial_parameter], "attachments": [],
+                        "relations": [relation], "manufacturerParts": [manufacturer],
+                        "templates": [base_template, rated_template]}
     actual_final = {
         "stock": [{"pk": x["pk"], "part": x["part"], "location": x["location"],
                    "quantity": str(x["quantity"]), "batch": x.get("batch")} for x in e["final"]["stock"]],
