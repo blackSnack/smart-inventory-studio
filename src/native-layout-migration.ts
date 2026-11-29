@@ -1,3 +1,4 @@
+import {assertPreservedCabinetBindings,cabinetAffectedLeaves} from './native-cabinet-edit.js';
 import {validateCabinet, type CabinetLayout,type ExistingLocation} from './cabinet-layout.js';
 import {readCabinetMetadata,planCabinetMetadata,type LeafBinding} from './cabinet-metadata.js';
 import {receiptId,receiptDecimal} from './receipt-stock-baseline.js';
@@ -29,6 +30,8 @@ export function nativeLayoutMigration(input:{rootId:string;expectedMetadata:Row;
  validateCabinet(layout);const root=tree.find(x=>x.id===rootId),old=readCabinetMetadata(expectedMetadata,tree,rootId);
  if(!root?.structural||new Set(tree.map(x=>x.id)).size!==tree.length)throw Error('invalid cabinet root');
  if(old&&(layout.id!==old.layout.id||old.layout.cells.some(c=>!layout.cells.some(n=>n.id===c.id&&n.layer===c.layer&&n.row===c.row&&n.col===c.col))))throw Error('cabinet coordinates changed');
+ assertPreservedCabinetBindings(old,layout,bindings);
+ const affected=cabinetAffectedLeaves(old,layout);
  const all=layout.cells.flatMap(c=>c.drawer.compartments.map((r,i)=>({cell:c,compartmentId:r.id,index:i})));
  if(new Set(all.map(x=>x.compartmentId)).size!==all.length||Object.keys(bindings).length!==all.length||all.some(x=>!Object.hasOwn(bindings,x.compartmentId)))throw Error('bind every compartment');
  const eligible=cabinetEligibleLeaves(tree,rootId),used=new Set<string>(),names=new Set(tree.filter(x=>x.parentId===rootId).map(x=>x.name.trim().toLowerCase())),ops:NativeQueueItem[]=[],refs:{compartmentId:string;ref:LocationRef}[]=[];
@@ -46,7 +49,7 @@ export function nativeLayoutMigration(input:{rootId:string;expectedMetadata:Row;
  for(const x of rows)remaining.set(String(x.pk),decimal(x.quantity));
  for(const m of moves){
   const stock=rows.find(x=>String(x.pk)===m.stockItemId),ref=refs.find(x=>x.compartmentId===m.targetCompartmentId)?.ref,q=decimal(m.quantity);
-  if(!stock||!ref||!oldIds.has(String(stock.location))||q==='0'||'locationId'in ref&&ref.locationId===String(stock.location))throw Error('invalid migration move');
+  if(!stock||!ref||!affected.has(String(stock.location))||q==='0'||'locationId'in ref&&ref.locationId===String(stock.location))throw Error('invalid migration move');
   const edge=JSON.stringify([m.stockItemId,m.targetCompartmentId]);if(edges.has(edge))throw Error('duplicate stock destination');edges.add(edge);
   const target='locationId'in ref?ref.locationId:'new:'+ref.createId,part=String(stock.part),o=occupancy.get(target)??new Set<string>();o.add(part);if(o.size!==1)throw Error('mixed target stock');occupancy.set(target,o);
   const before=remaining.get(m.stockItemId)!,after=sub(before,q),prior=priors.get(m.stockItemId)??[];
