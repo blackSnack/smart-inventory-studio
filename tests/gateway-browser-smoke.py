@@ -259,7 +259,11 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
         Thread(target=public.serve_forever,daemon=True).start()
         public_origin='https://127.0.0.1:'+str(public.server_port)
         with sync_playwright() as p, case_evidence.failure_capture(lambda: page):
-            browser=p.chromium.launch(args=['--ignore-certificate-errors-spki-list='+pin])
+            browser_name=os.environ.get('STUDIO_BROWSER','chromium')
+        if browser_name not in ('chromium','firefox','webkit'):raise RuntimeError('unsupported STUDIO_BROWSER')
+        browser_type=getattr(p,browser_name)
+        launch_args=['--ignore-certificate-errors-spki-list='+pin] if browser_name=='chromium' else []
+        browser=browser_type.launch(args=launch_args)
             page=browser.new_page(viewport={'width':390,'height':844});page.set_default_timeout(25000)
             page.on('response',lambda res:case_evidence.browser_response(res,origin))
             case_evidence.begin('GW-01')
