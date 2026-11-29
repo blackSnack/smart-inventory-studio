@@ -447,7 +447,8 @@ def run_case(chromium, api, case):
             evidence["journal"] = {"state": recovery["state"], "result": recovery["result"]["status"]}
             evidence["ui"] = {"state": "结果未知", "recoveryAction": "仅重新读回", "noReplay": True}
         elif case == "DEF-06":
-            page.get_by_role("button", name="元件", exact=True).click()
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
             page.get_by_role("button", name="新元件 / 批量建档", exact=True).click()
             page.get_by_label("分类", exact=True).select_option("12")
             csv = ('PN,Name,description\nR-01,Existing,\nDUP,Duplicate,\n'
