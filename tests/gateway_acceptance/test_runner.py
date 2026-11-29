@@ -61,6 +61,23 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(result["counts"]["FAIL"], 1)
             self.assertFalse(result["softwareAccepted"])
 
+    def test_dynamic_operation_path_is_safely_matched(self):
+        registry = Registry()
+        def dynamic(ctx):
+            for stage in CHECKS:
+                ctx.equal(stage, 0, 0)
+            ctx.observe("gateway", "POST", "/api/v1/native/operation-123/execute", 200)
+            ctx.observe("upstream", "POST", "/api/stock/transfer/", 201)
+            ctx.expect_http("gateway", [{"method": "POST",
+                "path": "/api/v1/native/:redacted/execute", "status": 200}])
+            ctx.expect_http("upstream", [{"method": "POST",
+                "path": "/api/stock/transfer/", "status": 201}])
+        registry.add("STOCK-02", 232, dynamic)
+        result = self.run_report(registry)
+        row = next(r for r in result["cases"] if r["case"] == "STOCK-02" and r["apiVersion"] == 232)
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["http"]["gateway"][0]["path"], "/api/v1/native/:redacted/execute")
+
     def test_observed_http_mismatch_and_extra_write(self):
         for method, path, status, body in (
             ("GET", "/api/stock/", 201, {"quantity": 3}),
