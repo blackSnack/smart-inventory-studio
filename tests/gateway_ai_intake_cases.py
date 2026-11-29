@@ -88,3 +88,140 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     assert page.get_by_text('https://fabricated.example/a',exact=True).count()==0
     no_write()
     print('CASE SLICE '+json.dumps({'case':'AI-05','apiVersion':570,'coverage':'real AI text suggestion and stripped fabricated evidence; verified retrieval BLOCKED','inventoryWrites':0}),flush=True)
+
+
+def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,writes,definition_writes,activate):
+    """Continue through the real native prepare/execute path, with synthetic fixtures."""
+    from photo_intake_fixture import label_png
+    from playwright.sync_api import expect
+    other=next(p for p in parts if p['IPN']=='FIX-BATCH-0')
+    identity['extra']=[{'pk':22,'part':other['pk'],'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-OTHER'}]
+    # Explicit fixture initialization: one unused storage leaf for the new Part.
+    locations.append({'pk':6,'name':'AI receipt empty leaf','parent':4,'structural':False,'external':False})
+    page.reload()
+    activate()
+    page.get_by_role('button',name='返回库存',exact=True).click()
+    page.get_by_test_id('receipt-file').set_input_files({'name':'synthetic.png','mimeType':'image/png','buffer':label_png()})
+    def recognize(payload):
+        ai_overrides.append(('reply',completion(payload),200,None,None))
+        with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as event:
+            page.get_by_role('button',name='发送照片并获取草稿').click()
+        assert event.value.ok,event.value.text()
+    def match(expected,mpn):
+        page.get_by_role('button',name='全部确认',exact=True).click()
+        with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/match') as event:
+            page.get_by_role('button',name='核对已有库存',exact=True).click()
+        r=event.value
+        assert r.ok,r.text()
+        assert r.request.post_data_json['mpn']==mpn
+        data=r.json()
+        assert data['result']['decision']==expected and data['writeEnabled'] is False
+        return data
+    def package(mpn,qty,name):
+        return {'kind':'package','readability':'clear','rawText':f'Fixture Maker\n{mpn}\n{name}\nQTY: {qty}',
+                'name':name,'manufacturer':'Fixture Maker','mpn':mpn,'supplier':None,'sku':None,
+                'category':'resistor.smd','parameters':{}}
+    def approve(label='读取基线并生成审核',kind=None,expected_payload=None):
+        with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as event:
+            page.get_by_role('button',name=label,exact=True).click()
+        r=event.value
+        assert r.ok,r.text()
+        assert r.json()['executionAllowed'] is False
+        prepared=r.json()['preparation']
+        if kind:assert prepared['input']['kind']==kind
+        if expected_payload is not None:assert prepared['input']['payload']==expected_payload
+        page.get_by_role('heading',name='本次变更审核').wait_for()
+        assert page.get_by_role('button',name='确认执行本项').is_disabled()
+        for label in ['已确认这是独立的可丢弃测试实例','已核对 Token 权限','已核对元件身份','允许对该测试实例执行']:
+            page.get_by_label(label,exact=False).check()
+        with page.expect_response(lambda r:r.url.startswith(origin+'/api/v1/native/') and r.url.endswith('/execute') and r.request.method=='POST') as event:
+            page.get_by_role('button',name='确认执行本项').click()
+        r=event.value
+        assert r.ok,r.text()
+        assert r.json()['result']['status']=='verified'
+        page.get_by_text('本项已读回验证。',exact=True).wait_for()
+        return prepared
+    before=[dict(s) for s in stocks]
+    count=len(writes)
+    definitions=len(definition_writes)
+    recognize({'kind':'multiple','readability':'clear','rawText':'two separate synthetic labels','parameters':{},
+               'packages':[package('FIX-10K',7,'SMD resistor'),package('FIX-OTHER',13,'SMD resistor')]})
+    for i,mpn,qty,part_id,location in [(1,'FIX-10K',7,42,2),(2,'FIX-OTHER',13,other['pk'],5)]:
+        page.get_by_role('button',name='选择包装 '+str(i),exact=True).click()
+        page.get_by_text('包装标记数量：'+str(qty)+' 件 · 待确认',exact=True).wait_for()
+        data=match('reuse',mpn)
+        assert data['result']['ids']==[str(part_id)]
+        page.get_by_role('heading',name='已找到相同身份').wait_for()
+        assert len(writes)==count+i-1
+        page.get_by_role('button',name='使用该元件入库',exact=True).click()
+        expect(page.get_by_label('总入库数量')).to_have_value(str(qty))
+        page.get_by_label('库位',exact=True).select_option(str(location))
+        # Unconfirmed label quantity may not queue a write or preparation.
+        page.get_by_role('button',name='读取基线并生成审核').click()
+        page.get_by_role('alert').filter(has_text='操作未完成').wait_for()
+        assert len(writes)==count+i-1
+        page.get_by_role('button',name='确认实际数量',exact=True).click()
+        approve(kind='receive-existing-part',expected_payload={'partId':str(part_id),'locationId':str(location),'quantity':qty})
+        assert writes[-1]=={'part':part_id,'location':location,'quantity':qty}
+        assert len(writes)==count+i
+        page.get_by_role('button',name='返回库存',exact=True).click()
+        page.get_by_role('button',name='选择其他包装',exact=True).click()
+        page.get_by_role('button',name='放弃当前草稿并返回包装列表',exact=True).click()
+    assert stocks[:len(before)]==before and len(stocks)==len(before)+2
+    assert len(definition_writes)==definitions
+    print('CASE SLICE '+json.dumps({'case':'AI-02','apiVersion':570,'coverage':'two matched package identities, actual quantity confirmation, approved exact receipts, readback; existing records unchanged','inventoryWrites':2,'stockBodies':writes[-2:]}),flush=True)
+    print('CASE SLICE '+json.dumps({'case':'AI-04','apiVersion':570,'coverage':'two independently selected and approved package receipts; separate locations and quantities','inventoryWrites':2}),flush=True)
+    # Conflict between two visible manufacturer associations is not a new identity.
+    identity['extra'].append({'pk':23,'part':other['pk'],'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'})
+    recognize(package('FIX-10K',3,'SMD resistor'))
+    data=match('conflict','FIX-10K')
+    assert set(data['result']['ids'])=={'42',str(other['pk'])}
+    page.get_by_role('heading',name='存在身份冲突').wait_for()
+    assert page.get_by_role('button',name='使用该元件入库').count()==0
+    assert page.get_by_role('button',name='新建元件并入库').count()==0
+    identity['mode']='fail'
+    with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/match') as event:
+        page.get_by_role('button',name='核对已有库存',exact=True).click()
+    assert not event.value.ok
+    page.get_by_text('库存身份查询失败或接口不完整，不能判定为新元件。请重试。',exact=True).wait_for()
+    assert page.get_by_role('button',name='新建元件并入库').count()==0
+    identity['mode']='normal'
+    identity['extra'].pop()
+    assert len(writes)==count+2 and len(definition_writes)==definitions
+    # Bare part cannot obtain a strong identity from model guesses.
+    recognize({'kind':'bare','readability':'unreadable','rawText':'','name':'fake','manufacturer':'fake','mpn':'fake',
+               'supplier':None,'sku':None,'category':'resistor.smd','parameters':{'resistance':'1Ω'}})
+    page.get_by_label('元件分类',exact=True).select_option('resistor.smd')
+    page.get_by_label('元件名称',exact=True).fill('Manual bare fixture')
+    data=match('insufficient',None)
+    assert data['parts']==[]
+    page.get_by_role('heading',name='身份信息不足').wait_for()
+    assert page.get_by_role('button',name='新建元件并入库').count()==0
+    assert len(writes)==count+2 and len(definition_writes)==definitions
+    # Known identity with no association/name/IPN match. Create a separate Partial Part,
+    # then resolve its durable acknowledged ID for the subsequent receipt.
+    recognize(package('FIX-NEW-AI',11,'New SMD resistor fixture'))
+    data=match('new','FIX-NEW-AI')
+    assert data['result']['ids']==[]
+    page.get_by_role('heading',name='未找到关联身份 · 建议新建').wait_for()
+    if data['categoryStatus']=='unmapped':
+        page.get_by_role('button',name='创建缺失分类',exact=True).wait_for()
+        page.get_by_role('button',name='创建缺失参数模板',exact=True).wait_for()
+    page.get_by_role('button',name='新建元件并入库',exact=True).click()
+    page.get_by_label('分类',exact=True).select_option('12')
+    page.get_by_label('新 IPN',exact=True).fill('FIX-NEW-AI')
+    page.get_by_label('库位',exact=True).select_option('6')
+    page.get_by_role('button',name='确认实际数量',exact=True).click()
+    page.get_by_role('button',name='读取分类参数映射',exact=True).click()
+    page.get_by_text('没有待继承的非空参数或资料链接。',exact=True).wait_for()
+    approve(kind='create-part')
+    assert len(definition_writes)==definitions+1 and len(writes)==count+2
+    created=next(p for p in parts if p['IPN']=='FIX-NEW-AI')
+    assert created['category']==12
+    assert not any(s['part']==created['pk'] for s in stocks)
+    prepared=approve('读取并审核下一项',kind='receive-existing-part')
+    assert prepared['input']['payload']['partId']==str(created['pk'])
+    assert writes[-1]=={'part':created['pk'],'location':6,'quantity':11}
+    assert len(writes)==count+3
+    assert any(s['part']==created['pk'] and s['location']==6 and int(s['quantity'])==11 for s in stocks)
+    print('CASE SLICE '+json.dumps({'case':'AI-03','apiVersion':570,'coverage':'conflicting associations, failed index, insufficient bare identity, reviewed new Partial Part and ID-bound receipt; manufacturer relation writes not covered','inventoryWrites':2,'partId':created['pk']}),flush=True)

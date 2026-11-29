@@ -9,7 +9,7 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png, response_label, completion
 from gateway_case_evidence import CaseEvidence, PREPARE, EXECUTE
-from gateway_ai_intake_cases import ai_intake_slices
+from gateway_ai_intake_cases import ai_intake_slices, ai_receipt_slices
 
 case_evidence=CaseEvidence()
 suite_passed=False
@@ -35,6 +35,7 @@ location_writes=[]; extra_metadata={}
 schema['paths']['/api/metadata/{model}/{id}/']={'get':{},'patch':{}}
 metadata={'unrelated':'preserve'}; metadata_writes=[]
 writes=[]; transfers=[]; ai_calls=[]; ai_overrides=[]; upstream_errors=[]
+identity_fixture={'mode':'normal','extra':[]}
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def reply(self,data,status=200):
@@ -60,7 +61,9 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/stock/test/' or path=='/api/note/':data=[]
             elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
             elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
-            elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
+            elif path=='/api/company/part/manufacturer/':
+                if identity_fixture['mode']=='fail':self.reply({'error':'synthetic identity index unavailable'},503);return
+                data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'},*identity_fixture['extra']]
             elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
             else:raise AssertionError(path)
             self.reply(data)
@@ -109,7 +112,7 @@ class Fixture(BaseHTTPRequestHandler):
                 else:item['location']=body['location']
                 self.reply(body,201);return
             assert self.path=='/api/stock/'
-            writes.append(body);row={'pk':100+len(writes),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply([row],201)
+            writes.append(body);row={'pk':max(100+len(writes),max(x['pk'] for x in stocks)+1),**body,'batch':None,'serial':None,'status':10,**lifecycle};stocks.append(row);self.reply([row],201)
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
 
     def do_PATCH(self):
@@ -517,6 +520,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert extra_metadata['4']['smart_inventory']['cabinet']['leafBindings'][0]['locationId']=='5'
             assert not any(x['location'] in (4,5) for x in stocks)
             case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH','/api/metadata/stocklocation/4/'),('GET','/api/metadata/stocklocation/4/')],inventory_writes=3)
+            ai_receipt_slices(page,origin,ai_overrides,identity_fixture,parts,locations,stocks,writes,definition_writes,activate)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
