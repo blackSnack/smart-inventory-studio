@@ -73,6 +73,8 @@ The prompts do not put credentials in command arguments. Configuration is saved 
 
 ## Local acceptance
 
+The installed package includes `Test-GatewayAcceptance.ps1`, the Chinese `WINDOWS-ACCEPTANCE-ZH.md` guide, and `acceptance-report-template.json`. It verifies explicit installed endpoint, CA fingerprint and TLS, authenticated inventory version/reads, synthetic AI messages and optional reviewed disposable receipt. It never installs dependencies, alters trust stores or scans the network. The report remains local; manual LAN/phone/upgrade/UI acceptance is not automatically marked PASS. See the Chinese guide for commands and exit codes.
+
 - Open the PWA from the configured HTTPS address; do not use the public Pages demo for live inventory.
 - Sign in and test saved connections. Inventory connection success proves read visibility, and AI test success proves text completion, not photo accuracy or retrieval.
 - Verify real inventory search, details, categories, parameter templates, stock locations and quantity distribution. Test photo recognition and identity matching with actual packaging, reviewing the draft before further actions.

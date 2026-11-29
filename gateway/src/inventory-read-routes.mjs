@@ -85,7 +85,7 @@ const declarations=[
 /** Read-only DTO route dispatch. Authentication and the real transport factory are wired at
  * the server boundary after #171; this function is exercised with synthetic transport only.
  */
-export async function readInventoryRoute({path,searchParams,baseUrl,transport,signal}){
+export async function readInventoryRoute({path,searchParams,baseUrl,transport,signal,includeVersion=false}){
   if(!isInventoryReadPath(path))return null;
   if(!known.test(path))throw invalid();
   const operation=path.slice(root.length);
@@ -165,7 +165,8 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
     }else throw invalid();
     bridge.assertComplete();
     if(active.aborted)throw transportFailure(null,active);
-    return result;
+    // Internal authenticated connection-test diagnostic only; public read DTOs stay unchanged.
+    return includeVersion?{result,inventoryVersion:{apiVersion:version,softwareVersion:raw.version}}:result;
   }catch(error){
     bridge.assertComplete();
     if(error instanceof InventoryReadError)throw error;

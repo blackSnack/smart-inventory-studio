@@ -99,6 +99,10 @@ if(-not(Test-Path $endpointFile)){throw 'Configured HTTPS endpoint was not persi
 if((Get-Content $endpointFile -Raw).Trim() -ne ('https://127.0.0.1:'+ $port)){throw 'Persisted HTTPS endpoint does not match the configured listener.'}
 if($gatewaySmokeCapture.Task){throw 'Autostart was registered despite -NoAutostart.'}
 
+# #203: exercise the installed tool against actual Gateway HTTPS and synthetic providers.
+& $node (Join-Path $PSScriptRoot 'windows-acceptance-smoke.mjs') $install $data $ca $port $workspace
+if($LASTEXITCODE -ne 0){throw 'Windows local acceptance tool synthetic smoke failed.'}
+
 & $stop -DataDirectory $data
 
 # Upgrade in place must preserve the CA root and the persistent encryption/database files.

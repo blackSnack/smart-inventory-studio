@@ -4,10 +4,11 @@ import {readInventoryRoute,InventoryReadError} from './inventory-read-routes.mjs
 export async function testConnection(provider,connection,signal){
   if(provider==='inventree'){
     const transport=createUpstreamClient(provider,connection);
-    const capabilities=await readInventoryRoute({path:'/api/v1/capabilities',searchParams:new URLSearchParams(),baseUrl:connection.baseUrl,transport,signal});
+    const {result:capabilities,inventoryVersion}=await readInventoryRoute({path:'/api/v1/capabilities',searchParams:new URLSearchParams(),baseUrl:connection.baseUrl,transport,signal,includeVersion:true});
     if(!capabilities.read||!capabilities.locations)throw new InventoryReadError(501,'UPSTREAM_UNSUPPORTED','Required inventory read capabilities are not declared');
-    await readInventoryRoute({path:'/api/v1/locations',searchParams:new URLSearchParams({limit:'1'}),baseUrl:connection.baseUrl,transport,signal});
-    return {provider,verified:'inventory-read',capabilities,writeEnabled:false};
+    const locations=await readInventoryRoute({path:'/api/v1/locations',searchParams:new URLSearchParams({limit:'1'}),baseUrl:connection.baseUrl,transport,signal,includeVersion:true});
+    if(locations.inventoryVersion.apiVersion!==inventoryVersion.apiVersion||locations.inventoryVersion.softwareVersion!==inventoryVersion.softwareVersion)throw new InventoryReadError(409,'UPSTREAM_VERSION_CHANGED','Inventory version changed during connection test');
+    return {provider,verified:'inventory-read',capabilities,inventoryVersion,writeEnabled:false};
   }
   if(provider!=='ai')throw new Error('Unsupported provider');
   const transport=createUpstreamClient('ai',connection,{timeoutMs:20000,maxResponseBytes:512*1024});

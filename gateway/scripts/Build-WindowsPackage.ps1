@@ -132,7 +132,7 @@ New-Item -ItemType Directory -Path (Join-Path $app 'catalog') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRoot 'catalog\electronic-parts.json') -Destination (Join-Path $app 'catalog')
 Set-Content -LiteralPath (Join-Path $app 'package.json') -Encoding utf8 -Value '{"private":true,"type":"module"}'
 
-foreach($name in @('Install-Gateway.ps1','Uninstall-Gateway.ps1','Start-Gateway.ps1','Stop-Gateway.ps1','Export-CA.ps1','Complete-FirstRunSetup.ps1','Configure-Gateway.ps1','first-run-setup.mjs')){
+foreach($name in @('Install-Gateway.ps1','Uninstall-Gateway.ps1','Start-Gateway.ps1','Stop-Gateway.ps1','Export-CA.ps1','Complete-FirstRunSetup.ps1','Configure-Gateway.ps1','first-run-setup.mjs','Test-GatewayAcceptance.ps1','windows-acceptance.mjs','acceptance-report-template.json')){
   $source=Join-Path $gatewayRoot "scripts\$name"
   if(-not(Test-Path -LiteralPath $source)){throw "Required installer script missing: $name"}
   Copy-Item -LiteralPath $source -Destination $package
@@ -147,6 +147,7 @@ if(Test-Path -LiteralPath $licenseRoot){Copy-Item -LiteralPath $licenseRoot -Des
 $windowsReadme=Join-Path $gatewayRoot 'README-WINDOWS.md'
 if(-not(Test-Path -LiteralPath $windowsReadme)){throw 'Windows deployment guide is missing'}
 Copy-Item -LiteralPath $windowsReadme -Destination (Join-Path $package 'README-WINDOWS.md')
+Copy-Item -LiteralPath (Join-Path $gatewayRoot 'WINDOWS-ACCEPTANCE-ZH.md') -Destination $package
 
 $manifest=[ordered]@{
   package=$PackageName
@@ -157,6 +158,7 @@ $manifest=[ordered]@{
   runtimeFiles=@('runtime/node.exe','runtime/openssl/openssl.exe','runtime/openssl/openssl.cnf')
   webFiles=@('web/dist/index.html','web/dist/sw.js','web/dist/manifest.webmanifest','web/dist/gateway-build.json')
   configurationHelper='Configure-Gateway.ps1'
+  acceptanceHelper='Test-GatewayAcceptance.ps1'
 }
 $manifest|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $package 'package-manifest.json') -Encoding utf8
 $zip=Join-Path $out ($PackageName+'.zip')
