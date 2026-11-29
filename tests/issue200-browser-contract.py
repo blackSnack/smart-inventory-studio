@@ -600,8 +600,8 @@ def run_case(chromium, api, case):
                                              "link": "https://example.test/datasheet.pdf",
                                              "comment": "Reviewed datasheet link"}
             assert len(after["state"]["parameters"]) == 2
-            assert after["state"]["parameters"][0]["template"] == 6
-            assert after["state"]["parameters"][0]["data"] == "0.1W"
+            assert after["state"]["parameters"][1]["template"] == 6
+            assert after["state"]["parameters"][1]["data"] == "0.1W"
             assert len(after["state"]["attachments"]) == 1
             assert after["state"]["attachments"][0]["link"] == "https://example.test/datasheet.pdf"
             evidence["readback"] = {"parameters": after["state"]["parameters"],
