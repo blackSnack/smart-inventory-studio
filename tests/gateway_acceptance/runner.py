@@ -4,6 +4,8 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+from copy import deepcopy
 import subprocess
 import sys
 import tempfile
@@ -69,25 +71,62 @@ def safe_value(value):
     return ":redacted"
 
 
+def exact_equal(a, b):
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(exact_equal(v, b[k]) for k, v in a.items())
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(exact_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def project_http(row):
+    projected = event(row["method"], row["path"], row["status"], row.get("count", 1))
+    for field in ("body", "query"):
+        if field in row:
+            projected[field] = safe_value(row[field])
+    return projected
+
+
 class Context:
     def __init__(self, case, version, directory, artifacts, stack):
         self.case, self.version, self.directory = case, version, directory
         self.artifacts, self.stack = artifacts, stack
         self.checks = []
         self.http = {layer: [] for layer in LAYERS}
+        self._observed = {layer: [] for layer in LAYERS}
+        self._expected = {}
+        self.httpChecks = []
         self.screenshot = None
 
     def equal(self, stage, expected, actual):
         if stage not in CHECKS:
             raise ValueError("unknown check stage")
-        passed = type(expected) is type(actual) and expected == actual
+        passed = exact_equal(expected, actual)
         self.checks.append({"stage": stage, "passed": passed,
                             "expected": safe_value(expected), "actual": safe_value(actual)})
         if not passed:
             raise AssertionError("case contract mismatch")
 
-    def observe(self, layer, method, path, status, count=1):
-        self.http[layer].append(event(method, path, status, count))
+    def observe(self, layer, method, path, status, count=1, **fields):
+        if not fields.keys() <= {"body", "query"}:
+            raise ValueError("unsupported HTTP evidence field")
+        row = dict(method=method, path=path, status=status, count=count, **fields)
+        self.http[layer].append(project_http(row))
+        self._observed[layer].append(deepcopy(row))
+
+    def expect_http(self, layer, rows):
+        if layer not in LAYERS or layer in self._expected:
+            raise ValueError("invalid or duplicate HTTP expectation")
+        expected = []
+        for row in rows:
+            if not row.keys() <= {"method", "path", "status", "count", "body", "query"}:
+                raise ValueError("unsupported HTTP expectation field")
+            normalized = {"count": 1, **row}
+            project_http(normalized)
+            expected.append(deepcopy(normalized))
+        self._expected[layer] = expected
 
     def capture_failure(self, page, *, mask):
         # Adapters must use synthetic pages only; mask all credential/photo controls.
@@ -99,16 +138,17 @@ class Context:
         if (any(not c["passed"] for c in self.checks)
                 or {c["stage"] for c in self.checks} != set(CHECKS)):
             raise AssertionError("missing contract checks")
-        if not self.http["gateway"] and not any(
-            c["stage"] == "requests" and c["expected"] == 0 and c["actual"] == 0
-            for c in self.checks
-        ):
-            raise AssertionError("missing gateway HTTP or explicit zero-request assertion")
-        if not self.http["upstream"] and not any(
-            c["stage"] == "side_effects" and c["expected"] == 0 and c["actual"] == 0
-            for c in self.checks
-        ):
-            raise AssertionError("missing upstream HTTP or explicit zero-side-effect assertion")
+        if set(self._expected) != set(LAYERS):
+            raise AssertionError("missing independent HTTP expectations")
+        for layer in LAYERS:
+            self.httpChecks.append({
+                "layer": layer,
+                "passed": exact_equal(self._expected[layer], self._observed[layer]),
+                "expected": [project_http(row) for row in self._expected[layer]],
+                "actual": self.http[layer],
+            })
+        if any(not c["passed"] for c in self.httpChecks):
+            raise AssertionError("HTTP contract mismatch")
 
 
 class Registry:
@@ -170,7 +210,7 @@ def execute(case, version, run, out):
                 stack.close()
             except Exception:
                 result.update(status="FAIL", reason="cleanup-error")
-    result.update(checks=ctx.checks, http=ctx.http,
+    result.update(checks=ctx.checks, http=ctx.http, httpChecks=ctx.httpChecks,
                   durationMs=round((time.monotonic() - started) * 1000))
     (artifact / "diagnostic.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
@@ -197,6 +237,8 @@ def baseline_evidence(stdout, returncode):
             for layer in LAYERS:
                 records[case][layer] = [event(e["method"], e["path"], e["status"], e["count"])
                                         for e in row[layer]]
+                if not records[case][layer]:
+                    raise ValueError("missing baseline HTTP evidence")
         elif line.startswith("CASE SUMMARY "):
             if summary is not None:
                 raise ValueError("duplicate baseline summary")
@@ -214,10 +256,11 @@ def baseline_evidence(stdout, returncode):
         for case in BASELINE]}
 
 
-def run_baseline():
+def run_baseline(screenshot):
     try:
         proc = subprocess.run([sys.executable, str(ROOT / "tests/gateway-browser-smoke.py")],
-                              cwd=ROOT, capture_output=True, text=True, timeout=600)
+                              cwd=ROOT, capture_output=True, text=True, timeout=600,
+                              env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot)})
         return baseline_evidence(proc.stdout, proc.returncode)
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
@@ -254,13 +297,14 @@ def report(registry, out, *, cases=None, versions=None, baseline=None):
     result = {"schemaVersion": 1, "commit": sha,
               "ciRunId": env_id("GITHUB_RUN_ID", r"[0-9]+"),
               "ciRunAttempt": env_id("GITHUB_RUN_ATTEMPT", r"[0-9]+"),
-              "scope": "full" if full else "subset", "counts": counts,
+              "scope": "baseline-only" if baseline is not None else ("full" if full else "subset"),
+              "counts": counts,
               "softwareAccepted": full and counts["PASS"] == len(REQUIRED) * len(VERSIONS),
               "missingRegistrations": [{"case": r["case"], "apiVersion": r["apiVersion"]}
                                        for r in rows if (r["case"], r["apiVersion"]) not in registry.cases],
               "cases": rows, "baseline": baseline,
               "realAcceptance": [{"case": case, "status": "NOT RUN"} for case in REAL]}
-    if baseline is not None and not baseline["suitePassed"]:
+    if baseline is not None:
         result["softwareAccepted"] = False
     (out / "report.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     lines = ["# Gateway acceptance", "", f"Scope: {result['scope']}",
@@ -296,8 +340,14 @@ def main():
         selected = set(args.case or []) | {c for c in REQUIRED
                                            if c.split("-")[0] in (args.module or [])}
     if args.baseline_only:
-        baseline = run_baseline()
-        result = report(Registry(), args.out, baseline=baseline)
+        with tempfile.TemporaryDirectory(prefix="studio-baseline-evidence-") as work:
+            screenshot = Path(work) / "baseline-failure.png"
+            baseline = run_baseline(screenshot)
+            if screenshot.is_file():
+                baseline["failureScreenshot"] = screenshot.name
+            report(Registry(), args.out, baseline=baseline)
+            if screenshot.is_file():
+                shutil.copyfile(screenshot, args.out / screenshot.name)
         return 0 if baseline["suitePassed"] else 1
     result = report(registry, args.out, cases=selected, versions=args.api)
     rows = [r for r in result["cases"] if r["reason"] != "filtered"]

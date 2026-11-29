@@ -11,6 +11,8 @@ def valid(ctx):
         ctx.equal(stage, 0, 0)
     ctx.observe("gateway", "GET", "/api/v1/parts", 200)
     ctx.observe("upstream", "GET", "/api/part/", 200)
+    ctx.expect_http("gateway", [{"method": "GET", "path": "/api/v1/parts", "status": 200}])
+    ctx.expect_http("upstream", [{"method": "GET", "path": "/api/part/", "status": 200}])
 
 
 class RunnerTests(unittest.TestCase):
@@ -46,6 +48,44 @@ class RunnerTests(unittest.TestCase):
             result = self.run_report(registry)
             self.assertEqual(result["counts"]["FAIL"], 1)
             self.assertFalse(result["softwareAccepted"])
+
+    def test_observed_http_mismatch_and_extra_write(self):
+        for method, path, status, body in (
+            ("GET", "/api/stock/", 201, {"quantity": 3}),
+            ("POST", "/api/part/", 201, {"quantity": 3}),
+            ("POST", "/api/stock/", 500, {"quantity": 3}),
+            ("POST", "/api/stock/", 201, {"quantity": True}),
+        ):
+            registry = Registry()
+            def wrong(ctx):
+                for stage in CHECKS:
+                    ctx.equal(stage, 0, 0)
+                ctx.expect_http("gateway", [])
+                ctx.expect_http("upstream", [{"method": "POST", "path": "/api/stock/",
+                    "status": 201, "body": {"quantity": 3}}])
+                ctx.observe("upstream", method, path, status, body=body)
+            registry.add("STOCK-01", 232, wrong)
+            result = self.run_report(registry)
+            row = next(r for r in result["cases"] if r["case"] == "STOCK-01" and r["apiVersion"] == 232)
+            self.assertEqual(row["status"], "FAIL")
+            self.assertFalse(row["httpChecks"][1]["passed"])
+        registry = Registry()
+        def extra(ctx):
+            valid(ctx)
+            ctx.observe("upstream", "POST", "/api/stock/", 201)
+        registry.add("STOCK-01", 570, extra)
+        self.assertEqual(self.run_report(registry)["counts"]["FAIL"], 1)
+
+    def test_caught_assertion_is_still_failure(self):
+        registry = Registry()
+        def caught(ctx):
+            valid(ctx)
+            try:
+                ctx.equal("state", {"quantity": 1}, {"quantity": True})
+            except AssertionError:
+                pass
+        registry.add("GW-01", 232, caught)
+        self.assertEqual(self.run_report(registry)["counts"]["FAIL"], 1)
 
     def test_missing_checks_and_duplicate(self):
         registry = Registry()
@@ -98,7 +138,8 @@ class RunnerTests(unittest.TestCase):
         lines = []
         for case in BASELINE:
             lines += ["CASE BEGIN " + case, "CASE PASS " + json.dumps(
-                {"case": case, "apiVersion": 570, "gateway": [], "upstream": [],
+                {"case": case, "apiVersion": 570, "gateway": [{"method": "GET", "path": "/api/v1/parts", "status": 200, "count": 1}],
+                 "upstream": [{"method": "GET", "path": "/api/part/", "status": 200, "count": 1}],
                  "inventoryWrites": 0})]
         lines.append("CASE SUMMARY " + json.dumps({"suitePassed": True, "passed": list(BASELINE),
                       "notPassed": [], "activeAtFailure": None}))
