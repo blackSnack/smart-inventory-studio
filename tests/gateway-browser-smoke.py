@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import urlparse, parse_qs
 from urllib.request import urlopen
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png, response_label, completion
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -160,6 +160,12 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_role('button',name='搜索',exact=True).click()
             page.get_by_text('找到 1 种元件',exact=True).wait_for()
             page.get_by_text('10 件',exact=True).wait_for()
+            page.get_by_role('button',name='查看 R-01 详情').click()
+            part_dialog=page.get_by_role('dialog',name='元件详情')
+            part_dialog.get_by_role('button',name='读取库存条目').click()
+            part_dialog.get_by_text('库存 #9 · 10 件',exact=True).wait_for()
+            assert part_dialog.get_by_role('button',name='移库 / 拆分').is_disabled()
+            part_dialog.get_by_role('button',name='关闭').click()
             page.get_by_role('button',name='首页',exact=True).click()
             page.get_by_test_id('receipt-file').set_input_files({'name':'synthetic.png','mimeType':'image/png','buffer':label_png()})
             with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize') as recognized:
@@ -203,7 +209,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 page.get_by_label('来源库位',exact=True).wait_for()
                 assert page.get_by_label('来源库位',exact=True).input_value()=='2'
                 page.get_by_role('button',name='读取库存条目').click()
-                page.wait_for_function("document.querySelector('[aria-label=\\"库存条目\\"]')?.value === "+json.dumps(str(stock_id))+" || Array.from(document.querySelectorAll('select')).some(s=>s.value==="+json.dumps(str(stock_id))+" && s.parentElement.textContent.includes('库存条目'))")
+                expect(page.get_by_label('库存条目',exact=True)).to_have_value(str(stock_id))
                 page.get_by_label('目标库位',exact=True).select_option('3')
                 page.get_by_label('转移数量',exact=True).fill(quantity)
                 if split:page.get_by_label('确认部分库存拆分',exact=False).check()
