@@ -32,7 +32,7 @@ export async function inventoryFixture(t,api){
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false}];
   const categories=[{pk:11,name:'Resistors',parent:null}];
-  const template={pk:5,name:'Resistance',units:'Ω',...(legacy?{}:{model_type:'part.part',enabled:true})};
+  const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};
@@ -51,7 +51,7 @@ export async function inventoryFixture(t,api){
     const exact=expected=>assert.deepEqual(q,expected);
     if(path==='/api/'){exact({});return ok({server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api})}
     if(path==='/api/user/me/'){exact({});return ok({pk:1})}
-    if(path==='/api/schema/'){return ok({openapi:'3.0.3',paths})}
+    if(path==='/api/schema/'){exact({format:'json'});return ok({openapi:'3.0.3',paths})}
     if(path==='/api/part/'){assert.ok(Object.keys(q).every(k=>k==='search'));return ok(parts.filter(p=>!q.search||p.IPN===q.search||p.name.includes(q.search)))}
     if(path==='/api/part/42/'){exact({});return ok(parts[0])}
     if(path==='/api/part/category/'){exact({});return ok(categories)}
@@ -89,7 +89,7 @@ export async function aiFixture(t){
     const last=p.messages.at(-1).content;
     let result;
     if(Array.isArray(last)){
-      assert.ok(last.some(x=>x.type==='image_url'&&x.image_url.url.startsWith('data:image/png;base64,')));
+      assert.ok(last.some(x=>x.type==='image_url'&&/^data:image\/(png|jpeg);base64,/.test(x.image_url.url)));
       result={kind:'package',readability:'clear',rawText:'SMD resistor 10kΩ 0603 10 PCS',name:'SMD resistor',manufacturer:null,mpn:null,supplier:null,sku:null,category:'resistor.smd',parameters:{resistance:'10kΩ',package:'0603'}};
     }else if(p.messages.length===1){result='OK'}
     else{const context=JSON.parse(last);assert.equal(context.partId,undefined);result={suggestions:[{key:'rated_power',value:'0.1W',evidence:[]}]}}
