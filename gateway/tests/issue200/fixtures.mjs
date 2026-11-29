@@ -100,7 +100,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path==='/api/'){exact({});return ok({server:'InvenTree',version:legacy?'0.16.7':'1.7.4',apiVersion:api})}
     if(path==='/api/user/me/'){exact({});return ok({pk:1})}
     if(path==='/api/schema/'){exact({format:'json'});return ok({openapi:'3.0.3',paths})}
-    if(path==='/api/part/'){assert.ok(Object.keys(q).every(k=>['search','IPN'].includes(k)));if(q.IPN==='FAIL-LOOKUP')return [503,{private:'synthetic lookup unavailable'}];return ok(parts.filter(p=>(!q.search||p.IPN===q.search||p.name.includes(q.search))&&(!q.IPN||p.IPN===q.IPN)))}
+    if(path==='/api/part/'){assert.ok(Object.keys(q).every(k=>['search','IPN'].includes(k)));if(q.IPN==='FAIL-LOOKUP'||q.search==='FAIL-LOOKUP')return [503,{private:'synthetic lookup unavailable'}];return ok(parts.filter(p=>(!q.search||p.IPN===q.search||p.name.includes(q.search))&&(!q.IPN||p.IPN===q.IPN)))}
     if(/^\/api\/part\/\d+\/$/.test(path)){exact({});const part=parts.find(p=>String(p.pk)===path.split('/')[3]);return part?ok(part):[404,{}]}
     if(path==='/api/part/category/'){exact({});return ok(categories)}
     if(path==='/api/part/category/parameters/'){exact({});return ok([])}
