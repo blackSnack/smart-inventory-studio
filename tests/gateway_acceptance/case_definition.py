@@ -38,6 +38,13 @@ def _run(ctx):
     actual_initial = [{"pk": p["pk"], "IPN": p["IPN"], "name": p["name"],
                        "category": p["category"], "description": p.get("description", "")}
                       for p in evidence["initial"]["parts"]]
+    initial_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1"}]
+    actual_initial_stock = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                             "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                            for row in evidence["initial"]["stock"]]
+    actual_final_stock = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                           "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                          for row in evidence["final"]["stock"]]
     actual_final = evidence["readback"]
     actual_lookups = {}
     for row in evidence["inventory"]:
@@ -76,8 +83,8 @@ def _run(ctx):
         for row in gateway
     ]
 
-    ctx.equal("initial", {"parts": initial_parts, "stock": evidence["initial"]["stock"]},
-              {"parts": actual_initial, "stock": evidence["initial"]["stock"]})
+    ctx.equal("initial", {"parts": initial_parts, "stock": initial_stock},
+              {"parts": actual_initial, "stock": actual_initial_stock})
     ctx.equal("operation", {"kind": "csv-import", "selectedRows": [6], "categoryId": 12},
               evidence["operation"])
     ctx.equal("requests", {"gateway": expected_gateway,
@@ -88,8 +95,8 @@ def _run(ctx):
                "upstreamWrite": actual_write_rows})
     ctx.equal("response", {"httpStatus": 200, "state": "verified", "result": "verified"},
               evidence["response"])
-    ctx.equal("state", {"parts": final_parts, "stock": evidence["initial"]["stock"]},
-              {"parts": actual_final, "stock": evidence["final"]["stock"]})
+    ctx.equal("state", {"parts": final_parts, "stock": initial_stock},
+              {"parts": actual_final, "stock": actual_final_stock})
     ctx.equal("journal", {"state": "verified", "result": "verified"}, evidence["journal"])
     ctx.equal("readback", final_parts, actual_final)
     ctx.equal("ui", {"acceptedPart": "FIX-CSV-1", "duplicateRowDisabled": True}, evidence["ui"])
@@ -97,7 +104,7 @@ def _run(ctx):
 
     for row in gateway:
         ctx.observe("gateway", row["method"], row["path"], row["status"])
-    for row in expected_lookup_rows:
+    for row in actual_lookup_rows:
         ctx.observe("upstream", row["method"], row["path"], row["status"], query=row["query"])
     for row in actual_write_rows:
         ctx.observe("upstream", row["method"], row["path"], row["status"],
