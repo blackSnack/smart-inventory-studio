@@ -58,7 +58,17 @@ def run_cabinet_cases(page,origin,evidence,stocks,locations,extra_metadata,locat
     spare=next(x['pk'] for x in locations if x['name']=='Fixture spare')
     back();button('库位重命名').click();page.get_by_label('原库位').select_option(str(spare));page.get_by_label('新名称').fill('Fixture renamed spare');approve()
     assert rename_writes[-1]==(spare,{'name':'Fixture renamed spare'}) and stocks==before
-    back();evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH','/api/stock/location/'+str(spare)+'/')],inventory_writes=2)
+    back()
+    # Numbering uses the same reviewed real rename and metadata queue, not local names.
+    old_numbering=copy.deepcopy(extra_metadata['4']['smart_inventory']['cabinet']);bound=old_numbering['leafBindings'][0]['locationId']
+    open_layout('修改库位编号');page.get_by_label('格子编号前缀').fill('N')
+    page.get_by_role('heading',name='命名迁移预览').wait_for();page.get_by_text('1 项重命名 · 库存与库位 ID 保持不变',exact=True).wait_for()
+    button('读取库存并分配迁移').click();page.get_by_text('无需库存迁移',exact=True).wait_for()
+    approve();approve(False)
+    numbered=extra_metadata['4']['smart_inventory']['cabinet'];assert numbered['leafBindings']==old_numbering['leafBindings']
+    assert numbered['layout']['cells'][0]['id']==old_numbering['layout']['cells'][0]['id']
+    assert numbered['layout']['cells'][0]['name']=='N-L1-R1-C1' and next(x for x in locations if str(x['pk'])==bound)['name']=='N-L1-R1-C1' and stocks==before
+    back();evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH','/api/stock/location/'+str(spare)+'/'),('PATCH','/api/stock/location/'+bound+'/'),('PATCH','/api/metadata/stocklocation/4/')],inventory_writes=4)
     # Prepare a 2x2 cabinet through the normal approved workflow, then verify 2x2 -> 3x3 separately.
     expand(2,2)
     for i in range(4):approve(i==0)
@@ -102,7 +112,7 @@ def run_cabinet_cases(page,origin,evidence,stocks,locations,extra_metadata,locat
     assert transfers[-1]=={'items':[{'pk':stock_id,'quantity':'7','merge':False}],'location':new_leaves[1]}
     assert next(x for x in stocks if x['pk']==stock_id)['location']==new_leaves[1]
     assert sum(int(x['quantity']) for x in stocks if x['pk']==stock_id or x['parent']==stock_id)==10
-    assert next(x for x in locations if x['pk']==leaf)['name'].startswith('[Studio retired')
+    assert next(x for x in locations if x['pk']==leaf)['name']=='__studio_retired_'+str(leaf)
     assert current['leafBindings'][2:]==old['leafBindings'][1:] and current['layout']['cells'][1:]==old['layout']['cells'][1:]
     assert [x for x in stocks if x['pk']!=stock_id and x['parent']!=stock_id]==[x for x in before if x['pk']!=stock_id]
     back();evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('POST','/api/stock/transfer/'),('PATCH','/api/stock/location/'+str(leaf)+'/'),('PATCH','/api/metadata/stocklocation/4/')],inventory_writes=6)
