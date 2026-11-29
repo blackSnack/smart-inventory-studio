@@ -477,8 +477,8 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="柜体布局绑定", exact=True).click()
             page.get_by_label("柜体根库位", exact=True).select_option("1")
             page.get_by_role("button", name="1 格", exact=True).click()
-            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
-                                      and r.request.method == "POST") as read:
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/metadata?")
+                                      and r.request.method == "GET") as read:
                 page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
             assert read.value.ok
             matrix = page.get_by_role("region", name="柜体编辑矩阵")
