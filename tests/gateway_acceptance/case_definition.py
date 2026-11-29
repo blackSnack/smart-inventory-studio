@@ -193,7 +193,24 @@ def _run_association(ctx):
     expected_relation = {"pk": 20, **body}
     writes = [{**row, "query": {}} for row in e["sideEffects"]]
     gateway, actual_gateway, expected_gateway = _gateway_events(e, 1)
-    ctx.equal("initial", {"relations": []}, {"relations": e["initial"]["relations"]})
+    initial_categories = [
+        {"pk": 1, "name": "Root", "parent": None, "description": "", "structural": True},
+        {"pk": 11, "name": "Resistors", "parent": 1, "description": "", "structural": False},
+        {"pk": 12, "name": "Fixture components", "parent": 1, "description": "", "structural": False},
+    ]
+    ctx.equal("initial", {"categories": initial_categories,
+                          "templates": [{"pk": 5, "name": "Resistance", "units": "Ω",
+                                         "description": "", "checkbox": False, "choices": "",
+                                         **({"model_type": "part.part", "enabled": True, "selectionlist": None}
+                                            if ctx.version == 570 else {})},
+                                       *([{"pk": 6, "name": "Rated power", "units": "W",
+                                           "description": "", "checkbox": False, "choices": "",
+                                           **({"model_type": "part.part", "enabled": True, "selectionlist": None}
+                                              if ctx.version == 570 else {})}]
+                                         if False else [])],
+                          "relations": []},
+              {"categories": e["initial"]["categories"], "templates": e["initial"]["templates"],
+               "relations": e["initial"]["relations"]})
     ctx.equal("operation", {"kind": "associate-category-template", "categoryId": 12,
                             "templateId": 5, "categoryKey": "resistor.smd",
                             "fieldKey": "resistance"}, e["operation"])
