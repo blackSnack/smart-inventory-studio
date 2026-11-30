@@ -199,7 +199,9 @@ class Fixture(BaseHTTPRequestHandler):
                 keep['quantity']=str(Decimal(keep['quantity'])+sum(Decimal(x['quantity']) for x in stocks if x['pk'] in removed))
                 assert keep['location']==body['location'];stocks[:]=[x for x in stocks if x['pk'] not in removed];merges.append(body);self.reply(body,201);return
             if self.path=='/api/stock/transfer/':
-                assert len(body['items'])==1 and body['items'][0]['merge'] is False
+                assert len(body['items'])==1
+                if LEGACY_API:assert 'merge' not in body['items'][0]
+                else:assert body['items'][0].get('merge') is False and 'merge' in body['items'][0]
                 move=body['items'][0];item=next(x for x in stocks if x['pk']==move['pk'])
                 from decimal import Decimal
                 quantity=Decimal(move['quantity']);remaining=Decimal(item['quantity'])-quantity
@@ -240,8 +242,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
     proc=subprocess.Popen(['node',str(ROOT/'gateway/src/server.mjs'),'--config',str(config)],cwd=ROOT,stdout=subprocess.DEVNULL)
     public=None
     try:
-        # Validate actual TLS via generated CA. Browser trust exception pins only this
-        # ephemeral leaf public key; no global certificate bypass and no host trust edits.
+        # Validate actual TLS with the generated CA. Browser trust is scoped to a
+        # temporary NSS profile or one browser process; host trust stores are untouched.
         for _ in range(120):
             try:
                 ca=ssl.create_default_context(cafile=str(data/'tls/root-ca.crt'))
@@ -251,9 +253,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 if proc.poll() is not None:raise AssertionError('Gateway exited')
                 time.sleep(.25)
         else:raise AssertionError('Gateway did not start')
-        pub=subprocess.check_output(['openssl','x509','-in',str(data/'tls/server.crt'),'-pubkey','-noout'])
-        der=subprocess.check_output(['openssl','pkey','-pubin','-outform','DER'],input=pub)
-        pin=base64.b64encode(hashlib.sha256(der).digest()).decode()
+        root_ca=data/'tls/root-ca.crt'
         public_dir=Path(tmp)/'public';public_dir.mkdir()
         shutil.copyfile(ROOT/'index.html',public_dir/'index.html')
         shutil.copytree(Path(os.environ['STUDIO_PAGES_DIST']),public_dir/'react-preview')
@@ -265,9 +265,25 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             browser_name=os.environ.get('STUDIO_BROWSER','chromium')
             if browser_name not in ('chromium','firefox','webkit'):raise RuntimeError('unsupported STUDIO_BROWSER')
             browser_type=getattr(p,browser_name)
-            launch_args=['--ignore-certificate-errors-spki-list='+pin] if browser_name=='chromium' else []
-            browser=browser_type.launch(args=launch_args)
-            page=browser.new_page(viewport={'width':390,'height':844});page.set_default_timeout(25000)
+            browser_home=Path(tmp)/'browser-home';browser_home.mkdir()
+            browser_env=dict(os.environ);browser_env['HOME']=str(browser_home)
+            browser_env['SSL_CERT_FILE']=str(root_ca);browser_env['G_TLS_CA_FILE']=str(root_ca)
+            if browser_name=='chromium':
+                nss=browser_home/'.pki'/'nssdb';nss.mkdir(parents=True)
+                subprocess.run(['certutil','-N','-d','sql:'+str(nss),'--empty-password'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                subprocess.run(['certutil','-A','-d','sql:'+str(nss),'-n','Smart Inventory Gateway Test Root','-t','C,,','-i',str(root_ca)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                browser=browser_type.launch(env=browser_env)
+                context=browser.new_context(viewport={'width':390,'height':844})
+            elif browser_name=='firefox':
+                profile=Path(tmp)/'firefox-profile';profile.mkdir()
+                subprocess.run(['certutil','-N','-d','sql:'+str(profile),'--empty-password'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                subprocess.run(['certutil','-A','-d','sql:'+str(profile),'-n','Smart Inventory Gateway Test Root','-t','C,,','-i',str(root_ca)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                context=browser_type.launch_persistent_context(str(profile),headless=True,env=browser_env,viewport={'width':390,'height':844})
+                browser=None
+            else:
+                browser=browser_type.launch(env=browser_env)
+                context=browser.new_context(viewport={'width':390,'height':844})
+            page=context.new_page();page.set_default_timeout(25000)
             page.on('response',lambda res:case_evidence.browser_response(res,origin))
             case_evidence.begin('GW-01')
             page.goto(public_origin+'/')
@@ -465,7 +481,9 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 assert sent.value.ok,sent.value.text()
                 page.get_by_text('本项已读回验证。',exact=True).wait_for()
                 assert len(transfers)==count+1
-                assert transfers[-1]=={'items':[{'pk':stock_id,'quantity':quantity,'merge':False}],'location':3}
+                expected_move={'pk':stock_id,'quantity':quantity}
+                if not LEGACY_API:expected_move['merge']=False
+                assert transfers[-1]=={'items':[expected_move],'location':3}
                 if split:
                     assert any(x['parent']==stock_id and x['location']==3 and str(x['quantity'])==quantity for x in stocks)
                     assert next(x for x in stocks if x['pk']==stock_id)['location']==2
@@ -593,7 +611,9 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
                 page.get_by_role('button',name='确认执行本项').click()
                 page.get_by_text('本项已读回验证。',exact=True).wait_for()
                 assert len(transfers)==count+i+1
-                assert transfers[-1]=={'items':[{'pk':stock_id,'quantity':'5' if i==0 else '7','merge':False}],'location':3}
+                expected_move={'pk':stock_id,'quantity':'5' if i==0 else '7'}
+                if not LEGACY_API:expected_move['merge']=False
+                assert transfers[-1]=={'items':[expected_move],'location':3}
             assert sorted((x['pk'],x['location'],x['quantity']) for x in stocks if x['pk'] in (301,302))==[(301,3,'5'),(302,3,'7')]
             assert len(merges)==1
             page.get_by_role('button',name='返回库存',exact=True).click()
@@ -642,7 +662,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert not off_origin,off_origin
             assert not errors,errors
             assert not upstream_errors,upstream_errors
-            browser.close()
+            context.close()
+            if browser:browser.close()
         suite_passed=True
         print('PASS: Gateway HTTPS browser setup, private HTTP consent, inventory search, photo draft, durable queue resume, approved receipt, category/template creation, batch part creation, whole transfer, partial split, cabinet ratio/undo/redo/merge, reviewed metadata, standalone stock merge, batch whole transfers, independent cabinet creation and exact readback; synthetic only.')
     finally:
