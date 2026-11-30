@@ -398,7 +398,11 @@ def run_case(chromium, api, case):
             result = approve_operation(page, origin)
             evidence["response"] = result
             evidence["journal"] = {"state": result["state"], "result": result["result"]}
-            page.get_by_text("Fixture components", exact=True).wait_for()
+            # Reopen the normal category picker; the new server-side entry must be selectable.
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="新元件 / 批量建档", exact=True).click()
+            page.get_by_label("分类", exact=True).select_option(label="Fixture components (12)")
+            expect(page.get_by_label("分类", exact=True)).to_have_value("12")
             evidence["ui"] = {"createdCategoryVisible": True}
         elif case == "DEF-02":
             activate(page)
@@ -413,7 +417,10 @@ def run_case(chromium, api, case):
             result = approve_operation(page, origin)
             evidence["response"] = result
             evidence["journal"] = {"state": result["state"], "result": result["result"]}
-            page.get_by_text("Fixture rating", exact=True).wait_for()
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="关联分类与模板", exact=True).click()
+            page.get_by_label("真实参数模板", exact=True).select_option("6")
+            expect(page.get_by_label("真实参数模板", exact=True).locator("option:checked")).to_contain_text("Fixture rating")
             evidence["ui"] = {"createdTemplateVisible": True}
         elif case == "DEF-03":
             activate(page)
@@ -447,7 +454,6 @@ def run_case(chromium, api, case):
             page.get_by_label("真实参数模板", exact=True).select_option("5")
             page.get_by_label("标准分类", exact=True).select_option("resistor.smd")
             page.get_by_label("标准字段", exact=True).select_option("resistance")
-            page.get_by_role("button", name="加入待审核", exact=True).click()
             evidence["operation"] = {"kind": "associate-category-template", "categoryId": 12,
                                       "templateId": 5, "categoryKey": "resistor.smd",
                                       "fieldKey": "resistance"}
@@ -456,7 +462,7 @@ def run_case(chromium, api, case):
             result = approve_operation(page, origin)
             evidence["response"] = result
             evidence["journal"] = {"state": result["state"], "result": result["result"]}
-            page.get_by_text("Fixture components", exact=True).wait_for()
+            page.get_by_text("本项已读回验证。", exact=True).wait_for()
             evidence["ui"] = {"associationVerified": True}
         elif case == "DEF-06":
             activate(page)
@@ -708,7 +714,7 @@ def run_case(chromium, api, case):
             body = writes[0]["body"]
             assert body["IPN"] == "FIX-CSV-1" and body["name"] == "CSV accepted"
             assert body["description"] == "a,b" and body["category"] == 12
-            assert body["units"] == "" and body["component"] is True
+            assert body["units"] == "pcs" and body["component"] is True
             assert len([p for p in after["state"]["parts"] if p["IPN"] == "FIX-CSV-1"]) == 1
             assert not any(p["IPN"] in ("FIX-CSV-2", "DUP", "FAIL-LOOKUP", "NO-NAME")
                            for p in after["state"]["parts"])
