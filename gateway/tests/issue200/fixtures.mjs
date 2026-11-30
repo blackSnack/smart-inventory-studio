@@ -94,7 +94,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   const categories=[{pk:1,name:'Root',parent:null,description:'',structural:true},{pk:11,name:'Resistors',parent:1,description:'',structural:false},...(['DEF-03','DEF-04','DEF-05','DEF-06','DEF-07'].includes(scenario)?[{pk:12,name:'Fixture components',parent:1,description:'',structural:false}]:[])];
   let metadataValue={unrelated:'preserve'};
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
-  const templates=[template,...(scenario==='AI-06'?[{pk:6,name:'Rated power',units:'W',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}]:[])];
+  const templates=[template,...(scenario==='AI-06'?[{pk:6,name:'Power(Watts)',units:'W',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}]:[])];
   const relations=scenario==='AI-06'?[{pk:19,category:11,[legacy?'parameter_template':'template']:6,default_value:''}]:[];
   const parameters=[],attachments=[];
   const manufacturerParts=scenario==='AI-06'?[{pk:1,part:42,manufacturer:1,MPN:'FIX-MPN',manufacturer_detail:{pk:1,name:'Fixture Manufacturer'}}]:[];
