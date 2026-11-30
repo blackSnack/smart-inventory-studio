@@ -56,8 +56,10 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     failures.append(request_response({'private':'synthetic'},401,403,'AI_PERMISSION_DENIED'))
     failures.append(request_response({'private':'synthetic'},429,503,'AI_RATE_LIMITED'))
     ai_calls_before_unauthorized=len(ai_calls)
-    unauthorized=page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',body:new FormData()});return {status:r.status}}""")
-    assert unauthorized['status']==401,unauthorized
+    unauthorized=page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',credentials:'omit',body:new FormData()});return {status:r.status,code:(await r.json()).code}}""")
+    assert unauthorized=={'status':401,'code':'AUTH_REQUIRED'},unauthorized
+    csrf_rejected=page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',credentials:'same-origin',body:new FormData()});return {status:r.status,code:(await r.json()).code}}""")
+    assert csrf_rejected=={'status':403,'code':'CSRF_REJECTED'},csrf_rejected
     assert len(ai_calls)==ai_calls_before_unauthorized
     no_write()
     entered,release=Event(),Event()
