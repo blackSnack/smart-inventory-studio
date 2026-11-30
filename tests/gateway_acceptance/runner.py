@@ -143,6 +143,30 @@ class Context:
             expected.append(deepcopy(normalized))
         self._expected[layer] = expected
 
+    def browser_diagnostic(self, evidence):
+        # Only known source line numbers and redacted HTTP metadata, never raw traces.
+        failure = evidence.get("failure", {})
+        if not isinstance(failure, dict):
+            failure = {}
+        kind = failure.get("type")
+        if kind not in {"AssertionError", "TimeoutError", "Error", "KeyError",
+                        "ValueError", "RuntimeError", "TypeError", "ConnectionError",
+                        "OSError", "JSONDecodeError"}:
+            kind = "Other"
+        lines = [n for n in failure.get("lines", []) if type(n) is int and 0 < n < 10000]
+        http = {}
+        for layer, source in (("gateway", "gateway"), ("upstream", "inventory")):
+            http[layer] = []
+            for row in evidence.get(source, []):
+                try:
+                    http[layer].append(event(row["method"], row["path"], row["status"]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+        diagnostic = {"case": self.case, "apiVersion": self.version, "type": kind,
+                      "lines": lines, "http": http}
+        (self.artifacts / "browser-failure.json").write_text(json.dumps(diagnostic, indent=2), encoding="utf-8")
+        print(f"{self.case} API {self.version}: browser {kind}, lines {lines}", flush=True)
+
     def capture_failure(self, page, *, mask):
         # Adapters must use synthetic pages only; mask all credential/photo controls.
         # Screenshot callback runs while the fixture/browser is still alive.
@@ -226,6 +250,10 @@ def execute(case, version, run, out):
                 stack.close()
             except Exception:
                 result.update(status="FAIL", reason="cleanup-error")
+    if (artifact / "browser-failure.json").is_file():
+        result["browserDiagnostic"] = f"{artifact.name}/browser-failure.json"
+    if (artifact / "failure.png").is_file():
+        result["screenshot"] = f"{artifact.name}/failure.png"
     result.update(checks=ctx.checks, http=ctx.http, httpChecks=ctx.httpChecks,
                   durationMs=round((time.monotonic() - started) * 1000))
     (artifact / "diagnostic.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
