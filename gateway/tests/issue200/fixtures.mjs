@@ -79,7 +79,7 @@ async function baselineInventoryFixture(t,api){
 
 
 export async function inventoryFixture(t,api,scenario='default'){
-  if(scenario==='default')return baselineInventoryFixture(t,api);
+  if(['default','READ-01','AI-01','STOCK-01'].includes(scenario))return baselineInventoryFixture(t,api);
   assert.ok(api===232||api===570);
   const legacy=api===232,parameter=legacy?'/api/part/parameter/':'/api/parameter/';
   const metadata=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
