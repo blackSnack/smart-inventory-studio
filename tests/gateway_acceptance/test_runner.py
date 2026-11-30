@@ -122,6 +122,21 @@ class RunnerTests(unittest.TestCase):
         registry.add("STOCK-01", 570, extra)
         self.assertEqual(self.run_report(registry)["counts"]["FAIL"], 1)
 
+    def test_raw_string_evidence_mismatch_is_not_hidden_by_redaction(self):
+        registry = Registry()
+        def wrong(ctx):
+            for stage in CHECKS:
+                ctx.equal(stage, 0, 0)
+            ctx.expect_http("gateway", [])
+            ctx.expect_http("upstream", [{"method": "POST", "path": "/api/stock/transfer/",
+                                         "status": 201, "body": {"quantity": "10"}}])
+            ctx.observe("upstream", "POST", "/api/stock/transfer/", 201, body={"quantity": "11"})
+        registry.add("STOCK-02", 570, wrong)
+        result = self.run_report(registry)
+        row = next(r for r in result["cases"] if r["case"] == "STOCK-02" and r["apiVersion"] == 570)
+        self.assertEqual(row["status"], "FAIL")
+        self.assertFalse(row["httpChecks"][1]["passed"])
+
     def test_caught_assertion_is_still_failure(self):
         registry = Registry()
         def caught(ctx):
