@@ -179,12 +179,13 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="读取待审核元件").click()
             page.get_by_label("标准分类 R-01").select_option("resistor.smd")
             page.get_by_role("checkbox", name=re.compile("额定功率")).check()
+            page.get_by_text("已有资料与缺项确认", exact=True).click()
             page.get_by_label("已核对原有资料，缺少数据手册").check()
             page.get_by_label("已核对公开型号、分类及勾选映射").check()
             page.get_by_label("允许向已配置 Gateway 发送公开型号及已核对参数（不发送库存、IPN 或内部链接）").check()
             page.get_by_role("button", name="获取资料", exact=True).click()
             page.get_by_text("0.1W", exact=True).wait_for()
-            page.get_by_text("Table 1", exact=True).wait_for()
+            expect(page.get_by_role("link", name="Table 1 · example.test").first).to_be_visible()
             page.get_by_label("采用 R-01 额定功率").check()
             page.get_by_label("采用 R-01 数据手册").check()
             page.get_by_label("已核对选中字段的来源、参数及关联基线完整性；仅生成待执行计划").check()
@@ -407,6 +408,7 @@ def run_case(chromium, api, case):
         elif case == "DEF-02":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="元件", exact=True).click()
             page.get_by_role("button", name="创建参数模板", exact=True).click()
             page.get_by_label("模板名称").fill("Fixture rating")
             page.get_by_label("单位").fill("V")
@@ -452,8 +454,8 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="关联分类与模板", exact=True).click()
             page.get_by_label("真实分类", exact=True).select_option("12")
             page.get_by_label("真实参数模板", exact=True).select_option("5")
-            page.get_by_label("标准分类", exact=True).select_option("resistor.smd")
-            page.get_by_label("标准字段", exact=True).select_option("resistance")
+            page.get_by_role("combobox", name="标准分类", exact=False).select_option("resistor.smd")
+            page.get_by_role("combobox", name="标准字段", exact=False).select_option("resistance")
             evidence["operation"] = {"kind": "associate-category-template", "categoryId": 12,
                                       "templateId": 5, "categoryKey": "resistor.smd",
                                       "fieldKey": "resistance"}
@@ -637,7 +639,7 @@ def run_case(chromium, api, case):
             assert evidence["ai"][0]["path"] == "/v1/chat/completions"
             assert evidence["ai"][0]["status"] == 200 and evidence["ai"][0]["model"] == "issue200-model"
             assert evidence["ai"][0]["hasImage"] is False
-        if case == "STOCK-01":
+        elif case == "STOCK-01":
             assert writes == [{"method": "POST", "path": "/api/stock/", "query": {},
                                "status": 201, "body": {"part": 42, "location": 2, "quantity": 3}}]
             assert after["state"]["stock"] == before["state"]["stock"] + [
@@ -739,7 +741,7 @@ def run_case(chromium, api, case):
             require(evidence["inventory"], "GET", "/api/stock/", {"location": "2", "cascade": "false"})
         if case == "AI-01":
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["hasImage"]
-        if case.startswith(("STOCK-", "DEF-", "CAB-")):
+        if case == "AI-06" or case.startswith(("STOCK-", "DEF-", "CAB-")):
             evidence["sideEffects"] = [{"method": x["method"], "path": x["path"],
                                         "status": x["status"], "body": x.get("body")}
                                        for x in writes]
