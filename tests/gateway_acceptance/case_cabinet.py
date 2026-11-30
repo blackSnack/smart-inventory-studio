@@ -45,6 +45,7 @@ def _run(ctx):
         raise AssertionError("independent cabinet browser evidence missing")
     evidence = json.loads(lines[-1])
     if proc.returncode != 0 or evidence.get("status") != "PASS":
+        ctx.browser_diagnostic(evidence)
         raise AssertionError("independent cabinet browser case failed")
 
     initial_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10",
@@ -142,6 +143,7 @@ def _run_recursive(ctx):
         raise AssertionError("recursive cabinet browser evidence missing")
     evidence = json.loads(lines[-1])
     if proc.returncode != 0 or evidence.get("status") != "PASS":
+        ctx.browser_diagnostic(evidence)
         raise AssertionError("recursive cabinet browser case failed")
     metadata_path = ("/api/stock/location/1/metadata/" if ctx.version == 232
                      else "/api/metadata/stocklocation/1/")
@@ -154,13 +156,13 @@ def _run_recursive(ctx):
     if not metadata_reads:
         raise AssertionError("recursive cabinet metadata read missing")
     last_read = metadata_reads[-1]
-    expected_gateway = [{"method": "GET", "path": "/api/v1/metadata", "status": 200,
-                         "query": {"locationId": "1"}}]
+    expected_gateway = [{"method": "POST", "path": "/api/v1/native-context/metadata", "status": 200,
+                         "body": {"locationId": "1"}}]
     expected_upstream = [{"method": "GET", "path": metadata_path, "status": 200, "query": {}}]
     actual_gateway = [{"method": row["method"], "path": row["path"], "status": row["status"],
-                       "query": row["query"]}
+                       "body": {"locationId": row["body"]["locationId"]}}
                       for row in evidence["gateway"]
-                      if row["method"] == "GET" and row["path"] == "/api/v1/metadata"]
+                      if row["method"] == "POST" and row["path"] == "/api/v1/native-context/metadata"]
     actual_upstream = [{"method": "GET", "path": last_read["path"],
                         "status": last_read["status"], "query": last_read["query"]}]
     expected_ui = {"compartmentCount": 11, "nonAdjacentMergeDisabled": True, "cancelled": True}
@@ -179,7 +181,7 @@ def _run_recursive(ctx):
     ctx.equal("ui", expected_ui, evidence["ui"])
     ctx.equal("side_effects", [], evidence["sideEffects"])
     for row in actual_gateway:
-        ctx.observe("gateway", row["method"], row["path"], row["status"], query=row["query"])
+        ctx.observe("gateway", row["method"], row["path"], row["status"], body=row["body"])
     ctx.observe("upstream", "GET", metadata_path, last_read["status"], query=last_read["query"])
     ctx.expect_http("gateway", expected_gateway)
     ctx.expect_http("upstream", expected_upstream)
