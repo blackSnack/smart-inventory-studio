@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PART_BODY = {
     "IPN": "FIX-CSV-1", "name": "CSV accepted", "description": "a,b",
-    "category": 12, "units": "", "active": True, "virtual": False,
+    "category": 12, "units": "pcs", "active": True, "virtual": False,
     "trackable": False, "is_template": False, "assembly": False,
     "component": True, "copy_category_parameters": False,
 }
@@ -63,7 +63,7 @@ def _run(ctx):
     expected_lookup_rows = sorted(expected_lookups, key=lambda row: row["query"]["search"])
     actual_writes = evidence["sideEffects"]
     expected_write = {"method": "POST", "path": "/api/part/", "status": 201,
-                      "body": PART_BODY, "query": {}}
+                      "body": {**PART_BODY, **({"minimum_stock": 0} if ctx.version == 232 else {})}, "query": {}}
     actual_write_rows = [{**row, "query": {}} for row in actual_writes]
 
     gateway = []
@@ -279,13 +279,14 @@ def _run_batch(ctx):
                            "quantity": str(row["quantity"]), "batch": row.get("batch")}
                           for row in e["final"]["stock"]]
     expected_body = {
-        "IPN": "", "name": "", "description": "", "category": 12, "units": "",
+        "IPN": "", "name": "", "description": "", "category": 12, "units": "pcs",
         "active": True, "virtual": False, "trackable": False, "is_template": False,
         "assembly": False, "component": True, "copy_category_parameters": False,
     }
     expected_writes = []
     for ipn, name in (("FIX-BATCH-0", "Fixture part 0"), ("FIX-BATCH-1", "Fixture part 1")):
-        body = {**expected_body, "IPN": ipn, "name": name}
+        body = {**expected_body, "IPN": ipn, "name": name,
+                **({"minimum_stock": 0} if ctx.version == 232 else {})}
         expected_writes.append({"method": "POST", "path": "/api/part/", "status": 201,
                                 "body": body, "query": {}})
     writes = [{**row, "query": {}} for row in e["sideEffects"]]
