@@ -129,6 +129,7 @@ def _expected(case, api):
 
 def _run(ctx, case):
     env = dict(os.environ)
+    env["STUDIO_CASE_ARTIFACT_DIR"] = str(ctx.artifacts)
     command = [sys.executable, str(ROOT / "tests/issue200-browser-contract.py"),
                "--api", str(ctx.version), "--case", case]
     try:
@@ -142,6 +143,7 @@ def _run(ctx, case):
         raise AssertionError("independent Gateway browser evidence missing")
     evidence = json.loads(records[-1])
     if proc.returncode != 0 or evidence.get("status") != "PASS":
+        ctx.browser_diagnostic(evidence)
         raise AssertionError("independent Gateway browser case failed")
     expected = _expected(case, ctx.version)
     actual_initial = _projection(evidence["initial"]["stock"])
