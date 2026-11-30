@@ -158,6 +158,7 @@ export async function inventoryFixture(t,api,scenario='default'){
       if(path===parameter){const row={pk:20,...body,note:legacy?null:''};parameters.push(row);return [201,row]}
       if(path==='/api/attachment/'){const row={pk:30,...body,attachment:null};attachments.push(row);return [201,row]}
       if(path==='/api/part/'){
+        if(scenario==='DEF-06')assert.deepEqual(body,{name:'CSV accepted',description:'a,b',IPN:'FIX-CSV-1',category:12,units:'',component:true});
         assert.ok(typeof body.name==='string'&&typeof body.IPN==='string'&&body.IPN);
         assert.ok(!parts.some(x=>x.IPN===body.IPN));
         const row={pk:Math.max(...parts.map(x=>x.pk))+1,...body};parts.push(row);return [201,row];
