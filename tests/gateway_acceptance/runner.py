@@ -104,6 +104,24 @@ def project_http(row):
     return projected
 
 
+def same_http(expected, actual):
+    # Compare complete request evidence before redacting it for persistence.
+    # Only explicitly declared dynamic path segments may be normalized.
+    if len(expected) != len(actual):
+        return False
+    for wanted, seen in zip(expected, actual):
+        path = wanted["path"]
+        if ":redacted" in path.split("/"):
+            if path != safe_path(seen["path"]):
+                return False
+        elif path != seen["path"]:
+            return False
+        if not exact_equal({k: v for k, v in wanted.items() if k != "path"},
+                           {k: v for k, v in seen.items() if k != "path"}):
+            return False
+    return True
+
+
 class Context:
     def __init__(self, case, version, directory, artifacts, stack):
         self.case, self.version, self.directory = case, version, directory
@@ -182,8 +200,7 @@ class Context:
         for layer in LAYERS:
             self.httpChecks.append({
                 "layer": layer,
-                "passed": exact_equal([project_http(row) for row in self._expected[layer]],
-                [project_http(row) for row in self._observed[layer]]),
+                "passed": same_http(self._expected[layer], self._observed[layer]),
                 "expected": [project_http(row) for row in self._expected[layer]],
                 "actual": self.http[layer],
             })
