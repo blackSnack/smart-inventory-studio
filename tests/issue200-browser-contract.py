@@ -8,10 +8,11 @@ import os
 import re
 import ssl
 import subprocess
+import traceback
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from urllib.request import urlopen
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,7 +195,7 @@ def run_case(chromium, api, case):
             dialog.get_by_text("库存 #9 · 10 件", exact=True).locator("../..").get_by_role(
                 "button", name="移库 / 拆分").click()
             page.get_by_role("button", name="读取库存条目").click()
-            assert page.get_by_label("库存条目", exact=True).input_value() == "9"
+            expect(page.get_by_label("库存条目", exact=True)).to_have_value("9")
             page.get_by_label("目标库位", exact=True).select_option("3")
             quantity = "10" if case == "STOCK-02" else "3"
             page.get_by_label("转移数量", exact=True).fill(quantity)
@@ -246,7 +247,7 @@ def run_case(chromium, api, case):
                 "button", name="合并库存", exact=True).click()
             page.get_by_label("合并候选库位", exact=True).select_option("3")
             page.get_by_role("button", name="读取合并候选库存").click()
-            assert page.get_by_label("合并候选库存", exact=True).input_value() == "10"
+            expect(page.get_by_label("合并候选库存", exact=True)).to_have_value("10")
             page.get_by_role("button", name="设为保留条目").click()
             page.get_by_label("合并候选库位", exact=True).select_option("2")
             page.get_by_role("button", name="读取合并候选库存").click()
@@ -441,7 +442,8 @@ def run_case(chromium, api, case):
             assert recovered.value.ok and recovery["state"] == "unknown"
             assert recovery["result"]["status"] == "unknown"
             page.get_by_text("仍未获得可靠的执行证据，请核对服务端审计。", exact=True).wait_for()
-            assert moved_dialog.get_by_text("库存 #9 · 10 件", exact=True).count() == 1
+            # The stock dialog was closed when entering the recovery workspace.
+            assert len([e for e in snapshot(proc)["inventory"] if e["method"] == "POST" and e["path"] == "/api/stock/transfer/"]) == 1
             evidence["response"] = {"httpStatus": recovered.value.status, "state": recovery["state"],
                                     "result": recovery["result"]["status"]}
             evidence["journal"] = {"state": recovery["state"], "result": recovery["result"]["status"]}
@@ -700,7 +702,18 @@ def run_case(chromium, api, case):
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
-        evidence["failure"] = type(exc).__name__ + ": " + str(exc)[:1000]
+        # Export only fixed test-source line numbers and exception type, never raw
+        # Playwright traces, request bodies, secrets or local filesystem paths.
+        evidence["failure"] = {"type": type(exc).__name__,
+                               "lines": [frame.lineno for frame in traceback.extract_tb(exc.__traceback__)
+                                         if Path(frame.filename).name == "issue200-browser-contract.py"]}
+        artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
+        if artifact_dir and page is not None:
+            try:
+                page.screenshot(path=str(Path(artifact_dir) / "failure.png"), full_page=True,
+                                timeout=5000, mask=[page.locator("input, textarea, img, canvas, video, [contenteditable=true]")])
+            except Exception:
+                pass
         if proc.poll() is None and before is not None:
             try:
                 after = snapshot(proc)
