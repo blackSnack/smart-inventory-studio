@@ -153,18 +153,17 @@ def _run_recursive(ctx):
     actual_final_stock = _stock_projection(evidence["final"]["stock"])
     metadata_reads = [row for row in evidence["inventory"]
                       if row["method"] == "GET" and row["path"] == metadata_path]
-    if not metadata_reads:
-        raise AssertionError("recursive cabinet metadata read missing")
-    last_read = metadata_reads[-1]
+    if len(metadata_reads) != 2:
+        raise AssertionError("expected initial and post-cancel metadata reads")
     expected_gateway = [{"method": "POST", "path": "/api/v1/native-context/metadata", "status": 200,
-                         "body": {"locationId": "1"}}]
-    expected_upstream = [{"method": "GET", "path": metadata_path, "status": 200, "query": {}}]
+                         "body": {"locationId": "1"}}] * 2
+    expected_upstream = [{"method": "GET", "path": metadata_path, "status": 200, "query": {}}] * 2
     actual_gateway = [{"method": row["method"], "path": row["path"], "status": row["status"],
                        "body": {"locationId": row["body"]["locationId"]}}
                       for row in evidence["gateway"]
                       if row["method"] == "POST" and row["path"] == "/api/v1/native-context/metadata"]
-    actual_upstream = [{"method": "GET", "path": last_read["path"],
-                        "status": last_read["status"], "query": last_read["query"]}]
+    actual_upstream = [{"method": "GET", "path": row["path"],
+                        "status": row["status"], "query": row["query"]} for row in metadata_reads]
     expected_ui = {"compartmentCount": 11, "nonAdjacentMergeDisabled": True, "cancelled": True}
     ctx.equal("initial", {"stock": initial_stock, "metadata": {"unrelated": "preserve"}},
               {"stock": actual_initial_stock, "metadata": evidence["initial"]["metadata"]})
@@ -182,7 +181,8 @@ def _run_recursive(ctx):
     ctx.equal("side_effects", [], evidence["sideEffects"])
     for row in actual_gateway:
         ctx.observe("gateway", row["method"], row["path"], row["status"], body=row["body"])
-    ctx.observe("upstream", "GET", metadata_path, last_read["status"], query=last_read["query"])
+    for row in metadata_reads:
+        ctx.observe("upstream", "GET", metadata_path, row["status"], query=row["query"])
     ctx.expect_http("gateway", expected_gateway)
     ctx.expect_http("upstream", expected_upstream)
 
