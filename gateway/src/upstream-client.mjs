@@ -3,7 +3,7 @@ import {request as httpRequest} from 'node:http';
 import {request as httpsRequest} from 'node:https';
 import {BlockList,isIP} from 'node:net';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
-import {authorizedNativeBase} from '../../dist/native-production-authorization.js';
+import {authorizedNativeBase,assertProductionStockMerge} from '../../dist/native-production-authorization.js';
 
 const MAX_BYTES=16*1024*1024;
 const prohibitedV4=new BlockList(),prohibitedV6=new BlockList();
@@ -108,7 +108,13 @@ export function createNativeOperationClient(connection,{disposableConfirmed=fals
   if(!connection||(productionTarget?disposableConfirmed!==false:disposableConfirmed!==true))throw blocked();
   const base=normalizeUpstreamBase(connection.baseUrl,connection.allowInsecureHttpOnPrivateNetwork??false);
   try{authorizedNativeBase(base,productionTarget)}catch{throw blocked()}
-  return createClient('inventree',connection,options,true);
+  const client=createClient('inventree',connection,options,true);
+  return Object.freeze({async request(fixedPath,init){
+    if(init?.method==='POST'&&fixedPath.replace(/^\//,'')==='api/stock/merge/'){
+      try{assertProductionStockMerge(productionTarget)}catch{throw blocked()}
+    }
+    return client.request(fixedPath,init);
+  }});
 }
 function createClient(provider,connection,{resolve=dnsLookup,timeoutMs=20000,maxResponseBytes=MAX_BYTES}={},native=false){
   if(!['inventree','ai'].includes(provider)||!connection||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000||

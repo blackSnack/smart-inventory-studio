@@ -61,6 +61,40 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(result["counts"]["FAIL"], 1)
             self.assertFalse(result["softwareAccepted"])
 
+    def test_dynamic_operation_path_is_safely_matched(self):
+        registry = Registry()
+        def dynamic(ctx):
+            for stage in CHECKS:
+                ctx.equal(stage, 0, 0)
+            ctx.observe("gateway", "POST", "/api/v1/native/operation-123/execute", 200)
+            ctx.observe("upstream", "POST", "/api/stock/transfer/", 201)
+            ctx.expect_http("gateway", [{"method": "POST",
+                "path": "/api/v1/native/:redacted/execute", "status": 200}])
+            ctx.expect_http("upstream", [{"method": "POST",
+                "path": "/api/stock/transfer/", "status": 201}])
+        registry.add("STOCK-02", 232, dynamic)
+        result = self.run_report(registry)
+        row = next(r for r in result["cases"] if r["case"] == "STOCK-02" and r["apiVersion"] == 232)
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["http"]["gateway"][0]["path"], "/api/v1/native/:redacted/execute")
+
+    def test_lost_upstream_acknowledgement_is_recorded_without_inventing_status(self):
+        registry = Registry()
+        def lost_ack(ctx):
+            for stage in CHECKS:
+                ctx.equal(stage, 0, 0)
+            ctx.expect_http("gateway", [])
+            ctx.observe("upstream", "POST", "/api/stock/transfer/", None,
+                        body={"items": [{"pk": 9, "quantity": "10"}], "location": 3})
+            ctx.expect_http("upstream", [{"method": "POST", "path": "/api/stock/transfer/",
+                                         "status": None,
+                                         "body": {"items": [{"pk": 9, "quantity": "10"}], "location": 3}}])
+        registry.add("STOCK-09", 570, lost_ack)
+        result = self.run_report(registry)
+        row = next(r for r in result["cases"] if r["case"] == "STOCK-09" and r["apiVersion"] == 570)
+        self.assertEqual(row["status"], "PASS")
+        self.assertIsNone(row["http"]["upstream"][0]["status"])
+
     def test_observed_http_mismatch_and_extra_write(self):
         for method, path, status, body in (
             ("GET", "/api/stock/", 201, {"quantity": 3}),
@@ -87,6 +121,21 @@ class RunnerTests(unittest.TestCase):
             ctx.observe("upstream", "POST", "/api/stock/", 201)
         registry.add("STOCK-01", 570, extra)
         self.assertEqual(self.run_report(registry)["counts"]["FAIL"], 1)
+
+    def test_raw_string_evidence_mismatch_is_not_hidden_by_redaction(self):
+        registry = Registry()
+        def wrong(ctx):
+            for stage in CHECKS:
+                ctx.equal(stage, 0, 0)
+            ctx.expect_http("gateway", [])
+            ctx.expect_http("upstream", [{"method": "POST", "path": "/api/stock/transfer/",
+                                         "status": 201, "body": {"quantity": "10"}}])
+            ctx.observe("upstream", "POST", "/api/stock/transfer/", 201, body={"quantity": "11"})
+        registry.add("STOCK-02", 570, wrong)
+        result = self.run_report(registry)
+        row = next(r for r in result["cases"] if r["case"] == "STOCK-02" and r["apiVersion"] == 570)
+        self.assertEqual(row["status"], "FAIL")
+        self.assertFalse(row["httpChecks"][1]["passed"])
 
     def test_caught_assertion_is_still_failure(self):
         registry = Registry()
@@ -157,6 +206,12 @@ class RunnerTests(unittest.TestCase):
         lines.append("CASE SUMMARY " + json.dumps({"suitePassed": True, "passed": list(BASELINE),
                       "notPassed": [], "activeAtFailure": None}))
         self.assertTrue(baseline_evidence("\n".join(lines), 0)["suitePassed"])
+        additional = lines + ["CASE PASS " + json.dumps({"case": "ERR-02-lost-ack-restart-ui",
+                                                          "apiVersion": 232, "status": "PASS"})]
+        self.assertTrue(baseline_evidence("\n".join(additional), 0)["suitePassed"])
+        self.assertFalse(baseline_evidence("\n".join(additional), 1)["suitePassed"])
+        with self.assertRaises(ValueError):
+            baseline_evidence("\n".join(lines + [lines[1]]), 0)
         self.assertFalse(baseline_evidence("\n".join(lines), 1)["suitePassed"])
         self.assertFalse(baseline_evidence("\n".join(lines[2:]), 0)["suitePassed"])
         self.assertFalse(baseline_evidence("", 0)["suitePassed"])
