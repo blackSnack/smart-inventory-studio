@@ -44,7 +44,7 @@ CHECKS = ("initial", "operation", "requests", "response", "state",
 # Only fixed evidence labels and numeric/bool/null values are persisted. Text,
 # headers, query strings, photos, raw exceptions and raw Playwright traces are not.
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-PATH = re.compile(r"/(?:api|v1)(?:/[a-zA-Z0-9_-]+)*/?")
+PATH = re.compile(r"/(?:api|v1)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
 SAFE_SEGMENTS = set("""api v1 native prepare execute recover stop native-context queue
 metadata setup admin connections inventree ai auth login logout session health
 capabilities parts categories parameters locations stock search photo-intake
@@ -65,7 +65,7 @@ def safe_path(path):
 
 
 def event(method, path, status, count=1):
-    if (method not in METHODS or type(status) is not int or not 100 <= status <= 599
+    if (method not in METHODS or (status is not None and (type(status) is not int or not 100 <= status <= 599))
             or type(count) is not int or count < 1):
         raise ValueError("invalid HTTP evidence")
     return {"method": method, "path": safe_path(path), "status": status, "count": count}
@@ -102,6 +102,24 @@ def project_http(row):
         if field in row:
             projected[field] = safe_value(row[field])
     return projected
+
+
+def same_http(expected, actual):
+    # Compare complete request evidence before redacting it for persistence.
+    # Only explicitly declared dynamic path segments may be normalized.
+    if len(expected) != len(actual):
+        return False
+    for wanted, seen in zip(expected, actual):
+        path = wanted["path"]
+        if ":redacted" in path.split("/"):
+            if path != safe_path(seen["path"]):
+                return False
+        elif path != seen["path"]:
+            return False
+        if not exact_equal({k: v for k, v in wanted.items() if k != "path"},
+                           {k: v for k, v in seen.items() if k != "path"}):
+            return False
+    return True
 
 
 class Context:
@@ -143,6 +161,30 @@ class Context:
             expected.append(deepcopy(normalized))
         self._expected[layer] = expected
 
+    def browser_diagnostic(self, evidence):
+        # Only known source line numbers and redacted HTTP metadata, never raw traces.
+        failure = evidence.get("failure", {})
+        if not isinstance(failure, dict):
+            failure = {}
+        kind = failure.get("type")
+        if kind not in {"AssertionError", "TimeoutError", "Error", "KeyError",
+                        "ValueError", "RuntimeError", "TypeError", "ConnectionError",
+                        "OSError", "JSONDecodeError"}:
+            kind = "Other"
+        lines = [n for n in failure.get("lines", []) if type(n) is int and 0 < n < 10000]
+        http = {}
+        for layer, source in (("gateway", "gateway"), ("upstream", "inventory")):
+            http[layer] = []
+            for row in evidence.get(source, []):
+                try:
+                    http[layer].append(event(row["method"], row["path"], row["status"]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+        diagnostic = {"case": self.case, "apiVersion": self.version, "type": kind,
+                      "lines": lines, "http": http}
+        (self.artifacts / "browser-failure.json").write_text(json.dumps(diagnostic, indent=2), encoding="utf-8")
+        print(f"{self.case} API {self.version}: browser {kind}, lines {lines}", flush=True)
+
     def capture_failure(self, page, *, mask):
         # Adapters must use synthetic pages only; mask all credential/photo controls.
         # Screenshot callback runs while the fixture/browser is still alive.
@@ -158,7 +200,7 @@ class Context:
         for layer in LAYERS:
             self.httpChecks.append({
                 "layer": layer,
-                "passed": exact_equal(self._expected[layer], self._observed[layer]),
+                "passed": same_http(self._expected[layer], self._observed[layer]),
                 "expected": [project_http(row) for row in self._expected[layer]],
                 "actual": self.http[layer],
             })
@@ -225,6 +267,10 @@ def execute(case, version, run, out):
                 stack.close()
             except Exception:
                 result.update(status="FAIL", reason="cleanup-error")
+    if (artifact / "browser-failure.json").is_file():
+        result["browserDiagnostic"] = f"{artifact.name}/browser-failure.json"
+    if (artifact / "failure.png").is_file():
+        result["screenshot"] = f"{artifact.name}/failure.png"
     result.update(checks=ctx.checks, http=ctx.http, httpChecks=ctx.httpChecks,
                   durationMs=round((time.monotonic() - started) * 1000))
     (artifact / "diagnostic.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -234,6 +280,18 @@ def execute(case, version, run, out):
 def baseline_evidence(stdout, returncode):
     records, begun, summary = {}, [], None
     for line in stdout.splitlines():
+        # Reliability suites run after the baseline summary and have their own
+        # evidence schema. Their exit status still gates this entire subprocess.
+        if summary is not None:
+            if line.startswith("CASE SUMMARY "):
+                raise ValueError("duplicate baseline summary")
+            if line.startswith("CASE BEGIN ") and line.removeprefix("CASE BEGIN ") in BASELINE:
+                raise ValueError("baseline case after summary")
+            if line.startswith("CASE PASS "):
+                row = json.loads(line.removeprefix("CASE PASS "))
+                if row.get("case") in BASELINE:
+                    raise ValueError("baseline evidence after summary")
+            continue
         if line.startswith("CASE BEGIN "):
             case = line.removeprefix("CASE BEGIN ")
             if case not in BASELINE or case in begun:
@@ -375,6 +433,8 @@ def main():
     if args.registered_only and not rows:
         print("NOT RUN: no independent adapters registered; full acceptance remains false")
         return 0
+    for row in rows:
+        print(f"{row['case']} API {row['apiVersion']}: {row['status']} ({row['reason'] or '-'})", flush=True)
     return 0 if rows and all(r["status"] == "PASS" for r in rows) else 1
 
 
