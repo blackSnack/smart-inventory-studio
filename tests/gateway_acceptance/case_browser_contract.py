@@ -114,6 +114,9 @@ def run_browser_case(ctx, case, api):
         ctx.screenshot = lambda: None
 
     gateway = http_rows(evidence.get("gateway", []))
+    for event in gateway:
+        if re.fullmatch(r"/api/v1/native/[^/]+/execute", event.get("path", "")):
+            event["path"] = "/api/v1/native/:redacted/execute"
     upstream = http_rows(evidence.get("inventory", []))
     for event in gateway:
         ctx.observe("gateway", event["method"], event["path"], event["status"],
