@@ -184,7 +184,12 @@ export async function inventoryFixture(t,api,scenario='default'){
     }
     if(path==='/api/company/part/manufacturer/'){exact({part:'42',manufacturer_detail:'true'});return ok(manufacturerParts)}
     if(path==='/api/company/part/'){exact({part:'42',supplier_detail:'true'});return ok([])}
-    if(path==='/api/attachment/'){exact({model_type:'part',model_id:'42'});return ok(attachments)}
+    if(path==='/api/attachment/'){
+      if(scenario==='STOCK-04'&&q.model_type==='stockitem'){
+        exact({model_type:'stockitem',model_id:q.model_id});assert.ok(stock.some(x=>String(x.pk)===q.model_id));return ok([]);
+      }
+      exact({model_type:'part',model_id:'42'});return ok(attachments);
+    }
     if(path==='/api/stock/location/'){exact({});return ok(locations)}
     if(/^\/api\/stock\/location\/\d+\/$/.test(path)){exact({});return ok(locations.find(l=>String(l.pk)===path.split('/')[4]))}
     if(path==='/api/stock/'){
@@ -192,9 +197,14 @@ export async function inventoryFixture(t,api,scenario='default'){
       if(q.location){assert.equal(q.cascade,'false');return ok(stock.filter(x=>String(x.location)===q.location&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       exact({});return ok(stock);
     }
-    if(/^\/api\/stock\/\d+\/$/.test(path)){exact({});const item=stock.find(x=>String(x.pk)===path.split('/')[3]);return item?ok({...item,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:10,delete_on_deplete:true}):[404,{}]}
+    if(/^\/api\/stock\/\d+\/$/.test(path)){exact(scenario==='STOCK-04'?{tags:'true'}:{});const item=stock.find(x=>String(x.pk)===path.split('/')[3]);return item?ok({...item,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:10,delete_on_deplete:true}):[404,{}]}
     if(/^\/api\/(?:stock\/\d+\/metadata\/|metadata\/stockitem\/\d+\/)$/ .test(path)){exact({});return ok({metadata:{}})}
-    if(path==='/api/stock/test/'||path==='/api/note/'){exact({});return ok([])}
+    if(path==='/api/stock/test/'){exact(scenario==='STOCK-04'?{part:'42'}:{});return ok([])}
+    if(path==='/api/note/'){
+      if(scenario==='STOCK-04'){assert.equal(legacy,false);exact({model_type:'stock.stockitem',model_id:q.model_id,template:'false'});assert.ok(stock.some(x=>String(x.pk)===q.model_id));}
+      else exact({});
+      return ok([]);
+    }
     if(path===metadata){exact({});return ok({metadata:metadataValue})}
     throw Error('undeclared inventory path '+path);
   });
