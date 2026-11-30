@@ -14,6 +14,7 @@ export async function listenFixture(t, handler){
       const raw=Buffer.concat(chunks).toString('utf8');
       if(raw) event.body=JSON.parse(raw);
       const [status,data]=await handler(event,req.headers);
+      if(status===0){event.status=null;res.destroy();return;}
       event.status=status;res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));
     }catch(error){
       violations.push({method:event.method,path:event.path,message:error.message});
@@ -104,7 +105,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   paths['/api/part/category/'].post={};paths['/api/part/category/{id}/']={get:{}};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
   paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
-  let fault=null;
+  let fault=null,dropTransferAck=scenario==='STOCK-09';
   const f=await listenFixture(t,(e,headers)=>{
     assert.equal(headers.authorization,'Token synthetic-issue200-inventory');
     const {path,method,query:q,body}=e;
@@ -135,6 +136,7 @@ export async function inventoryFixture(t,api,scenario='default'){
           item.quantity=legacy?remaining:String(remaining);item.child_items=legacy?Number(item.child_items)+1:String(Number(item.child_items)+1);
           stock.push({...item,pk:Math.max(...stock.map(x=>x.pk))+1,parent:item.pk,location:body.location,quantity:legacy?quantity:String(quantity),child_items:legacy?0:'0',build:null});
         }
+        if(dropTransferAck){dropTransferAck=false;return [0,null];}
         return [201,body];
       }
       if(path==='/api/stock/merge/'){
@@ -186,17 +188,28 @@ export async function inventoryFixture(t,api,scenario='default'){
     }
     if(path==='/api/company/part/manufacturer/'){exact({part:'42',manufacturer_detail:'true'});return ok(manufacturerParts)}
     if(path==='/api/company/part/'){exact({part:'42',supplier_detail:'true'});return ok([])}
-    if(path==='/api/attachment/'){exact({model_type:'part',model_id:'42'});return ok(attachments)}
+    if(path==='/api/attachment/'){
+      if(scenario==='STOCK-04'&&q.model_type==='stockitem'){
+        exact({model_type:'stockitem',model_id:q.model_id});assert.ok(stock.some(x=>String(x.pk)===q.model_id));return ok([]);
+      }
+      exact({model_type:'part',model_id:'42'});return ok(attachments);
+    }
     if(path==='/api/stock/location/'){exact({});return ok(locations)}
     if(/^\/api\/stock\/location\/\d+\/$/.test(path)){exact({});return ok(locations.find(l=>String(l.pk)===path.split('/')[4]))}
     if(path==='/api/stock/'){
-      if(q.part){assert.ok(parts.some(p=>String(p.pk)===q.part));assert.equal(q.include_variants,'false');assert.ok(Object.keys(q).every(k=>['part','include_variants','in_stock'].includes(k)));return ok(stock.filter(x=>String(x.part)===q.part&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
+      if(q.part&&scenario.startsWith('DEF-')){assert.ok(parts.some(p=>String(p.pk)===q.part));assert.equal(q.include_variants,'false');assert.ok(Object.keys(q).every(k=>['part','include_variants','in_stock'].includes(k)));return ok(stock.filter(x=>String(x.part)===q.part&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
+      if(q.part){assert.equal(q.part,'42');if(!legacy)assert.equal(q.include_variants,'false');return ok(stock.filter(x=>String(x.part)==='42'&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       if(q.location){assert.equal(q.cascade,'false');return ok(stock.filter(x=>String(x.location)===q.location&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       exact({});return ok(stock);
     }
-    if(/^\/api\/stock\/\d+\/$/.test(path)){exact({});const item=stock.find(x=>String(x.pk)===path.split('/')[3]);return item?ok({...item,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:10,delete_on_deplete:true}):[404,{}]}
+    if(/^\/api\/stock\/\d+\/$/.test(path)){exact(scenario==='STOCK-04'?{tags:'true'}:{});const item=stock.find(x=>String(x.pk)===path.split('/')[3]);return item?ok({...item,purchase_price:null,link:'',barcode_hash:'',tags:[],notes:'',status_custom_key:10,delete_on_deplete:true}):[404,{}]}
     if(/^\/api\/(?:stock\/\d+\/metadata\/|metadata\/stockitem\/\d+\/)$/ .test(path)){exact({});return ok({metadata:{}})}
-    if(path==='/api/stock/test/'||path==='/api/note/'){exact({});return ok([])}
+    if(path==='/api/stock/test/'){exact(scenario==='STOCK-04'?{part:'42'}:{});return ok([])}
+    if(path==='/api/note/'){
+      if(scenario==='STOCK-04'){assert.equal(legacy,false);exact({model_type:'stock.stockitem',model_id:q.model_id,template:'false'});assert.ok(stock.some(x=>String(x.pk)===q.model_id));}
+      else exact({});
+      return ok([]);
+    }
     if(path===metadata){exact({});return ok({metadata:metadataValue})}
     throw Error('undeclared inventory path '+path);
   });

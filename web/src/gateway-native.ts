@@ -6,11 +6,12 @@ type Mode='disposable'|'production';
 type Context={mode:Mode;disposableConfirmed?:true;productionActivationConfirmed?:true;productionEvidence?:unknown};
 type RecordDto={scope:string;state:string;preparation:BrowserPreparation;approval:BrowserApproval|null;ackBinding:string|null;ack:unknown;result:NativeWorkResult|null};
 export class GatewayNativeRunner{
- private constructor(private client:GatewayClient,private context:Context,readonly scope:string,readonly mode:Mode,readonly productionEvidenceSha256?:string){}
+ private constructor(private client:GatewayClient,private context:Context,readonly scope:string,readonly mode:Mode,readonly productionEvidenceSha256?:string,private readonly productionStockMergeAuthorized=false){}
+ get stockMergeAllowed(){return this.mode==='disposable'||this.productionStockMergeAuthorized}
  static async open(client:GatewayClient,context:Context){
-  const r=await client.request<{scope:string;mode:Mode;productionEvidenceSha256?:string;writeEnabled:false}>('/api/v1/native-context','POST',context);
+  const r=await client.request<{scope:string;mode:Mode;productionEvidenceSha256?:string;productionStockMergeAuthorized?:true;writeEnabled:false}>('/api/v1/native-context','POST',context);
   if(r.mode!==context.mode||r.writeEnabled!==false||!r.scope.startsWith(r.mode+':'))throw Error('invalid native context');
-  return new GatewayNativeRunner(client,context,r.scope,r.mode,r.productionEvidenceSha256)
+  return new GatewayNativeRunner(client,context,r.scope,r.mode,r.productionEvidenceSha256,r.productionStockMergeAuthorized===true)
  }
  private contextRead<T>(action:string,extra:object){return this.client.request<T>('/api/v1/native-context/'+action,'POST',{...this.context,scope:this.scope,...extra})}
  async listChoices(kind:Parameters<BrowserNativeWorkflow['listChoices']>[0],locationId?:string){return (await this.contextRead<{items:Awaited<ReturnType<BrowserNativeWorkflow['listChoices']>>}>('choices',{kind,locationId})).items}
