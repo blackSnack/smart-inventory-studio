@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def _run(ctx):
     env = dict(os.environ)
+    env["STUDIO_CASE_ARTIFACT_DIR"] = str(ctx.artifacts)
     command = [sys.executable, str(ROOT / "tests/issue200-browser-contract.py"),
                "--api", str(ctx.version), "--case", "AI-06"]
     proc = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
@@ -21,6 +22,7 @@ def _run(ctx):
         raise AssertionError("AI-06 browser evidence missing")
     e = json.loads(lines[-1])
     if proc.returncode != 0 or e.get("status") != "PASS":
+        ctx.browser_diagnostic(e)
         raise AssertionError("AI-06 synthetic enrichment browser case failed")
 
     parameter_path = "/api/part/parameter/" if ctx.version == 232 else "/api/parameter/"
