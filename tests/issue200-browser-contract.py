@@ -544,7 +544,8 @@ def run_case(chromium, api, case):
             page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).select_option("2")
             page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).select_option("3")
             page.get_by_role("button", name="读取库存并分配迁移").click()
-            page.get_by_role("heading", name="库存重新分配").wait_for()
+            page.get_by_role("heading", name="库存核对").wait_for()
+            page.get_by_text("无需库存迁移", exact=True).wait_for()
             evidence["operation"] = {"kind": "cabinet-layout-save", "rootId": 1,
                                       "bindings": [2, 3], "compartmentCount": 2,
                                       "splitRatio": "1:2"}
@@ -554,14 +555,16 @@ def run_case(chromium, api, case):
             assert prep.value.ok, prep.value.text()
             page.get_by_role("heading", name="本次变更审核").wait_for()
             assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
-                        if e["method"] != "PATCH"]
+                        if e["method"] != "GET"]
             assert page.get_by_role("button", name="确认执行本项").is_disabled()
             for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
                           "已核对元件身份", "允许对该测试实例执行"]:
                 page.get_by_label(label, exact=False).check()
-            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
-                                      and r.url.endswith("/execute")
-                                      and r.request.method == "POST") as sent:
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST" and r.ok) as saved_response, \
+                    page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                         and r.url.endswith("/execute")
+                                         and r.request.method == "POST") as sent:
                 page.get_by_role("button", name="确认执行本项").click()
             result = sent.value.json()
             assert sent.value.ok and result["state"] == "verified"
@@ -570,9 +573,10 @@ def run_case(chromium, api, case):
                                     "result": result["result"]["status"]}
             evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
             page.get_by_text("本项已读回验证。", exact=True).wait_for()
-            assert matrix.get_by_text("2 格", exact=True).is_visible()
-            assert page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).input_value() == "2"
-            assert page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).input_value() == "3"
+            evidence["readback"] = saved_response.value.json()["metadata"]
+            expect(matrix.get_by_text("2 格", exact=True)).to_be_visible()
+            expect(page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True)).to_have_value("2")
+            expect(page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True)).to_have_value("3")
             viewport_checks = []
             artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
             if artifact_dir:
@@ -589,6 +593,69 @@ def run_case(chromium, api, case):
                                         "screenshot": bool(artifact_dir)})
             evidence["ui"] = {"compartmentCount": 2, "bindingIds": ["2", "3"],
                               "viewportChecks": viewport_checks}
+        elif case == "CAB-05":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="柜体布局绑定", exact=True).click()
+            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_role("button", name="1 格", exact=True).click()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST") as read:
+                page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
+            assert read.value.ok
+            assert read.value.json()["metadata"] == before["state"]["metadata"]
+            matrix = page.get_by_role("region", name="柜体编辑矩阵")
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("group", name="抽屉分隔").get_by_role("button", name="5 格", exact=True).click()
+            page.get_by_role("heading", name="拆分预览 · 5 格").wait_for()
+            page.get_by_role("button", name="应用拆分").click()
+            matrix.get_by_text("5 格", exact=True).wait_for()
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("group", name="抽屉分隔").get_by_role("button", name="自定义", exact=True).click()
+            page.get_by_label("自定义格数").fill("7")
+            page.get_by_role("button", name="上下排列").click()
+            # Preview includes all remaining siblings: 5 - 1 + 7 = 11.
+            page.get_by_role("heading", name="拆分预览 · 11 格", exact=True).wait_for()
+            page.get_by_role("button", name="应用拆分").click()
+            matrix.get_by_text("11 格", exact=True).wait_for()
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("button", name="子格 3", exact=True).click()
+            expect(page.get_by_role("button", name="应用合并")).to_be_disabled()
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            close = page.get_by_role("dialog", name="返回库存？")
+            close.wait_for()
+            close.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).wait_for()
+            # Reopen through the actual UI and capture the server journal and
+            # metadata response after cancelling, not a local fixture snapshot.
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/history"
+                                      and r.request.method == "POST"
+                                      and r.request.post_data_json.get("action") == "list") as history:
+                page.get_by_role("button", name="柜体布局绑定", exact=True).click()
+            assert history.value.ok and history.value.json()["items"] == []
+            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_role("button", name="1 格", exact=True).click()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST") as reread:
+                page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
+            assert reread.value.ok
+            evidence["readback"] = reread.value.json()["metadata"]
+            assert evidence["readback"] == read.value.json()["metadata"]
+            page.get_by_role("region", name="柜体编辑矩阵").get_by_text("1 格", exact=True).wait_for()
+            assert not [e for e in evidence["gateway"] if e["method"] == "POST" and
+                        (e["path"] == "/api/v1/native/prepare" or
+                         e["path"] == "/api/v1/native-context/queue" and e.get("body", {}).get("action") == "save")]
+            evidence["operation"] = {"kind": "recursive-layout-draft", "firstSplit": 5,
+                                      "recursiveSplit": 7, "expectedLeafCount": 11,
+                                      "nonAdjacentMerge": "disabled"}
+            evidence["response"] = {"httpStatus": read.value.status, "state": "draft-only"}
+            evidence["journal"] = {"state": "not-created", "writeReserved": False}
+            evidence["ui"] = {"compartmentCount": 11, "nonAdjacentMergeDisabled": True,
+                              "cancelled": True}
         after = snapshot(proc)
         evidence["final"] = after["state"]
         evidence["inventory"] = after["inventory"][len(before["inventory"]):]
@@ -662,6 +729,8 @@ def run_case(chromium, api, case):
             assert not any(p["IPN"] in ("FIX-CSV-2", "DUP", "FAIL-LOOKUP", "NO-NAME")
                            for p in after["state"]["parts"])
             assert after["state"]["stock"] == before["state"]["stock"]
+        elif case == "CAB-05":
+            assert not writes and after["state"] == before["state"]
         elif case == "CAB-01":
             metadata_path = "/api/stock/location/1/metadata/" if api == 232 else "/api/metadata/stocklocation/1/"
             assert len(writes) == 1 and writes[0]["method"] == "PATCH"
@@ -696,7 +765,9 @@ def run_case(chromium, api, case):
                                      "category": x["category"], "description": x.get("description", "")}
                                     for x in after["state"]["parts"]]
         if case == "CAB-01":
-            evidence["readback"] = after["state"]["metadata"]
+            assert evidence["readback"] == after["state"]["metadata"]
+        elif case == "CAB-05":
+            assert evidence["readback"] == after["state"]["metadata"]
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
