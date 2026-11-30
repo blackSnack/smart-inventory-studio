@@ -9,6 +9,7 @@ from copy import deepcopy
 import subprocess
 import sys
 import tempfile
+import traceback
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -236,6 +237,18 @@ def verify_matrix():
         raise ValueError("acceptance matrix drift")
 
 
+def safe_exception_diagnostic(exc):
+    lines = []
+    root = ROOT.resolve()
+    for frame in traceback.extract_tb(exc.__traceback__):
+        try:
+            if Path(frame.filename).resolve().is_relative_to(root):
+                lines.append(frame.lineno)
+        except (OSError, ValueError):
+            continue
+    return {"errorType": type(exc).__name__, "errorLines": lines[-5:]}
+
+
 def execute(case, version, run, out):
     result = {"case": case, "apiVersion": version, "status": "NOT RUN",
               "reason": "unregistered", "checks": [], "http": {}}
@@ -255,7 +268,7 @@ def execute(case, version, run, out):
             result.update(status="BLOCKED", reason="fixture-prerequisite")
         except Exception as exc:
             result.update(status="FAIL", reason="assertion" if isinstance(exc, AssertionError)
-                          else "execution-error")
+                          else "execution-error", **safe_exception_diagnostic(exc))
         finally:
             if result["status"] != "PASS" and ctx.screenshot:
                 try:
