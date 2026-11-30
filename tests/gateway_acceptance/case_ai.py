@@ -32,7 +32,6 @@ def _run(ctx):
     initial_parameter = {"pk": 7, "template": 5, "data": "10k"}
     if ctx.version == 232:
         initial_parameter["part"] = 42
-        initial_parameter["note"] = None
     else:
         initial_parameter.update({"model_type": "part.part", "model_id": 42, "note": ""})
     new_parameter = {"pk": 20, "template": 6, "data": "0.1W"}
@@ -94,7 +93,7 @@ def _run(ctx):
                     "manufacturer_detail": {"pk": 1, "name": "Fixture Manufacturer"}}
     base_template = {"pk": 5, "name": "Resistance", "units": "Ω", "description": "",
                      "checkbox": False, "choices": ""}
-    rated_template = {"pk": 6, "name": "Rated power", "units": "W", "description": "",
+    rated_template = {"pk": 6, "name": "Power(Watts)", "units": "W", "description": "",
                       "checkbox": False, "choices": ""}
     if ctx.version == 570:
         base_template.update({"model_type": "part.part", "enabled": True, "selectionlist": None})
