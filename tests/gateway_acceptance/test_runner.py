@@ -83,6 +83,7 @@ class RunnerTests(unittest.TestCase):
         def lost_ack(ctx):
             for stage in CHECKS:
                 ctx.equal(stage, 0, 0)
+            ctx.expect_http("gateway", [])
             ctx.observe("upstream", "POST", "/api/stock/transfer/", None,
                         body={"items": [{"pk": 9, "quantity": "10"}], "location": 3})
             ctx.expect_http("upstream", [{"method": "POST", "path": "/api/stock/transfer/",
