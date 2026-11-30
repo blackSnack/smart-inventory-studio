@@ -42,11 +42,8 @@ jobs:
           npm --prefix web run build:gateway
       - name: Record existing shared smoke (not full acceptance)
         run: STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" python tests/gateway_acceptance/runner.py --baseline-only --out "$RUNNER_TEMP/gateway-acceptance"
-      - name: Execute registered independent adapters (not full acceptance)
-        if: always() && !cancelled()
-        run: python tests/gateway_acceptance/runner.py --registered-only --out "$RUNNER_TEMP/gateway-acceptance-registered"
-      - name: Run strict full matrix on explicit dispatch
-        if: github.event_name == 'workflow_dispatch' && inputs.full_acceptance
+      - name: Run strict full matrix
+        if: (github.event_name == 'pull_request') || (github.event_name == 'workflow_dispatch' && inputs.full_acceptance)
         run: python tests/gateway_acceptance/runner.py --out "$RUNNER_TEMP/gateway-acceptance-full"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -54,7 +51,6 @@ jobs:
           name: gateway-acceptance-baseline
           path: |
             ${{ runner.temp }}/gateway-acceptance/
-            ${{ runner.temp }}/gateway-acceptance-registered/
             ${{ runner.temp }}/gateway-acceptance-full/
           if-no-files-found: warn
           retention-days: 30
