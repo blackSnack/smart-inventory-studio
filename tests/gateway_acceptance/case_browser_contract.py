@@ -14,11 +14,47 @@ from copy import deepcopy
 
 from runner import ROOT, VERSIONS
 
-CASES = ("READ-01", "AI-01", "STOCK-01")
+CASES = ("READ-01", "AI-01", "STOCK-01", "DEF-06")
 
 
-def initial_state(api):
+def initial_state(api, case):
     legacy = api == 232
+    if case == "DEF-06":
+        lifecycle = {
+            "supplier_part": None, "purchase_order": None, "sales_order": None,
+            "owner": None, "customer": None, "parent": None, "belongs_to": None,
+            "consumed_by": None, "packaging": "", "expiry_date": None,
+            "allocated": 0 if legacy else "0", "in_stock": True, "is_building": False,
+            "child_items": 0 if legacy else "0", "installed_items": 0 if legacy else "0",
+        }
+        value = {"pk": 7, "template": 5, "data": "10k",
+                 **({"part": 42} if legacy else {"model_type": "part.part", "model_id": 42, "note": ""})}
+        return {
+            "stock": [{"pk": 9, "part": 42, "location": 2,
+                       "quantity": 10 if legacy else "10", "batch": "B1",
+                       "serial": None, "status": 10, **lifecycle, "build": None}],
+            "parts": [{"pk": 42, "name": "Fixture resistor", "description": "synthetic",
+                       "IPN": "R-01", "category": 11, "active": True,
+                       "trackable": False, "virtual": False}],
+            "locations": [
+                {"pk": 1, "name": "Cabinet", "parent": None, "structural": True, "external": False},
+                {"pk": 2, "name": "A-01", "parent": 1, "structural": False, "external": False},
+                {"pk": 3, "name": "A-02", "parent": 1, "structural": False, "external": False},
+            ],
+            "categories": [
+                {"pk": 1, "name": "Root", "parent": None, "description": "", "structural": True},
+                {"pk": 11, "name": "Resistors", "parent": 1, "description": "", "structural": False},
+                {"pk": 12, "name": "Fixture components", "parent": 1, "description": "", "structural": False},
+            ],
+            "templates": [{"pk": 5, "name": "Resistance", "units": "Ω", "description": "",
+                           "checkbox": False, "choices": "",
+                           **({} if legacy else {"model_type": "part.part", "enabled": True, "selectionlist": None})}],
+            "relations": [],
+            "parameters": [value],
+            "attachments": [],
+            "manufacturerParts": [],
+            "metadata": {"unrelated": "preserve"},
+        }
     return {
         "stock": [{"pk": 9, "part": 42, "location": 2,
                    "quantity": 10 if legacy else "10",
@@ -90,7 +126,7 @@ def run_browser_case(ctx, case, api):
     ctx.expect_http("gateway", gateway)
     ctx.expect_http("upstream", upstream)
 
-    initial = initial_state(api)
+    initial = initial_state(api, case)
     final = deepcopy(initial)
     inventory_writes = sum(event["method"] != "GET" for event in upstream)
     ai_events = evidence.get("ai", [])
@@ -146,6 +182,28 @@ def run_browser_case(ctx, case, api):
         side_effects = 1
         if evidence.get("journal") != journal or evidence.get("final") != final:
             raise AssertionError("approved receipt did not produce exact verified readback")
+    elif case == "DEF-06":
+        expected_gateway = [
+            ("POST", r"/api/v1/native/prepare", 201, "/api/v1/native/prepare"),
+            ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
+        ]
+        expected_upstream = [
+            ("POST", r"/api/part/", 201, "/api/part/"),
+            ("GET", r"/api/part/", 200, "/api/part/"),
+        ]
+        operation = {"kind": "csv-import", "selectedRows": [6], "categoryId": 12}
+        response = {"httpStatus": 200, "state": "verified", "result": "verified"}
+        ui = {"acceptedPart": "FIX-CSV-1", "duplicateRowDisabled": True}
+        journal = {"state": "verified", "result": "verified"}
+        final["parts"].append({"pk": 43, "name": "CSV accepted", "description": "a,b",
+                               "IPN": "FIX-CSV-1", "category": 12, "units": "", "component": True})
+        readback = [
+            {"pk": 42, "IPN": "R-01", "name": "Fixture resistor", "category": 11, "description": "synthetic"},
+            {"pk": 43, "IPN": "FIX-CSV-1", "name": "CSV accepted", "category": 12, "description": "a,b"},
+        ]
+        side_effects = 1
+        if evidence.get("journal") != journal or evidence.get("final") != final:
+            raise AssertionError("CSV Part creation did not produce exact verified readback")
     else:
         raise AssertionError("unsupported browser case")
 
