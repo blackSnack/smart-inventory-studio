@@ -8,10 +8,11 @@ import os
 import re
 import ssl
 import subprocess
+import traceback
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from urllib.request import urlopen
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -756,7 +757,18 @@ def run_case(chromium, api, case):
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
-        evidence["failure"] = type(exc).__name__ + ": " + str(exc)[:1000]
+        # Export only fixed test-source line numbers and exception type, never raw
+        # Playwright traces, request bodies, secrets or local filesystem paths.
+        evidence["failure"] = {"type": type(exc).__name__,
+                               "lines": [frame.lineno for frame in traceback.extract_tb(exc.__traceback__)
+                                         if Path(frame.filename).name == "issue200-browser-contract.py"]}
+        artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
+        if artifact_dir and page is not None:
+            try:
+                page.screenshot(path=str(Path(artifact_dir) / "failure.png"), full_page=True,
+                                timeout=5000, mask=[page.locator("input, textarea, img, canvas, video, [contenteditable=true]")])
+            except Exception:
+                pass
         if proc.poll() is None and before is not None:
             try:
                 after = snapshot(proc)
