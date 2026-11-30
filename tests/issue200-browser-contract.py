@@ -52,6 +52,12 @@ def configure(page, provider, url, secret):
     panel.get_by_role("button", name="测试连接").click()
     panel.get_by_text("只读连接通过" if provider == "InvenTree" else "文本连接通过", exact=True).wait_for()
 
+def fill_global_search(page, value):
+    search = page.locator('form[role="search"] input[aria-label="全局库存搜索"]:visible')
+    assert search.count() == 1, f"expected one visible global search field, found {search.count()}"
+    search.fill(value)
+
+
 def activate(page):
     page.get_by_role("button", name="设置", exact=True).click()
     page.get_by_text("已连接 · 只读", exact=True).wait_for()
@@ -148,7 +154,7 @@ def run_case(chromium, api, case):
             assert dialog.get_by_role("button", name="移库 / 拆分").is_disabled()
             dialog.get_by_role("button", name="关闭").click()
             page.get_by_role("button", name="首页", exact=True).click()
-            page.get_by_label("全局库存搜索").fill("R-01")
+            fill_global_search(page, "R-01")
             page.get_by_role("button", name="搜索", exact=True).click()
             page.get_by_text("找到 1 种元件", exact=True).wait_for()
             page.get_by_text("10 件", exact=True).wait_for()
@@ -178,7 +184,7 @@ def run_case(chromium, api, case):
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
             page.get_by_role("button", name="元件", exact=True).click()
-            page.get_by_label("全局库存搜索").fill("R-01")
+            fill_global_search(page, "R-01")
             page.get_by_role("button", name="搜索", exact=True).click()
             page.get_by_label("选择 R-01 补全").check()
             page.get_by_role("button", name="批量补全资料").click()
@@ -250,7 +256,7 @@ def run_case(chromium, api, case):
             assert page.get_by_role("button", name="读取并审核下一项", exact=True).count() == 0
             page.get_by_role("button", name="返回库存", exact=True).click()
             page.get_by_role("button", name="元件", exact=True).click()
-            page.get_by_label("全局库存搜索").fill("R-01")
+            fill_global_search(page, "R-01")
             page.get_by_role("button", name="搜索", exact=True).click()
             with page.expect_response(lambda r: r.url == origin + "/api/v1/parts/42"
                                       and r.request.method == "GET") as readback:
@@ -299,7 +305,7 @@ def run_case(chromium, api, case):
             require(evidence["gateway"], "POST", "/api/v1/native-context/queue")
             page.get_by_role("button", name="返回库存", exact=True).click()
             page.get_by_role("button", name="首页", exact=True).click()
-            page.get_by_label("全局库存搜索").fill("R-01")
+            fill_global_search(page, "R-01")
             page.get_by_role("button", name="搜索", exact=True).click()
             page.get_by_text("13 件", exact=True).wait_for()
         elif case in ("STOCK-02", "STOCK-03"):
