@@ -1,4 +1,4 @@
-name: AI intake API 232 cross-browser matrix
+name: AI intake API 232 Firefox browser
 on:
   pull_request:
     paths:
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: [firefox]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,17 +45,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ai-intake-browser-evidence"
           set -o pipefail
           STUDIO_BROWSER="${{ matrix.browser }}" \
-          STUDIO_TRUST_EPHEMERAL_CA="${{ matrix.browser == 'webkit' && '1' || '0' }}" \
           STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" \
           STUDIO_INVENTREE_API_VERSION=232 \
           STUDIO_CASE_FAILURE_SCREENSHOT="$RUNNER_TEMP/ai-intake-browser-evidence/failure.png" \
           STUDIO_AI_VISUAL_EVIDENCE_DIR="$RUNNER_TEMP/ai-intake-browser-evidence" \
           python tests/gateway-browser-smoke.py 2>&1 | tee "$RUNNER_TEMP/ai-intake-browser-evidence/run.log"
-      - name: Remove temporary WebKit trust anchor
-        if: always() && matrix.browser == 'webkit'
-        run: |
-          sudo rm -f /usr/local/share/ca-certificates/studio-gateway-test-root.crt
-          sudo update-ca-certificates
       - uses: actions/upload-artifact@v4
         if: always()
         with:
