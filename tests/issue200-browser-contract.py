@@ -427,12 +427,10 @@ def run_case(chromium, api, case):
             page.get_by_text("写入结果未知，请先恢复读取。", exact=True).wait_for()
             restart_gateway(proc)
             page.reload()
-            page.get_by_role("button", name="仓储", exact=True).wait_for()
-            page.get_by_role("button", name="仓储", exact=True).click()
-            page.get_by_role("button", name="A-02 (3) 查看库存").click()
-            moved_dialog = page.get_by_role("dialog", name="库位库存详情")
-            moved_dialog.get_by_text("库存 #9 · 10 件", exact=True).locator("../..").get_by_role(
-                "button", name="移库 / 拆分").click()
+            # Re-enter the explicitly authorized disposable scope after restart,
+            # as the existing reliability browser suite does.
+            activate(page)
+            page.get_by_role("heading", name="待恢复操作").wait_for()
             page.get_by_role("button", name="仅重新读回", exact=True).wait_for()
             with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
                                       and r.url.endswith("/recover")
