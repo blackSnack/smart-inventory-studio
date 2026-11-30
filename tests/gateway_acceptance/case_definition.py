@@ -19,7 +19,7 @@ def _run(ctx):
     command = [sys.executable, str(ROOT / "tests/issue200-browser-contract.py"),
                "--api", str(ctx.version), "--case", "DEF-06"]
     try:
-        proc = subprocess.run(command, cwd=ROOT, env=dict(os.environ), capture_output=True,
+        proc = subprocess.run(command, cwd=ROOT, env={**os.environ, "STUDIO_CASE_ARTIFACT_DIR": str(ctx.artifacts)}, capture_output=True,
                               text=True, encoding="utf-8", timeout=300)
     except subprocess.TimeoutExpired:
         raise AssertionError("independent CSV import browser case timed out") from None
@@ -29,6 +29,7 @@ def _run(ctx):
         raise AssertionError("independent CSV import browser evidence missing")
     evidence = json.loads(lines[-1])
     if proc.returncode != 0 or evidence.get("status") != "PASS":
+        ctx.browser_diagnostic(evidence)
         raise AssertionError("independent CSV import browser case failed")
 
     initial_parts = [{"pk": 42, "IPN": "R-01", "name": "Fixture resistor",
@@ -116,7 +117,7 @@ def _run(ctx):
 def _browser_evidence(ctx, case):
     command = [sys.executable, str(ROOT / "tests/issue200-browser-contract.py"),
                "--api", str(ctx.version), "--case", case]
-    proc = subprocess.run(command, cwd=ROOT, env=dict(os.environ), capture_output=True,
+    proc = subprocess.run(command, cwd=ROOT, env={**os.environ, "STUDIO_CASE_ARTIFACT_DIR": str(ctx.artifacts)}, capture_output=True,
                           text=True, encoding="utf-8", timeout=360)
     lines = [line.removeprefix("ISSUE200_BROWSER ")
              for line in proc.stdout.splitlines() if line.startswith("ISSUE200_BROWSER ")]
@@ -124,6 +125,7 @@ def _browser_evidence(ctx, case):
         raise AssertionError(case + " browser evidence missing")
     evidence = json.loads(lines[-1])
     if proc.returncode != 0 or evidence.get("status") != "PASS":
+        ctx.browser_diagnostic(evidence)
         raise AssertionError(case + " browser case failed")
     return evidence
 
