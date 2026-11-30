@@ -267,11 +267,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             browser_type=getattr(p,browser_name)
             browser_home=Path(tmp)/'browser-home';browser_home.mkdir()
             browser_env=dict(os.environ);browser_env['HOME']=str(browser_home)
-            if browser_name=='webkit' and os.environ.get('STUDIO_TRUST_EPHEMERAL_CA')=='1':
-                if os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('system trust setup is CI-only')
-                trust_anchor=Path('/usr/local/share/ca-certificates/studio-gateway-test-root.crt')
-                subprocess.run(['sudo','install','-m','0644',str(root_ca),str(trust_anchor)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
-                subprocess.run(['sudo','update-ca-certificates'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            if browser_name=='webkit':
+                raise RuntimeError('Linux WebKit has no isolated custom-CA trust profile; refusing TLS bypass or trust-store mutation')
             if browser_name=='chromium':
                 nss=browser_home/'.pki'/'nssdb';nss.mkdir(parents=True)
                 subprocess.run(['certutil','-N','-d','sql:'+str(nss),'--empty-password'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
