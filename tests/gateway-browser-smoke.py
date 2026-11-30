@@ -99,7 +99,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
             elif path.startswith('/api/part/category/') and path.split('/')[-2].isdigit():data=next(x for x in categories if str(x['pk'])==path.split('/')[-2])
             elif path.startswith('/api/part/') and path.split('/')[-2].isdigit():data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
-            elif path.startswith('/api/metadata/stockitem/'):data={'metadata':{}}
+            elif path.startswith('/api/metadata/stockitem/') or (LEGACY_API and path.startswith('/api/stock/') and path.endswith('/metadata/')):data={'metadata':{}}
             elif path=='/api/stock/test/' or path=='/api/note/':data=[]
             elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
             elif path=='/api/stock/':
