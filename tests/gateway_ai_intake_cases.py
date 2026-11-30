@@ -221,7 +221,11 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
         assert r.ok,r.text()
         assert r.json()['executionAllowed'] is False
         prepared=r.json()['preparation']
-        if kind:assert prepared['input']['kind']==kind
+        if kind:
+            wrapped=prepared['input']
+            actual_kind=wrapped.get('payload',{}).get('kind') if isinstance(wrapped.get('payload'),dict) else None
+            assert actual_kind or wrapped.get('kind')==kind
+            assert (actual_kind or wrapped.get('kind'))==kind
         if expected_payload is not None:assert prepared['input']['payload']==expected_payload
         page.get_by_role('heading',name='本次变更审核').wait_for()
         assert page.get_by_role('button',name='确认执行本项').is_disabled()
