@@ -189,11 +189,50 @@ def run_case(chromium, api, case):
             page.get_by_label("已核对原有资料，缺少数据手册").check()
             page.get_by_label("已核对公开型号、分类及勾选映射").check()
             page.get_by_label("允许向已配置 Gateway 发送公开型号及已核对参数（不发送库存、IPN 或内部链接）").check()
-            page.get_by_role("button", name="获取资料", exact=True).click()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/enrichment/suggest"
+                                      and r.request.method == "POST") as draft_response:
+                page.get_by_role("button", name="获取资料", exact=True).click()
+            assert draft_response.value.ok
+            draft = draft_response.value.json()
+            assert draft["requiresReview"] is True and draft["retrievalVerified"] is False
+            assert draft["writeEnabled"] is False and draft["retrievalSupported"] is False
+            assert draft["suggestions"] == [{"key": "rated_power", "value": "0.1W",
+                                             "evidence": [], "sourceStatus": "unverified"}]
+            request = draft_response.value.request.post_data_json
+            assert request["allowedKeys"] == ["rated_power"] and request["known"] == {"rated_power": None}
+            assert request["sourceUrls"] == [] and "partId" not in request
             page.get_by_text("0.1W", exact=True).wait_for()
-            expect(page.get_by_role("link", name="Table 1 · example.test").first).to_be_visible()
-            page.get_by_label("采用 R-01 额定功率").check()
-            page.get_by_label("采用 R-01 数据手册").check()
+            power = page.get_by_label("采用 R-01 额定功率")
+            datasheet = page.get_by_label("采用 R-01 数据手册")
+            expect(power).to_be_disabled()
+            expect(datasheet).to_be_disabled()
+            assert page.locator('a[href*="unverified.example.test"]').count() == 0
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            # The operator supplies a separate synthetic reviewed source, not the
+            # model-generated citation. Evidence and acceptance are distinct steps.
+            for field, locator in (("额定功率", "Table 1"), ("数据手册", "Document title")):
+                url = page.get_by_label(field + " 人工来源 HTTPS", exact=True)
+                location = page.get_by_label(field + " 来源章节 / 表格", exact=True)
+                confirmed = page.get_by_label(field + " 已独立核对来源与字段值", exact=True)
+                apply = page.get_by_role("button", name="确认 " + field + " 人工来源", exact=True)
+                url.fill("https://example.test/datasheet.pdf")
+                location.fill(locator)
+                expect(apply).to_be_disabled()
+                confirmed.check()
+                apply.click()
+                expect(page.get_by_role("button", name="撤销 " + field + " 人工来源", exact=True)).to_be_visible()
+            expect(power).to_be_enabled()
+            expect(datasheet).to_be_enabled()
+            expect(page.get_by_role("link", name="Table 1 · example.test")).to_be_visible()
+            assert not [e for e in snapshot(proc)["inventory"][len(before["inventory"]):]
+                        if e["method"] != "GET"]
+            power.check()
+            datasheet.check()
+            evidence["draft"] = {"retrievalVerified": draft["retrievalVerified"],
+                                 "writeEnabled": draft["writeEnabled"],
+                                 "suggestions": draft["suggestions"],
+                                 "requestedKeys": request["allowedKeys"]}
             page.get_by_label("已核对选中字段的来源、参数及关联基线完整性；仅生成待执行计划").check()
             page.get_by_role("button", name="生成审核计划（2）", exact=True).click()
             page.get_by_text("已生成 2 项待执行操作，未写入库存。", exact=True).wait_for()
@@ -206,7 +245,27 @@ def run_case(chromium, api, case):
             evidence["response"] = {"httpStatus": second["httpStatus"], "executions": 2}
             evidence["journal"] = [{"state": first["state"], "result": first["result"]},
                                    {"state": second["state"], "result": second["result"]}]
-            evidence["ui"] = {"planOperations": 2, "verifiedOperations": 2, "queueCleared": True}
+            assert page.get_by_role("button", name="读取并审核下一项", exact=True).count() == 0
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="元件", exact=True).click()
+            page.get_by_label("全局库存搜索").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/parts/42"
+                                      and r.request.method == "GET") as readback:
+                page.get_by_role("button", name="查看 R-01 详情", exact=True).click()
+            assert readback.value.ok
+            detail = readback.value.json()
+            dialog = page.get_by_role("dialog", name="元件详情")
+            dialog.get_by_text("0.1W", exact=True).wait_for()
+            link = dialog.get_by_role("link", name="Reviewed datasheet link · example.test", exact=True)
+            expect(link).to_have_attribute("href", "https://example.test/datasheet.pdf")
+            evidence["readback"] = {
+                "parameters": sorted([{"templateId": x["templateId"], "value": x["value"]}
+                                      for x in detail["parameters"]], key=lambda x: x["templateId"]),
+                "sources": detail["sources"]}
+            evidence["ui"] = {"planOperations": 2, "verifiedOperations": 2, "queueCleared": True,
+                              "unverifiedDraftBlocked": True, "manualEvidenceReviewed": True,
+                              "parameterAndSourceVisible": True}
         elif case == "STOCK-01":
             activate(page)
             page.get_by_label("查找真实元件").fill("R-01")
@@ -750,8 +809,16 @@ def run_case(chromium, api, case):
             assert after["state"]["parameters"][1]["data"] == "0.1W"
             assert len(after["state"]["attachments"]) == 1
             assert after["state"]["attachments"][0]["link"] == "https://example.test/datasheet.pdf"
-            evidence["readback"] = {"parameters": after["state"]["parameters"],
-                                    "attachments": after["state"]["attachments"]}
+            assert evidence["readback"]["parameters"] == [{"templateId": str(x["template"]), "value": x["data"]}
+                                                            for x in after["state"]["parameters"]]
+            assert evidence["readback"]["sources"] == [{"kind": "other", "url": "https://example.test/datasheet.pdf",
+                                                        "label": "Reviewed datasheet link"}]
+            # Both read paths must occur after the last upstream write.
+            after_writes = evidence["inventory"][max(i for i, e in enumerate(evidence["inventory"])
+                                                      if e["method"] != "GET") + 1:]
+            require(after_writes, "GET", parameter_path, {"part": "42"} if api == 232
+                    else {"model_type": "part.part", "model_id": "42"})
+            require(after_writes, "GET", "/api/attachment/", {"model_type": "part", "model_id": "42"})
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["method"] == "POST"
             assert evidence["ai"][0]["path"] == "/v1/chat/completions"
             assert evidence["ai"][0]["status"] == 200 and evidence["ai"][0]["model"] == "issue200-model"

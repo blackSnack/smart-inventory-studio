@@ -56,24 +56,33 @@ def _run(ctx):
     ]
     writes = sorted([{**row, "query": {}} for row in e["sideEffects"]], key=lambda row: row["path"])
     expected_writes.sort(key=lambda row: row["path"])
-    gateway = [row for row in e["gateway"] if row["method"] == "POST" and (
-        row["path"] == "/api/v1/native/prepare" or
-        re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))]
-    if len(gateway) != 4:
-        raise AssertionError("AI-06 expected two reviewed native operations")
+    gateway = [row for row in e["gateway"] if
+               (row["method"] == "POST" and (
+                   row["path"] in ("/api/v1/enrichment/suggest", "/api/v1/native/prepare") or
+                   re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))) or
+               (row["method"] == "GET" and row["path"] == "/api/v1/parts/42")]
+    if len(gateway) != 6:
+        raise AssertionError("AI-06 expected draft, two reviewed native operations and real Part readback")
     actual_gateway = [{"method": row["method"],
                        "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
                        "status": row["status"]} for row in gateway]
-    expected_gateway = []
+    expected_gateway = [{"method": "POST", "path": "/api/v1/enrichment/suggest", "status": 200}]
     for _ in range(2):
         expected_gateway.extend([
             {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
             {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
         ])
+    expected_gateway.append({"method": "GET", "path": "/api/v1/parts/42", "status": 200})
     expected_ai = [{"method": "POST", "path": "/v1/chat/completions", "query": {},
                     "status": 200, "model": "issue200-model", "hasImage": False}]
     expected_final_parameters = [initial_parameter, new_parameter]
-    expected_ui = {"planOperations": 2, "verifiedOperations": 2, "queueCleared": True}
+    expected_ui = {"planOperations": 2, "verifiedOperations": 2, "queueCleared": True,
+                   "unverifiedDraftBlocked": True, "manualEvidenceReviewed": True,
+                   "parameterAndSourceVisible": True}
+    expected_draft = {"retrievalVerified": False, "writeEnabled": False,
+                      "suggestions": [{"key": "rated_power", "value": "0.1W",
+                                       "evidence": [], "sourceStatus": "unverified"}],
+                      "requestedKeys": ["rated_power"]}
     actual_initial = {
         "stock": [{"pk": x["pk"], "part": x["part"], "location": x["location"],
                    "quantity": str(x["quantity"]), "batch": x.get("batch")} for x in e["initial"]["stock"]],
@@ -125,11 +134,14 @@ def _run(ctx):
                             "sourceUrl": "https://example.test/datasheet.pdf"}, e["operation"])
     ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes, "ai": expected_ai},
               {"gateway": actual_gateway, "upstream": writes, "ai": e["ai"]})
-    ctx.equal("response", {"httpStatus": 200, "executions": 2}, e["response"])
+    ctx.equal("response", {"httpStatus": 200, "executions": 2, "draft": expected_draft},
+              {**e["response"], "draft": e["draft"]})
     ctx.equal("state", expected_final, actual_final)
     ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
-    ctx.equal("readback", {"parameters": expected_final_parameters, "attachments": [attachment]},
-              e["readback"])
+    ctx.equal("readback", {"parameters": [{"templateId": str(x["template"]), "value": x["data"]}
+                                         for x in expected_final_parameters],
+                           "sources": [{"kind": "other", "url": attachment["link"],
+                                        "label": attachment["comment"]}]}, e["readback"])
     ctx.equal("ui", expected_ui, e["ui"])
     ctx.equal("side_effects", expected_writes, writes)
     for row in gateway:

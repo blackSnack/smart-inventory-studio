@@ -231,7 +231,16 @@ export async function aiFixture(t,scenario='default'){
       assert.ok(last.some(x=>x.type==='image_url'&&/^data:image\/(png|jpeg);base64,/.test(x.image_url.url)));
       result={kind:'package',readability:'clear',rawText:'SMD resistor 10kΩ 0603 10 PCS',name:'SMD resistor',manufacturer:null,mpn:null,supplier:null,sku:null,category:'resistor.smd',parameters:{resistance:'10kΩ',package:'0603'}};
     }else if(p.messages.length===1){result='OK'}
-    else{const context=JSON.parse(last);assert.equal(context.partId,undefined);result=scenario==='AI-06'?{suggestions:[{key:'rated_power',value:'0.1W',evidence:[{url:'https://example.test/datasheet.pdf',locator:'Table 1'}]},{key:'datasheetUrl',value:'https://example.test/datasheet.pdf',evidence:[{url:'https://example.test/datasheet.pdf',locator:'Table 1'}]}]}:{suggestions:[{key:'rated_power',value:'0.1W',evidence:[]}]}}
+    else{
+      const context=JSON.parse(last);assert.equal(context.partId,undefined);
+      if(scenario==='AI-06'){
+        assert.deepEqual(context.allowedKeys,['rated_power']);
+        assert.deepEqual(context.known,{rated_power:null});
+        assert.deepEqual(context.sourceUrls,[]);
+        // Untrusted model citation must be removed by the real draft-only route.
+        result={suggestions:[{key:'rated_power',value:'0.1W',evidence:[{url:'https://unverified.example.test/ai-citation.pdf',locator:'AI citation'}]}]};
+      }else result={suggestions:[{key:'rated_power',value:'0.1W',evidence:[]}]};
+    }
     return [200,{choices:[{message:{content:typeof result==='string'?result:JSON.stringify(result)},finish_reason:'stop'}]}];
   });
   return {...f,mode:value=>{mode=value}};
