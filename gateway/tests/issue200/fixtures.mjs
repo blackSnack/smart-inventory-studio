@@ -101,7 +101,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
-  paths['/api/part/category/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
+  paths['/api/part/category/'].post={};paths['/api/part/category/{id}/']={get:{}};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
   paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
   let fault=null;
@@ -171,14 +171,18 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path==='/api/part/'){assert.ok(Object.keys(q).every(k=>['search','IPN'].includes(k)));if(q.IPN==='FAIL-LOOKUP'||q.search==='FAIL-LOOKUP')return [503,{private:'synthetic lookup unavailable'}];return ok(parts.filter(p=>(!q.search||p.IPN===q.search||p.name.includes(q.search))&&(!q.IPN||p.IPN===q.IPN)))}
     if(/^\/api\/part\/\d+\/$/.test(path)){exact({});const part=parts.find(p=>String(p.pk)===path.split('/')[3]);return part?ok(part):[404,{}]}
     if(path==='/api/part/category/'){exact({});return ok(categories)}
+    if(/^\/api\/part\/category\/\d+\/$/.test(path)){exact({});const row=categories.find(c=>String(c.pk)===path.split('/')[4]);return row?ok(row):[404,{}]}
     if(path==='/api/part/category/parameters/'){exact({});return ok(relations)}
     if(path===parameter+'template/'){exact(legacy?{}:{for_model:'part.part'});return ok(templates)}
     if(path.startsWith(parameter+'template/')&&path!==parameter+'template/'){exact({});const id=Number(path.slice((parameter+'template/').length).split('/')[0]);const row=templates.find(x=>x.pk===id);return row?ok(row):[404,{detail:'missing template'}]}
     if(path===parameter){
-      const base=legacy?{part:'42'}:{model_type:'part.part',model_id:'42'};
+      const idKey=legacy?'part':'model_id', base=legacy?{}:{model_type:'part.part'};
       assert.ok(Object.entries(base).every(([k,v])=>q[k]===v));
-      assert.ok(!Object.keys(q).some(k=>!Object.hasOwn(base,k)&&k!=='template'));
-      const rows=[value,...parameters];return ok(rows.filter(x=>!q.template||String(x.template)===String(q.template)));
+      assert.ok(Object.keys(q).every(k=>Object.hasOwn(base,k)||k===idKey||k==='template'));
+      assert.ok(q[idKey]!==undefined||q.template!==undefined);
+      if(q[idKey]!==undefined)assert.ok(parts.some(p=>String(p.pk)===q[idKey]));
+      if(q.template!==undefined)assert.ok(templates.some(p=>String(p.pk)===q.template));
+      const rows=[value,...parameters];return ok(rows.filter(x=>(!q[idKey]||String(x[idKey])===q[idKey])&&(!q.template||String(x.template)===String(q.template))));
     }
     if(path==='/api/company/part/manufacturer/'){exact({part:'42',manufacturer_detail:'true'});return ok(manufacturerParts)}
     if(path==='/api/company/part/'){exact({part:'42',supplier_detail:'true'});return ok([])}
@@ -186,7 +190,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path==='/api/stock/location/'){exact({});return ok(locations)}
     if(/^\/api\/stock\/location\/\d+\/$/.test(path)){exact({});return ok(locations.find(l=>String(l.pk)===path.split('/')[4]))}
     if(path==='/api/stock/'){
-      if(q.part){assert.equal(q.part,'42');if(!legacy)assert.equal(q.include_variants,'false');return ok(stock.filter(x=>String(x.part)==='42'&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
+      if(q.part){assert.ok(parts.some(p=>String(p.pk)===q.part));assert.equal(q.include_variants,'false');assert.ok(Object.keys(q).every(k=>['part','include_variants','in_stock'].includes(k)));return ok(stock.filter(x=>String(x.part)===q.part&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       if(q.location){assert.equal(q.cascade,'false');return ok(stock.filter(x=>String(x.location)===q.location&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       exact({});return ok(stock);
     }
