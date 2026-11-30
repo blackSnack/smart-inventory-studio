@@ -426,7 +426,8 @@ def run_case(chromium, api, case):
             page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).select_option("2")
             page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).select_option("3")
             page.get_by_role("button", name="读取库存并分配迁移").click()
-            page.get_by_role("heading", name="库存重新分配").wait_for()
+            page.get_by_role("heading", name="库存核对").wait_for()
+            page.get_by_text("无需库存迁移", exact=True).wait_for()
             evidence["operation"] = {"kind": "cabinet-layout-save", "rootId": 1,
                                       "bindings": [2, 3], "compartmentCount": 2,
                                       "splitRatio": "1:2"}
