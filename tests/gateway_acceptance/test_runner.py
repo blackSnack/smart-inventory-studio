@@ -191,6 +191,12 @@ class RunnerTests(unittest.TestCase):
         lines.append("CASE SUMMARY " + json.dumps({"suitePassed": True, "passed": list(BASELINE),
                       "notPassed": [], "activeAtFailure": None}))
         self.assertTrue(baseline_evidence("\n".join(lines), 0)["suitePassed"])
+        additional = lines + ["CASE PASS " + json.dumps({"case": "ERR-02-lost-ack-restart-ui",
+                                                          "apiVersion": 232, "status": "PASS"})]
+        self.assertTrue(baseline_evidence("\n".join(additional), 0)["suitePassed"])
+        self.assertFalse(baseline_evidence("\n".join(additional), 1)["suitePassed"])
+        with self.assertRaises(ValueError):
+            baseline_evidence("\n".join(lines + [lines[1]]), 0)
         self.assertFalse(baseline_evidence("\n".join(lines), 1)["suitePassed"])
         self.assertFalse(baseline_evidence("\n".join(lines[2:]), 0)["suitePassed"])
         self.assertFalse(baseline_evidence("", 0)["suitePassed"])
