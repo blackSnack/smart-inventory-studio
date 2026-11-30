@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 
-from runner import ROOT, CHECKS
+from runner import ROOT, CHECKS, Blocked
 
 PREFIX = "ACCEPTANCE_CASE "
 
@@ -44,10 +44,11 @@ def run_node_case(ctx, case, api):
         ctx.observe("upstream", event["method"], event["path"], event["status"],
                     count=event.get("count", 1),
                     **{key: event[key] for key in ("body", "query") if key in event})
-    ctx.expect_http("gateway", gateway)
-    ctx.expect_http("upstream", upstream)
-
     for stage in CHECKS:
         if stage not in evidence:
             raise AssertionError("missing evidence stage: " + stage)
-        ctx.equal(stage, evidence[stage], evidence[stage])
+    # Node performs real HTTPS API assertions, but has no browser UI or
+    # independently supplied Python expectations. Retain the redacted observed
+    # HTTP data as partial evidence; never compare a result to itself or
+    # promote this API-only execution to full browser acceptance.
+    raise Blocked("API contract passed; independent browser acceptance missing")
