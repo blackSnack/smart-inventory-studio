@@ -145,7 +145,8 @@ def _run(ctx):
     ctx.equal("ui", expected_ui, e["ui"])
     ctx.equal("side_effects", expected_writes, writes)
     for row in gateway:
-        ctx.observe("gateway", row["method"], row["path"], row["status"])
+        path = "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"]
+        ctx.observe("gateway", row["method"], path, row["status"])
     for row in writes:
         ctx.observe("upstream", row["method"], row["path"], row["status"],
                     query=row["query"], body=row["body"])
