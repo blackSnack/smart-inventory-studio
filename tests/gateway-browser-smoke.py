@@ -268,6 +268,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             browser_home=Path(tmp)/'browser-home';browser_home.mkdir()
             browser_env=dict(os.environ);browser_env['HOME']=str(browser_home)
             browser_env['SSL_CERT_FILE']=str(root_ca);browser_env['G_TLS_CA_FILE']=str(root_ca)
+            browser_env['WEBKIT_TLS_CAFILE_PEM']=str(root_ca)
             if browser_name=='chromium':
                 nss=browser_home/'.pki'/'nssdb';nss.mkdir(parents=True)
                 subprocess.run(['certutil','-N','-d','sql:'+str(nss),'--empty-password'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
