@@ -235,6 +235,18 @@ def execute(case, version, run, out):
 def baseline_evidence(stdout, returncode):
     records, begun, summary = {}, [], None
     for line in stdout.splitlines():
+        # Reliability suites run after the baseline summary and have their own
+        # evidence schema. Their exit status still gates this entire subprocess.
+        if summary is not None:
+            if line.startswith("CASE SUMMARY "):
+                raise ValueError("duplicate baseline summary")
+            if line.startswith("CASE BEGIN ") and line.removeprefix("CASE BEGIN ") in BASELINE:
+                raise ValueError("baseline case after summary")
+            if line.startswith("CASE PASS "):
+                row = json.loads(line.removeprefix("CASE PASS "))
+                if row.get("case") in BASELINE:
+                    raise ValueError("baseline evidence after summary")
+            continue
         if line.startswith("CASE BEGIN "):
             case = line.removeprefix("CASE BEGIN ")
             if case not in BASELINE or case in begun:
@@ -376,6 +388,8 @@ def main():
     if args.registered_only and not rows:
         print("NOT RUN: no independent adapters registered; full acceptance remains false")
         return 0
+    for row in rows:
+        print(f"{row['case']} API {row['apiVersion']}: {row['status']} ({row['reason'] or '-'})", flush=True)
     return 0 if rows and all(r["status"] == "PASS" for r in rows) else 1
 
 
