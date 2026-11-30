@@ -240,7 +240,9 @@ def run_case(chromium, api, case):
             evidence["operation"] = {"kind": "ai-enrichment", "partId": 42,
                                       "acceptedFields": ["rated_power", "datasheetUrl"],
                                       "parameterTemplateId": 6, "sourceUrl": "https://example.test/datasheet.pdf"}
-            first = approve_operation(page, origin)
+            # Enrichment enters the existing queue directly, unlike a fresh form.
+            page.get_by_role("heading", name="待审核操作 · 2 项", exact=True).wait_for()
+            first = approve_operation(page, origin, next_item=True)
             second = approve_operation(page, origin, next_item=True)
             evidence["response"] = {"httpStatus": second["httpStatus"], "executions": 2}
             evidence["journal"] = [{"state": first["state"], "result": first["result"]},
