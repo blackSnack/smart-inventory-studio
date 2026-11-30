@@ -442,9 +442,11 @@ def run_case(chromium, api, case):
             for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
                           "已核对元件身份", "允许对该测试实例执行"]:
                 page.get_by_label(label, exact=False).check()
-            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
-                                      and r.url.endswith("/execute")
-                                      and r.request.method == "POST") as sent:
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST" and r.ok) as saved_response, \
+                    page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                         and r.url.endswith("/execute")
+                                         and r.request.method == "POST") as sent:
                 page.get_by_role("button", name="确认执行本项").click()
             result = sent.value.json()
             assert sent.value.ok and result["state"] == "verified"
@@ -453,6 +455,7 @@ def run_case(chromium, api, case):
                                     "result": result["result"]["status"]}
             evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
             page.get_by_text("本项已读回验证。", exact=True).wait_for()
+            evidence["readback"] = saved_response.value.json()["metadata"]
             assert matrix.get_by_text("2 格", exact=True).is_visible()
             assert page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).input_value() == "2"
             assert page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).input_value() == "3"
@@ -610,7 +613,9 @@ def run_case(chromium, api, case):
             evidence["readback"] = [{"pk": x["pk"], "IPN": x["IPN"], "name": x["name"],
                                      "category": x["category"], "description": x.get("description", "")}
                                     for x in after["state"]["parts"]]
-        if case in ("CAB-01", "CAB-05"):
+        if case == "CAB-01":
+            assert evidence["readback"] == after["state"]["metadata"]
+        elif case == "CAB-05":
             evidence["readback"] = after["state"]["metadata"]
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
