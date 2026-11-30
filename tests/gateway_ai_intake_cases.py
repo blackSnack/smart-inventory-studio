@@ -397,7 +397,9 @@ def ai_receipt_slices(page,origin,ai_overrides,identity,parts,locations,stocks,w
     page.get_by_role('button',name='搜索',exact=True).click()
     page.get_by_role('button',name='查看 FIX-NEW-AI 详情',exact=True).click()
     detail=page.get_by_role('dialog',name='元件详情')
-    detail.get_by_text('10kΩ',exact=True).wait_for()
+    detail.get_by_text('Package',exact=True).wait_for()
+    detail.get_by_text('0603',exact=True).wait_for()
+    assert detail.get_by_text('10kΩ',exact=True).count()==0, 'unbound resistance must remain absent after reviewed package-only inheritance'
     assert detail.locator('a[href="'+sheet+'"]').count()==1
     assert detail.locator('a[href="'+image+'"]').count()==1
     detail.get_by_role('button',name='读取库存条目').click()
