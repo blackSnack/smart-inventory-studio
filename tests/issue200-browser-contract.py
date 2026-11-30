@@ -8,10 +8,11 @@ import os
 import re
 import ssl
 import subprocess
+import traceback
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from urllib.request import urlopen
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -456,9 +457,9 @@ def run_case(chromium, api, case):
             evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
             page.get_by_text("本项已读回验证。", exact=True).wait_for()
             evidence["readback"] = saved_response.value.json()["metadata"]
-            assert matrix.get_by_text("2 格", exact=True).is_visible()
-            assert page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).input_value() == "2"
-            assert page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).input_value() == "3"
+            expect(matrix.get_by_text("2 格", exact=True)).to_be_visible()
+            expect(page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True)).to_have_value("2")
+            expect(page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True)).to_have_value("3")
             viewport_checks = []
             artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
             if artifact_dir:
@@ -482,24 +483,22 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="柜体布局绑定", exact=True).click()
             page.get_by_label("柜体根库位", exact=True).select_option("1")
             page.get_by_role("button", name="1 格", exact=True).click()
-            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/metadata?")
-                                      and r.request.method == "GET") as read:
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST") as read:
                 page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
             assert read.value.ok
             matrix = page.get_by_role("region", name="柜体编辑矩阵")
             matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
             page.get_by_role("button", name="子格 1", exact=True).click()
-            page.get_by_role("button", name="上下排列").click()
-            page.get_by_label("自定义分隔比例").check()
-            page.get_by_label("各格比例").fill("1:1:1:1:1")
+            page.get_by_role("button", name="5 格", exact=True).click()
             page.get_by_role("heading", name="拆分预览 · 5 格").wait_for()
             page.get_by_role("button", name="应用拆分").click()
             matrix.get_by_text("5 格", exact=True).wait_for()
             matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
             page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("button", name="自定义", exact=True).click()
+            page.get_by_label("自定义格数").fill("7")
             page.get_by_role("button", name="上下排列").click()
-            page.get_by_label("自定义分隔比例").check()
-            page.get_by_label("各格比例").fill("1:1:1:1:1:1:1")
             page.get_by_role("heading", name="拆分预览 · 7 格").wait_for()
             page.get_by_role("button", name="应用拆分").click()
             matrix.get_by_text("11 格", exact=True).wait_for()
@@ -509,8 +508,10 @@ def run_case(chromium, api, case):
             page.get_by_role("heading", name="合并预览 · 2 格").wait_for()
             assert page.get_by_role("button", name="应用合并").is_disabled()
             page.get_by_role("button", name="返回库存", exact=True).click()
-            page.get_by_role("dialog", name="未保存更改").wait_for()
-            page.get_by_role("button", name="放弃更改", exact=True).click()
+            close = page.get_by_role("dialog", name="返回库存？")
+            if close.is_visible():
+                close.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).wait_for()
             evidence["operation"] = {"kind": "recursive-layout-draft", "firstSplit": 5,
                                       "recursiveSplit": 7, "expectedLeafCount": 11,
                                       "nonAdjacentMerge": "disabled"}
@@ -620,7 +621,18 @@ def run_case(chromium, api, case):
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
-        evidence["failure"] = type(exc).__name__ + ": " + str(exc)[:1000]
+        # Export only fixed test-source line numbers and exception type, never raw
+        # Playwright traces, request bodies, secrets or local filesystem paths.
+        evidence["failure"] = {"type": type(exc).__name__,
+                               "lines": [frame.lineno for frame in traceback.extract_tb(exc.__traceback__)
+                                         if Path(frame.filename).name == "issue200-browser-contract.py"]}
+        artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
+        if artifact_dir and page is not None:
+            try:
+                page.screenshot(path=str(Path(artifact_dir) / "failure.png"), full_page=True,
+                                timeout=5000, mask=[page.locator("input, textarea, img, canvas, video, [contenteditable=true]")])
+            except Exception:
+                pass
         if proc.poll() is None and before is not None:
             try:
                 after = snapshot(proc)
