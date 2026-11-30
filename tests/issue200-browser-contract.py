@@ -604,6 +604,7 @@ def run_case(chromium, api, case):
                                       and r.request.method == "POST") as read:
                 page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
             assert read.value.ok
+            assert read.value.json()["metadata"] == before["state"]["metadata"]
             matrix = page.get_by_role("region", name="柜体编辑矩阵")
             matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
             page.get_by_role("button", name="子格 1", exact=True).click()
@@ -616,7 +617,8 @@ def run_case(chromium, api, case):
             page.get_by_role("group", name="抽屉分隔").get_by_role("button", name="自定义", exact=True).click()
             page.get_by_label("自定义格数").fill("7")
             page.get_by_role("button", name="上下排列").click()
-            page.get_by_role("heading", name="拆分预览 · 7 格").wait_for()
+            # Preview includes all remaining siblings: 5 - 1 + 7 = 11.
+            page.get_by_role("heading", name="拆分预览 · 11 格", exact=True).wait_for()
             page.get_by_role("button", name="应用拆分").click()
             matrix.get_by_text("11 格", exact=True).wait_for()
             matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
@@ -625,9 +627,28 @@ def run_case(chromium, api, case):
             expect(page.get_by_role("button", name="应用合并")).to_be_disabled()
             page.get_by_role("button", name="返回库存", exact=True).click()
             close = page.get_by_role("dialog", name="返回库存？")
-            if close.is_visible():
-                close.get_by_role("button", name="返回库存", exact=True).click()
+            close.wait_for()
+            close.get_by_role("button", name="返回库存", exact=True).click()
             page.get_by_role("button", name="仓储", exact=True).wait_for()
+            # Reopen through the actual UI and capture the server journal and
+            # metadata response after cancelling, not a local fixture snapshot.
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/history"
+                                      and r.request.method == "POST"
+                                      and r.request.post_data_json.get("action") == "list") as history:
+                page.get_by_role("button", name="柜体布局绑定", exact=True).click()
+            assert history.value.ok and history.value.json()["items"] == []
+            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_role("button", name="1 格", exact=True).click()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST") as reread:
+                page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
+            assert reread.value.ok
+            evidence["readback"] = reread.value.json()["metadata"]
+            assert evidence["readback"] == read.value.json()["metadata"]
+            page.get_by_role("region", name="柜体编辑矩阵").get_by_text("1 格", exact=True).wait_for()
+            assert not [e for e in evidence["gateway"] if e["method"] == "POST" and
+                        (e["path"] == "/api/v1/native/prepare" or
+                         e["path"] == "/api/v1/native-context/queue" and e.get("body", {}).get("action") == "save")]
             evidence["operation"] = {"kind": "recursive-layout-draft", "firstSplit": 5,
                                       "recursiveSplit": 7, "expectedLeafCount": 11,
                                       "nonAdjacentMerge": "disabled"}
@@ -746,7 +767,7 @@ def run_case(chromium, api, case):
         if case == "CAB-01":
             assert evidence["readback"] == after["state"]["metadata"]
         elif case == "CAB-05":
-            evidence["readback"] = after["state"]["metadata"]
+            assert evidence["readback"] == after["state"]["metadata"]
         # These are targeted browser increments, not all acceptance variants of each case.
         status = "PASS"
     except Exception as exc:
