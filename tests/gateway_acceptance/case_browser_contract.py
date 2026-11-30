@@ -186,6 +186,7 @@ def run_browser_case(ctx, case, api):
         expected_gateway = [
             ("POST", r"/api/v1/native/prepare", 201, "/api/v1/native/prepare"),
             ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
+            ("POST", r"/api/v1/native-context/queue", 200, "/api/v1/native-context/queue"),
         ]
         expected_upstream = [
             ("POST", r"/api/part/", 201, "/api/part/"),
