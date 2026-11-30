@@ -1,6 +1,7 @@
 // Separate from the normal-path acceptance suite. Every test starts with fresh state.
 import assert from 'node:assert/strict';
-import {newCabinet} from '../../dist/cabinet-layout.js';
+import {newCabinet,replaceDrawer} from '../../dist/cabinet-layout.js';
+import {mergeCompartments} from '../../dist/storage-layout.js';
 import {nativeLayoutMigration} from '../../dist/native-layout-migration.js';
 import {initialStock,lifecycle,holdAfterApply} from './reliability-fixture.mjs';
 import {scenario} from './reliability-case.mjs';
@@ -15,9 +16,8 @@ const receipt=id=>({id,kind:'receive-existing-part',payload:{partId:'42',locatio
 const op=(id,kind,payload)=>({id,kind:'operation',payload:{id,kind,payload}});
 const move=(id,quantity,extra={})=>op(id,'transfer-stock',{physicalConfirmed:true,sourceId:'2',targetId:'3',stockItemId:'9',partId:'42',quantity,splitConfirmed:true,...extra});
 const seed={...initialStock,...lifecycle},two={...seed,pk:10,location:3,quantity:'4'};
-const cabinetLayout=newCabinet('cabinet-12345678-1234-1234-1234-123456789abc','Fixture cabinet',{layers:1,rows:1,cols:1},'FIX');
-const compartmentId=cabinetLayout.cells[0].drawer.compartments[0].id;
-const cabinetBefore={unrelated:'preserve',smart_inventory:{cabinet:{schemaVersion:1,revision:0,layout:{...cabinetLayout,cells:cabinetLayout.cells.map(x=>({...x,locationId:'2'}))},leafBindings:[{compartmentId,locationId:'2'}]}}};
+const cabinetLayout=newCabinet('cabinet-12345678-1234-1234-1234-123456789abc','Fixture cabinet',{layers:1,rows:1,cols:1},'FIX',{count:2,axis:'vertical'});
+const cabinetBefore={unrelated:'preserve',smart_inventory:{cabinet:{schemaVersion:1,revision:0,layout:cabinetLayout,leafBindings:cabinetLayout.cells[0].drawer.compartments.map((c,i)=>({compartmentId:c.id,locationId:String(i+2)}))}}};
 const total=rows=>rows.reduce((n,r)=>n+Number(r.quantity),0);
 const unknown=r=>{assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.state,'unknown');assert.match(r.body.ackBinding,/^[a-f0-9]{64}$/)};
 async function noReplay(g,p,inventory,writes){
@@ -111,7 +111,9 @@ for(const api of [232,570]){
     assert.deepEqual(inventory.state(),after);assert.equal(inventory.writes().length,1);
   });
   scenario(api,'CAB-07-finalize-rejection',async({inventory,g})=>{
-    const layout=structuredClone(cabinetLayout);
+    // Actual adjacent-compartment merge: unchanged geometry must never be rebound.
+    const cell=cabinetLayout.cells[0];
+    const layout=replaceDrawer(cabinetLayout,cell.id,mergeCompartments(cell.drawer,cell.drawer.compartments.map(c=>c.id),cell.id+':merged'));
     const tree=inventory.locations.map(x=>({id:String(x.pk),name:x.name,parentId:x.parent===null?null:String(x.parent),structural:x.structural}));
     const items=nativeLayoutMigration({rootId:'1',expectedMetadata:structuredClone(inventory.metadata),layout,tree,bindings:{[layout.cells[0].drawer.compartments[0].id]:'3'},stocks:{'2':[seed],'3':[]},moves:[{stockItemId:'9',targetCompartmentId:layout.cells[0].drawer.compartments[0].id,quantity:'10'}]},(()=>{let n=0;return ()=> 'cabinet-'+(++n)})());
     assert.ok(items.length>=2);
