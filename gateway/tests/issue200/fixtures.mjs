@@ -104,6 +104,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   paths['/api/part/category/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
   paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
+  if(scenario==='CAB-01'||scenario==='CAB-05')paths['/api/stock/location/{id}/'].patch={};
   let fault=null;
   const f=await listenFixture(t,(e,headers)=>{
     assert.equal(headers.authorization,'Token synthetic-issue200-inventory');
