@@ -1,3 +1,4 @@
+import {assertProductionStockMerge} from './native-production-authorization.js';
 import {assertLocalOperationContext,type LocalOperationContext} from './local-operation-context.js';
 import {InvenTreeReadProvider} from './domain.js';
 import {InvenTreeReadAdapter} from './inventory-provider.js';
@@ -15,7 +16,10 @@ type Stock=ReturnType<typeof normalizeNativeTransferStock>;
 const obj=(x:unknown):Row=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('invalid merge record');return x as Row};
 const eq=(a:unknown,b:unknown)=>snapshotKey(a)===snapshotKey(b);
 const sort=(rows:Stock[])=>rows.slice().sort((a,b)=>a.id.localeCompare(b.id));
-const sortedIds=(rows:unknown[])=>{const ids=rows.map(x=>receiptId(obj(x).pk)).sort();if(new Set(ids).size!==ids.length)throw Error('duplicate merge evidence');return ids};
+type PartStock={id:string;location:string|null;quantity:string};
+const partSort=(rows:PartStock[])=>rows.slice().sort((a,b)=>a.id.localeCompare(b.id));
+function partStockRow(x:unknown,legacy:boolean):PartStock{const r=obj(x);return {id:receiptId(r.pk),location:r.location===null?null:receiptId(r.location),quantity:legacy?legacyStockDecimal(r.quantity):receiptDecimal(r.quantity)}}
+const partProjection=(r:Stock):PartStock=>({id:r.id,location:r.location,quantity:r.quantity});
 const emptyText=(x:unknown)=>x===null||x==='';
 function sum(qs:string[]){const scale=Math.max(...qs.map(x=>x.split('.')[1]?.length??0));const total=qs.reduce((n,q)=>{const [i,f='']=q.split('.');return n+BigInt(i+f.padEnd(scale,'0'))},0n).toString().padStart(scale+1,'0');return receiptDecimal(scale?total.slice(0,-scale)+'.'+total.slice(-scale):total)}
 function selected(o:Operation){
@@ -33,8 +37,9 @@ async function current(ctx:LocalOperationContext,p:ReturnType<typeof selected>){
  const rows:Stock[]=[];for(const loc of p.locations){const found=(await readNativeStockByLocation(read,loc,ctx.apiVersion===232)).map(normalizeNativeTransferStock);if(found.some(x=>x.location!==loc))throw Error('stock scope mismatch');rows.push(...found)}
  if(new Set(rows.map(x=>x.id)).size!==rows.length)throw Error('duplicate stock across locations');
  const partRows=await read.getStockByPart(p.part);if(partRows.some(x=>receiptId(obj(x).part)!==p.part))throw Error('part stock scope mismatch');
- const ids=sortedIds(partRows);if(rows.filter(x=>x.part===p.part).some(x=>!ids.includes(x.id)))throw Error('incomplete part inventory');
- return {rows:sort(rows),partIds:ids};
+ const partStock=partSort(partRows.map(x=>partStockRow(x,ctx.apiVersion===232))),ids=partStock.map(x=>x.id).sort();
+ if(new Set(ids).size!==ids.length||!eq(partStock.filter(x=>x.location!==null&&p.locations.includes(x.location)),partSort(rows.filter(x=>x.part===p.part).map(partProjection))))throw Error('inconsistent part and location stock evidence');
+ return {rows:sort(rows),partIds:ids,partStock};
 }
 export async function hydrateNativeStockMerge(ctx:LocalOperationContext,o:Operation):Promise<Operation>{
  const p=selected(o);return {...o,payload:{...o.payload,baseline:await current(ctx,p)}};
@@ -46,7 +51,12 @@ function plan(o:Operation,legacy:boolean){
  const base=items[0];if(items.some(x=>x.batch!==base.batch||x.supplier!==base.supplier||x.packaging!==base.packaging||x.expiry!==base.expiry))throw Error('merge identity or batch mismatch');
  const quantity=sum(items.map(x=>x.quantity));if(legacy)legacyStockDecimal(quantity);
  const removed=new Set(items.slice(1).map(x=>x.id)),after=sort(before.filter(x=>!removed.has(x.id)).map(x=>x.id===base.id?{...x,quantity}:x));
- return {...p,before,partIds,after,afterIds:partIds.filter(x=>!removed.has(x)),base,quantity};
+ // Older prepared records have only the Part ID set. They remain observation-only;
+ // new dispatch requires a complete Part-wide quantity/location baseline.
+ const partStock=baseline.partStock===undefined?undefined:partSort((()=>{if(!Array.isArray(baseline.partStock))throw Error('invalid part stock baseline');return baseline.partStock.map(x=>{const r=obj(x);return {id:receiptId(r.id),location:r.location===null?null:receiptId(r.location),quantity:receiptDecimal(r.quantity)}})})());
+ if(partStock&&(!eq(partStock.map(x=>x.id).sort(),partIds)||!eq(partStock.filter(x=>x.location!==null&&p.locations.includes(x.location)),partSort(before.filter(x=>x.part===p.part).map(partProjection)))))throw Error('inconsistent reviewed part stock evidence');
+ const afterPartStock=partStock?.filter(x=>!removed.has(x.id)).map(x=>x.id===base.id?{...x,quantity}:x);
+ return {...p,before,partIds,after,afterIds:partIds.filter(x=>!removed.has(x)),partStock,afterPartStock,base,quantity};
 }
 async function readObject(ctx:LocalOperationContext,path:string){const r=await ctx.request(new URL(path,ctx.base),{headers:{Authorization:'Token '+ctx.token,Accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('merge reference read failed');return obj(await r.json())}
 async function checkReferences(ctx:LocalOperationContext,p:ReturnType<typeof plan>){
@@ -71,8 +81,7 @@ export class NativeStockMergeTransport implements OperationTransport{
  private constructor(private ctx:LocalOperationContext,private evidence:FixtureEvidenceStore){}
  static async openLocalAcceptance(ctx:LocalOperationContext,evidence:FixtureEvidenceStore){
   assertLocalOperationContext(ctx,evidence);
-  // Until merge-specific production contract/permission evidence and real reference checks are reviewed, do not enable production.
-  if(ctx.production)throw Error('production stock merge is not yet authorized');
+  assertProductionStockMerge(ctx.production);
   const e=await probeSchema(ctx.base,ctx.token,[{key:'locations',path:'/api/stock/location/',method:'get'},{key:'stock',path:'/api/stock/',method:'get'},{key:'merge',path:'/api/stock/merge/',method:'post'}],ctx.request);
   if(e.operations.some(x=>!x.declared))throw Error('merge API not declared');
   return new NativeStockMergeTransport(ctx,evidence);
@@ -80,16 +89,16 @@ export class NativeStockMergeTransport implements OperationTransport{
  async send(o:Operation){
   const s=structuredClone(o),p=plan(s,this.ctx.apiVersion===232);
   if(!await this.evidence.claim(s))throw Error('already attempted; observe only');
-  if(!eq(await current(this.ctx,p),{rows:p.before,partIds:p.partIds}))throw Error('reviewed merge baseline changed');
+  if(!p.partStock||!eq(await current(this.ctx,p),{rows:p.before,partIds:p.partIds,partStock:p.partStock}))throw Error('reviewed merge baseline changed or lacks full part stock evidence');
   await checkReferences(this.ctx,p);
   const r=await this.ctx.request(new URL('api/stock/merge/',this.ctx.base),{method:'POST',headers:{Authorization:'Token '+this.ctx.token,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({items:p.items.map(x=>({item:Number(x.id)})),location:Number(p.target),allow_mismatched_suppliers:false,allow_mismatched_status:false}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
   if(!r.ok)throw Error('merge HTTP '+r.status);await this.evidence.record(s,snapshotKey(s));
  }
  async observe(o:Operation):Promise<Observation>{
   try{const p=plan(o,this.ctx.apiVersion===232);if(await this.evidence.read<string>(o)!==snapshotKey(o))return {status:'unknown',evidence:'No correlated merge acknowledgement; never resend'};
-   const now=await current(this.ctx,p);
-   if(eq(now,{rows:p.after,partIds:p.afterIds}))return {status:'verified',evidence:'Retained StockItem ID and exact summed quantity, removed IDs absent from Part, other scoped stock unchanged'};
-   return eq(now,{rows:p.before,partIds:p.partIds})?{status:'unknown',evidence:'Original stock remains; never resend'}:{status:'blocked',evidence:'Merge stock conservation conflict'};
+   const now=await current(this.ctx,p),scope=p.partStock?now:{rows:now.rows,partIds:now.partIds};
+   if(eq(scope,{rows:p.after,partIds:p.afterIds,...(p.partStock?{partStock:p.afterPartStock}:{})}))return {status:'verified',evidence:p.partStock?'Retained StockItem ID, exact summed quantity, removed IDs absent, all other Part quantities/locations and scoped stock unchanged':'Legacy preparation: retained StockItem ID and exact summed quantity, removed IDs absent from Part, other scoped stock unchanged'};
+   return eq(scope,{rows:p.before,partIds:p.partIds,...(p.partStock?{partStock:p.partStock}:{})})?{status:'unknown',evidence:'Original stock remains; never resend'}:{status:'blocked',evidence:'Merge stock conservation conflict'};
   }catch{return {status:'unknown',evidence:'Merge readback unavailable'}}
  }
 }

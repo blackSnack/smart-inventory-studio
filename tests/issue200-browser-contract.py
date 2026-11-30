@@ -31,6 +31,12 @@ def mutate_stock(proc):
     line = proc.stdout.readline()
     assert line and json.loads(line).get("mutated") is True, "fixture stock mutation failed"
 
+def restart_gateway(proc):
+    proc.stdin.write("restart-gateway" + chr(10))
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line and json.loads(line).get("restarted") is True, "Gateway restart failed"
+
 def configure(page, provider, url, secret):
     panel = page.get_by_role("heading", name=provider, exact=True).locator("..").locator("..")
     panel.get_by_role("button", name="配置连接").click()
@@ -189,7 +195,7 @@ def run_case(chromium, api, case):
             dialog.get_by_text("库存 #9 · 10 件", exact=True).locator("../..").get_by_role(
                 "button", name="移库 / 拆分").click()
             page.get_by_role("button", name="读取库存条目").click()
-            assert page.get_by_label("库存条目", exact=True).input_value() == "9"
+            expect(page.get_by_label("库存条目", exact=True)).to_have_value("9")
             page.get_by_label("目标库位", exact=True).select_option("3")
             quantity = "10" if case == "STOCK-02" else "3"
             page.get_by_label("转移数量", exact=True).fill(quantity)
@@ -241,7 +247,7 @@ def run_case(chromium, api, case):
                 "button", name="合并库存", exact=True).click()
             page.get_by_label("合并候选库位", exact=True).select_option("3")
             page.get_by_role("button", name="读取合并候选库存").click()
-            assert page.get_by_label("合并候选库存", exact=True).input_value() == "10"
+            expect(page.get_by_label("合并候选库存", exact=True)).to_have_value("10")
             page.get_by_role("button", name="设为保留条目").click()
             page.get_by_label("合并候选库位", exact=True).select_option("2")
             page.get_by_role("button", name="读取合并候选库存").click()
@@ -329,6 +335,117 @@ def run_case(chromium, api, case):
             evidence["ui"] = {"stock9": "stock-9-5", "stock10": "stock-10-7",
                               "visibleText": target.inner_text()}
             target.get_by_role("button", name="关闭").click()
+        elif case == "STOCK-07":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="A-02 (3) 查看库存").click()
+            dialog = page.get_by_role("dialog", name="库位库存详情")
+            dialog.get_by_text("库存 #10 · 6 件", exact=True).locator("../..").get_by_role("button", name="合并库存", exact=True).click()
+            page.get_by_label("合并候选库位", exact=True).select_option("3")
+            page.get_by_role("button", name="读取合并候选库存").click()
+            page.get_by_role("button", name="设为保留条目").click()
+            page.get_by_label("合并候选库位", exact=True).select_option("2")
+            page.get_by_role("button", name="读取合并候选库存").click()
+            page.get_by_label("合并候选库存", exact=True).select_option("9")
+            page.get_by_role("button", name="加入待合并条目").click()
+            page.get_by_label("已确认实物归并、保留的库存 ID 与被合并条目的历史影响", exact=False).check()
+            evidence["operation"] = {"kind": "merge-stock", "targetId": 3, "survivorId": 10, "removedIds": [9], "rejectedBecause": "batch-mismatch"}
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare" and r.request.method == "POST") as prep:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            failure = prep.value.json()
+            assert prep.value.status == 502 and failure["code"] == "NATIVE_OPERATION_FAILED"
+            page.get_by_role("alert").wait_for()
+            evidence["response"] = {"httpStatus": prep.value.status, "code": failure["code"]}
+            evidence["journal"] = {"state": "not-created", "writeReserved": False}
+            evidence["ui"] = {"mergeReviewBlocked": True, "alertVisible": True}
+        elif case == "STOCK-08":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="A-01 (2) 查看库存").click()
+            dialog = page.get_by_role("dialog", name="库位库存详情")
+            dialog.get_by_text("库存 #9 · 10 件", exact=True).locator("../..").get_by_role(
+                "button", name="移库 / 拆分").click()
+            page.get_by_role("button", name="读取库存条目").click()
+            page.get_by_label("目标库位", exact=True).select_option("3")
+            page.get_by_label("转移数量", exact=True).fill("10")
+            evidence["operation"] = {"kind": "transfer-stock", "stockItemId": 9,
+                                      "sourceId": 2, "targetId": 3, "quantity": 10,
+                                      "split": False, "staleBaseline": True}
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as prep:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert prep.value.ok, prep.value.text()
+            mutate_stock(proc)
+            assert str(snapshot(proc)["state"]["stock"][0]["quantity"]) == "11"
+            assert page.get_by_role("button", name="确认执行本项").is_disabled()
+            for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                          "已核对元件身份", "允许对该测试实例执行"]:
+                page.get_by_label(label, exact=False).check()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/execute")
+                                      and r.request.method == "POST") as sent:
+                page.get_by_role("button", name="确认执行本项").click()
+            result = sent.value.json()
+            assert sent.value.ok and result["state"] == "blocked"
+            assert result["result"]["status"] == "blocked"
+            evidence["response"] = {"httpStatus": sent.value.status, "state": result["state"],
+                                    "result": result["result"]["status"]}
+            evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
+            page.get_by_text("操作被阻止，未通过读回校验。", exact=True).wait_for()
+            assert page.get_by_text("本项已读回验证。", exact=True).count() == 0
+            evidence["ui"] = {"state": "blocked", "error": "操作被阻止，未通过读回校验。"}
+        elif case == "STOCK-09":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="A-01 (2) 查看库存").click()
+            dialog = page.get_by_role("dialog", name="库位库存详情")
+            dialog.get_by_text("库存 #9 · 10 件", exact=True).locator("../..").get_by_role(
+                "button", name="移库 / 拆分").click()
+            page.get_by_role("button", name="读取库存条目").click()
+            page.get_by_label("目标库位", exact=True).select_option("3")
+            page.get_by_label("转移数量", exact=True).fill("10")
+            evidence["operation"] = {"kind": "transfer-stock", "stockItemId": 9,
+                                      "sourceId": 2, "targetId": 3, "quantity": 10,
+                                      "split": False, "lostAcknowledgement": True}
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as prep:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert prep.value.ok, prep.value.text()
+            for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                          "已核对元件身份", "允许对该测试实例执行"]:
+                page.get_by_label(label, exact=False).check()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/execute")
+                                      and r.request.method == "POST") as sent:
+                page.get_by_role("button", name="确认执行本项").click()
+            first = sent.value.json()
+            assert sent.value.ok and first["state"] == "unknown"
+            assert first["result"]["status"] == "unknown"
+            page.get_by_text("写入结果未知，请先恢复读取。", exact=True).wait_for()
+            restart_gateway(proc)
+            page.reload()
+            # Re-enter the explicitly authorized disposable scope after restart,
+            # as the existing reliability browser suite does.
+            activate(page)
+            page.get_by_role("heading", name="待恢复操作").wait_for()
+            page.get_by_role("button", name="仅重新读回", exact=True).wait_for()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/recover")
+                                      and r.request.method == "POST") as recovered:
+                page.get_by_role("button", name="仅重新读回", exact=True).click()
+            recovery = recovered.value.json()
+            assert recovered.value.ok and recovery["state"] == "unknown"
+            assert recovery["result"]["status"] == "unknown"
+            page.get_by_text("仍未获得可靠的执行证据，请核对服务端审计。", exact=True).wait_for()
+            # The stock dialog was closed when entering the recovery workspace.
+            assert len([e for e in snapshot(proc)["inventory"] if e["method"] == "POST" and e["path"] == "/api/stock/transfer/"]) == 1
+            evidence["response"] = {"httpStatus": recovered.value.status, "state": recovery["state"],
+                                    "result": recovery["result"]["status"]}
+            evidence["journal"] = {"state": recovery["state"], "result": recovery["result"]["status"]}
+            evidence["ui"] = {"state": "结果未知", "recoveryAction": "仅重新读回", "noReplay": True}
         elif case == "DEF-06":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
@@ -567,6 +684,19 @@ def run_case(chromium, api, case):
             assert all(x["body"]["items"][0].get("merge", False) is False for x in writes)
             assert sorted((x["pk"], x["location"], str(x["quantity"])) for x in after["state"]["stock"]) == [
                 (9, 3, "5"), (10, 3, "7")]
+        elif case == "STOCK-07":
+            assert not writes and after["state"] == before["state"]
+        elif case == "STOCK-09":
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["path"] == "/api/stock/transfer/" and writes[0]["status"] is None
+            assert writes[0]["body"]["location"] == 3
+            assert len(after["state"]["stock"]) == 1
+            assert after["state"]["stock"][0]["location"] == 3
+            assert str(after["state"]["stock"][0]["quantity"]) == "10"
+        elif case == "STOCK-08":
+            assert not writes
+            row = next(x for x in after["state"]["stock"] if x["pk"] == 9)
+            assert row["location"] == 2 and str(row["quantity"]) == "11"
         elif case == "DEF-06":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201

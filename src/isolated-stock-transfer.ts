@@ -23,7 +23,7 @@ function parse(o:Operation,allowContinuation=false){
  if(o.kind!=='transfer-stock'||!o.id.trim()||o.payload.physicalConfirmed!==true)throw Error('explicit transfer approval required');const p=o.payload,source=id(p.sourceId),target=id(p.targetId),stockId=id(p.stockItemId),partId=id(p.partId),quantity=decimal(p.quantity);
  if(source===target||quantity==='0')throw Error('invalid transfer scope');
  const before=sort([...scoped(p.expectedSource,source),...scoped(p.expectedTarget,target)]),item=before.find(x=>x.id===stockId);
- if(new Set(before.map(x=>x.id)).size!==before.length||before.some(x=>x.part!==partId)||!item||item.location!==source||item.allocated!=='0'||item.status!=='10'||!item.inStock||item.isBuilding||item.customer!==null||item.belongsTo!==null||item.consumedBy!==null||item.sales!==null||item.installed!=='0')throw Error('only reviewed unallocated ordinary stock can move');
+ if(new Set(before.map(x=>x.id)).size!==before.length||!item||item.part!==partId||item.location!==source||item.allocated!=='0'||item.status!=='10'||!item.inStock||item.isBuilding||item.customer!==null||item.belongsTo!==null||item.consumedBy!==null||item.sales!==null||item.installed!=='0')throw Error('only reviewed unallocated ordinary stock can move');
  const prior:{locationId:string;rows:Stock[]}[]=[];
  if(p.continuation!==undefined){
   if(p.linkedExpected!==undefined||p.expectedLinked!==undefined)throw Error('conflicting lineage modes');
