@@ -383,7 +383,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.get_by_label('A-L1-R1-C1 · 1 库位',exact=True).select_option('2')
             page.get_by_label('A-L1-R1-C1 · 2 库位',exact=True).select_option('3')
             page.get_by_role('button',name='读取库存并分配迁移').click()
-            page.get_by_role('heading',name='库存重新分配').wait_for()
+            page.get_by_role('heading', name='库存核对').wait_for()
+            page.get_by_text('无需库存迁移', exact=True).wait_for()
             assert not metadata_writes
             with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
                 page.get_by_role('button',name='读取基线并生成审核').click()
@@ -491,7 +492,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             expect(page.get_by_label('柜体根库位',exact=True)).to_have_value('4')
             expect(page.get_by_label('A-L1-R1-C1 · 1 库位',exact=True)).to_have_value('@new')
             page.get_by_role('button',name='读取库存并分配迁移').click()
-            page.get_by_role('heading',name='库存重新分配').wait_for()
+            page.get_by_role('heading', name='库存核对').wait_for()
+            page.get_by_text('无需库存迁移', exact=True).wait_for()
             for i in range(2):
                 with page.expect_response(lambda r:r.url==origin+'/api/v1/native/prepare' and r.request.method=='POST') as prep:
                     page.get_by_role('button',name='读取基线并生成审核' if i==0 else '读取并审核下一项').click()
