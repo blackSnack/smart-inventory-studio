@@ -19,6 +19,13 @@ CASES = ("READ-01", "AI-01", "STOCK-01", "DEF-06")
 
 def initial_state(api, case):
     legacy = api == 232
+    if case in ("GW-01", "GW-02", "GW-03", "ERR-01", "ERR-02", "ERR-03", "UPG-01", "VIS-01"):
+        state = initial_state(api, "DEF-06")
+        state["categories"] = state["categories"][:2]
+        if case == "ERR-03":
+            state["locations"].append({"pk": 4, "name": "A-03", "parent": 1,
+                                       "structural": False, "external": False})
+        return state
     if case == "DEF-06":
         lifecycle = {
             "supplier_part": None, "purchase_order": None, "sales_order": None,
