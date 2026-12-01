@@ -13,7 +13,7 @@ def capture_responsive_ai_screenshots(page):
     directory.mkdir(parents=True,exist_ok=True)
     original=page.viewport_size or {'width':1280,'height':720}
     try:
-        for width,height in ((390,844),(768,1024),(1280,900)):
+        for width,height in ((320,844),(375,844),(390,844),(430,844),(768,1024),(1024,900),(1280,900),(1440,900),(1920,1080)):
             page.set_viewport_size({'width':width,'height':height})
             page.wait_for_timeout(50)
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),f'horizontal overflow at {width}px'
