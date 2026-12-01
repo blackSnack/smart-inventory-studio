@@ -69,10 +69,10 @@ async function resolvePinned(url,resolve,signal){
   return answers[0];
 }
 
-const inventoryPaths=/^api\/(?:schema\/|user\/(?:me\/|roles\/)?|part\/(?:[1-9]\d{0,17}\/|category\/(?:parameters\/)?|parameter\/(?:template\/)?)?|parameter\/(?:template\/)?|company\/part\/(?:manufacturer\/)?|attachment\/|stock\/(?:location\/(?:[1-9]\d{0,17}\/(?:metadata\/)?)?|[1-9]\d{0,17}\/)?|metadata\/(?:stocklocation|stock\.stocklocation)\/[1-9]\d{0,17}\/)?$/;
+const inventoryPaths=/^api\/(?:schema\/|user\/(?:me\/|roles\/)?|part\/(?:[1-9]\d{0,17}\/|category\/(?:parameters\/)?|parameter\/(?:template\/)?)?|parameter\/(?:template\/)?|company\/(?:[1-9]\d{0,17}\/|part\/(?:manufacturer\/)?)?|attachment\/|stock\/(?:location\/(?:[1-9]\d{0,17}\/(?:metadata\/)?)?|[1-9]\d{0,17}\/)?|metadata\/(?:stocklocation|stock\.stocklocation)\/[1-9]\d{0,17}\/)?$/;
 // Native operations are a separate server-only capability; ordinary reads remain GET-only.
 const nativeDetail=/^api\/(?:(?:part\/category|(?:part\/)?parameter\/template)\/[1-9]\d{0,17}\/|stock\/(?:test\/|[1-9]\d{0,17}\/metadata\/)|metadata\/stockitem\/[1-9]\d{0,17}\/|note\/)$/;
-const nativePost=/^api\/(?:part\/|part\/category\/(?:parameters\/)?|(?:part\/)?parameter\/(?:template\/)?|attachment\/|stock\/(?:location\/|transfer\/|merge\/)?)$/;
+const nativePost=/^api\/(?:part\/|part\/category\/(?:parameters\/)?|(?:part\/)?parameter\/(?:template\/)?|company\/(?:|part\/(?:manufacturer\/)?)|attachment\/|stock\/(?:location\/|transfer\/|merge\/)?)$/;
 const nativePatch=/^api\/(?:(?:part\/)?parameter\/[1-9]\d{0,17}\/|stock\/location\/[1-9]\d{0,17}\/(?:metadata\/)?|metadata\/stocklocation\/[1-9]\d{0,17}\/)$/;
 function allowedNative(method,path){
   return method==='GET'?(inventoryPaths.test(path)||nativeDetail.test(path)):method==='POST'?nativePost.test(path):method==='PATCH'?nativePatch.test(path):false;
