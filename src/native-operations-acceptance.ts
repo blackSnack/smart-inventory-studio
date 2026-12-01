@@ -108,10 +108,11 @@ function stockRecord(raw:unknown,location:string){
 async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>{
  const read=new InvenTreeReadProvider(ctx.base,ctx.token,ctx.request);
  if(op.kind==='move-category'){
-  const [categories,parts]=await Promise.all([read.list('api/part/category/'),read.list('api/part/')]);
+  const [categories,parts,stock]=await Promise.all([read.list('api/part/category/'),read.list('api/part/'),read.list('api/stock/')]);
   const rows=categories.map(x=>{const r=obj(x);return {pk:id(r.pk),name:r.name,parent:r.parent===null?null:id(r.parent),structural:r.structural===true,description:r.description??''}});
   const partRows=parts.map(x=>{const r=obj(x);return {pk:id(r.pk),IPN:r.IPN??'',category:r.category===null?null:id(r.category)}});
-  return {rows:sortRows(rows),parts:sortRows(partRows)};
+  const stockRows=stock.map(x=>{const r=obj(x);return {pk:id(r.pk),part:id(r.part),location:id(r.location),quantity:String(r.quantity)}});
+  return {rows:sortRows(rows),parts:sortRows(partRows),stock:sortRows(stockRows)};
  }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
    const path=op.kind==='create-company'?'api/company/':op.kind==='create-manufacturer-part'?'api/company/part/manufacturer/':'api/company/part/';
@@ -153,7 +154,7 @@ function extraVerified(op:Operation,before:Extra,after:Extra,ack:unknown){
   const oldCategory=beforeCategories.find(r=>id(r.pk)===categoryId),newCategory=afterCategories.find(r=>id(r.pk)===categoryId);
   if(!oldCategory||!newCategory||oldCategory.parent!==expectedParentId||newCategory.parent!==newParentId||newCategory.name!==p.expectedName)return false;
   const oldRest={...oldCategory},newRest={...newCategory};delete oldRest.parent;delete newRest.parent;
-  return eq(oldRest,newRest)&&eq(beforeCategories.filter(r=>id(r.pk)!==categoryId),afterCategories.filter(r=>id(r.pk)!==categoryId))&&eq(beforeParts,afterParts);
+  return eq(oldRest,newRest)&&eq(beforeCategories.filter(r=>id(r.pk)!==categoryId),afterCategories.filter(r=>id(r.pk)!==categoryId))&&eq(beforeParts,afterParts)&&eq(before.stock??[],after.stock??[]);
  }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
    if(!a||!b)return false;const pk=id(obj(ack).id),created=b.find(r=>id(r.pk??r.id)===pk);
