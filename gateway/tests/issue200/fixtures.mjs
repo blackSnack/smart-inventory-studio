@@ -106,7 +106,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
   if(scenario==='CAB-01'||scenario==='CAB-05')paths['/api/stock/location/{id}/'].patch={};
-  let fault=null,dropTransferAck=scenario==='STOCK-09';
+  let fault=null,dropTransferAck=scenario==='STOCK-09'||scenario==='ERR-02',dropStockAck=scenario==='ERR-02',stockPostCount=0,rejectStockPostAt=scenario==='ERR-03'?2:0;
   const f=await listenFixture(t,(e,headers)=>{
     assert.equal(headers.authorization,'Token synthetic-issue200-inventory');
     const {path,method,query:q,body}=e;
@@ -121,8 +121,13 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(method==='POST'){
       assert.deepEqual(q,{});
       if(path==='/api/stock/'){
-        assert.deepEqual(body,{part:42,location:2,quantity:3});
-        const row=makeStock(Math.max(0,...stock.map(x=>x.pk))+1,2,3);stock.push(row);
+        stockPostCount++;
+        assert.deepEqual(Object.keys(body).sort(),['location','part','quantity']);
+        if(rejectStockPostAt&&stockPostCount===rejectStockPostAt)return [503,{private:'synthetic rejected stock write'}];
+        const row={...makeStock(Math.max(0,...stock.map(x=>x.pk))+1,Number(body.location),Number(body.quantity)),
+                   part:Number(body.part),location:Number(body.location)};
+        stock.push(row);
+        if(dropStockAck&&stockPostCount===1)return [500,{private:'synthetic lost stock acknowledgement'}];
         return [201,legacy?row:[row]];
       }
       if(path==='/api/stock/transfer/'){
@@ -210,7 +215,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path===metadata){exact({});return ok({metadata:metadataValue})}
     throw Error('undeclared inventory path '+path);
   });
-  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,parameters:[value,...parameters],attachments,manufacturerParts,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null}};
+  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,parameters:[value,...parameters],attachments,manufacturerParts,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null},get stockPostCount(){return stockPostCount}};
 }
 
 export async function aiFixture(t,scenario='default'){
