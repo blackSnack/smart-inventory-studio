@@ -153,7 +153,141 @@ def run_browser_case(ctx, case, api):
     final = deepcopy(initial)
     inventory_writes = sum(event["method"] != "GET" for event in upstream)
     ai_events = evidence.get("ai", [])
-    if case == "READ-01":
+    if case == "GW-01":
+        expected_gateway = [
+            ("GET", r"/api/v1/health", 200, "/api/v1/health"),
+            ("GET", r"/api/v1/setup/status", 200, "/api/v1/setup/status"),
+        ]
+        expected_upstream = [("GET", r"/api/", 200, "/api/")]
+        operation = {"setupCompleted": True, "tlsVerified": True}
+        response = {"healthStatus": 200, "setupStatus": 200}
+        ui = {"setupFormCompleted": True, "providersVisible": True}
+        journal = None
+        readback = {"inventoryWrites": 0}
+        side_effects = 0
+        if evidence.get("final") != initial:
+            raise AssertionError("Gateway health/setup changed inventory")
+    elif case == "GW-02":
+        expected_gateway = [
+            ("PUT", r"/api/v1/admin/connections/inventree", 200, "/api/v1/admin/connections/inventree"),
+            ("PUT", r"/api/v1/admin/connections/ai", 200, "/api/v1/admin/connections/ai"),
+            ("POST", r"/api/v1/admin/connections/inventree/test", 200, "/api/v1/admin/connections/inventree/test"),
+            ("POST", r"/api/v1/admin/connections/ai/test", 200, "/api/v1/admin/connections/ai/test"),
+        ]
+        expected_upstream = [
+            ("GET", r"/api/", 200, "/api/"),
+            ("GET", r"/api/user/me/", 200, "/api/user/me/"),
+        ]
+        operation = {"configuredProviders": ["inventree", "ai"]}
+        response = {"inventreeVerified": True, "aiVerified": True}
+        ui = {"inventreeReadOnly": True, "aiTextOnly": True}
+        journal = None
+        readback = {"inventoryWrites": 0}
+        side_effects = 0
+        if evidence.get("final") != initial:
+            raise AssertionError("connection configuration changed inventory")
+    elif case == "GW-03":
+        expected_gateway = [
+            ("POST", r"/api/v1/auth/logout", 200, "/api/v1/auth/logout"),
+            ("POST", r"/api/v1/auth/login", 401, "/api/v1/auth/login"),
+            ("POST", r"/api/v1/auth/login", 200, "/api/v1/auth/login"),
+        ]
+        expected_upstream = []
+        operation = {"authFlow": "logout-invalid-login-valid-login"}
+        response = {"invalidLoginStatus": 401, "validLoginStatus": 200}
+        ui = {"invalidLoginRejected": True, "validLoginRestored": True}
+        journal = None
+        readback = {"inventoryWrites": 0}
+        side_effects = 0
+        if evidence.get("final") != initial:
+            raise AssertionError("authentication flow changed inventory")
+    elif case == "ERR-01":
+        expected_gateway = [("POST", r"/api/v1/native/prepare", 502, "/api/v1/native/prepare")]
+        expected_upstream = [("GET", r"/api/stock/", 503, "/api/stock/")]
+        operation = {"kind": "receive-existing-part", "partId": 42, "quantity": 3}
+        response = evidence.get("response")
+        ui = {"errorVisible": True, "retryAvailable": True, "inventoryUnchanged": True}
+        journal = {"state": "not-created", "writeReserved": False}
+        readback = {"inventoryWrites": 0}
+        side_effects = 0
+        if evidence.get("final") != initial:
+            raise AssertionError("upstream read failure changed inventory")
+    elif case == "ERR-02":
+        expected_gateway = [
+            ("POST", r"/api/v1/native/prepare", 201, "/api/v1/native/prepare"),
+            ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
+            ("POST", r"/api/v1/native/[0-9a-f-]+/recover", 200, "/api/v1/native/:operation/recover"),
+        ]
+        expected_upstream = [("POST", r"/api/stock/transfer/", 0, "/api/stock/transfer/")]
+        operation = {"kind": "transfer-stock", "stockItemId": 9, "sourceId": 2,
+                     "targetId": 3, "quantity": 10, "lostAcknowledgement": True}
+        response = {"state": "unknown", "recoveryState": "unknown", "transferWrites": 1}
+        ui = {"recoveryAction": "仅重新读回", "noReplay": True}
+        journal = {"state": "unknown", "result": "unknown"}
+        final["stock"][0]["location"] = 3
+        readback = {"transferWrites": 1, "inventoryWrites": 1}
+        side_effects = 1
+        if evidence.get("final") != final:
+            raise AssertionError("lost acknowledgement recovery replayed or lost the transfer")
+    elif case == "ERR-03":
+        expected_gateway = [
+            ("POST", r"/api/v1/native-context/queue", 200, "/api/v1/native-context/queue"),
+            ("POST", r"/api/v1/native/prepare", 201, "/api/v1/native/prepare"),
+            ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
+            ("POST", r"/api/v1/native-context/queue", 200, "/api/v1/native-context/queue"),
+            ("POST", r"/api/v1/native/prepare", 201, "/api/v1/native/prepare"),
+            ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
+        ]
+        expected_upstream = [
+            ("POST", r"/api/stock/", 201, "/api/stock/"),
+            ("POST", r"/api/stock/", 503, "/api/stock/"),
+        ]
+        operation = {"kind": "batch-receipt", "items": 3,
+                     "allocations": [{"locationId": 2, "quantity": 1},
+                                     {"locationId": 3, "quantity": 2},
+                                     {"locationId": 4, "quantity": 3}]}
+        response = {"verifiedBeforeFailure": 1, "failedUpstreamStatus": 503, "remainingNotExecuted": 1}
+        ui = {"partialResultVisible": True, "remainingQueueStopped": True, "noReplay": True}
+        journal = [{"state": "verified", "result": "verified"}, {"state": "unknown", "result": "unknown"}]
+        final["stock"].append({**final["stock"][0], "pk": 10, "location": 2,
+                               "quantity": 1 if api == 232 else "1"})
+        readback = {"inventoryWrites": 1, "createdStockItems": 1}
+        side_effects = 2
+        if evidence.get("final") != final:
+            raise AssertionError("batch rejection executed more than the verified first receipt")
+    elif case == "UPG-01":
+        expected_gateway = [
+            ("POST", r"/api/v1/native/prepare", 201, "/api/v1/native/prepare"),
+            ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
+            ("GET", r"/api/v1/health", 200, "/api/v1/health"),
+        ]
+        expected_upstream = [
+            ("POST", r"/api/stock/", 201, "/api/stock/"),
+            ("GET", r"/api/stock/", 200, "/api/stock/"),
+        ]
+        operation = {"kind": "receive-existing-part", "partId": 42, "quantity": 3,
+                     "gatewayRestarted": True}
+        response = {"stateBeforeRestart": "verified", "stateAfterRestart": "verified"}
+        ui = {"preparedOperationRestored": True, "verifiedReadbackVisible": True}
+        journal = {"state": "verified", "result": "verified"}
+        final["stock"].append({**final["stock"][0], "pk": 10, "location": 2,
+                               "quantity": 3 if api == 232 else "3"})
+        readback = {"inventoryWrites": 1, "quantity": 13}
+        side_effects = 1
+        if evidence.get("final") != final:
+            raise AssertionError("Gateway restart lost or duplicated a verified receipt")
+    elif case == "VIS-01":
+        expected_gateway = [("GET", r"/api/v1/health", 200, "/api/v1/health")]
+        expected_upstream = []
+        operation = {"screenshots": ["mobile", "desktop"]}
+        response = evidence.get("response")
+        ui = {"mobileNoOverflow": True, "desktopNoOverflow": True, "workspaceVisible": True}
+        journal = None
+        readback = {"inventoryWrites": 0}
+        side_effects = 0
+        if evidence.get("final") != initial:
+            raise AssertionError("visual screenshot case changed inventory")
+    elif case == "READ-01":
         expected_gateway = [
             ("GET", r"/api/v1/parts", 200, "/api/v1/parts"),
             ("GET", r"/api/v1/parts/42", 200, "/api/v1/parts/42"),
