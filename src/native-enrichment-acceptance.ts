@@ -18,6 +18,7 @@ const id=(x:unknown):string=>{const s=typeof x==='number'&&Number.isSafeInteger(
 const str=(x:unknown,max=4000,empty=false):string=>{if(typeof x!=='string'||x.length>max||!empty&&!x.trim())throw Error('invalid enrichment text');return x};
 const url=(x:unknown)=>{const u=new URL(str(x));if(u.protocol!=='https:'||u.username||u.password)throw Error('invalid source URL');return u.href};
 const optionalUrl=(x:unknown):string|null=>x===null||x===undefined||x===''?null:url(x);
+const optionalText=(x:unknown,max:number):string=>x===null||x===undefined?'':str(x,max,true);
 function company(raw:unknown,expected:{id:string;name:string;role:'manufacturer'|'supplier'}){
  const r=obj(raw),flag=expected.role==='manufacturer'?'is_manufacturer':'is_supplier';
  if(id(r.pk)!==expected.id||r.name!==expected.name||r[flag]!==true||r.active!==true)throw Error('reviewed company identity or permission changed');
@@ -25,12 +26,12 @@ function company(raw:unknown,expected:{id:string;name:string;role:'manufacturer'
 }
 function manufacturerPart(raw:unknown,p:Extract<Input,{kind:'manufacturer-part'}>):ManufacturerPart{
  const r=obj(raw);if(id(r.part)!==p.partId||id(r.manufacturer)!==p.manufacturerId||r.MPN!==p.mpn)throw Error('manufacturer part scope changed');
- return {id:id(r.pk),partId:p.partId,manufacturerId:p.manufacturerId,mpn:str(r.MPN,100),link:optionalUrl(r.link),description:str(r.description,4000,true)};
+ return {id:id(r.pk),partId:p.partId,manufacturerId:p.manufacturerId,mpn:str(r.MPN,100),link:optionalUrl(r.link),description:optionalText(r.description,4000)};
 }
 function supplierPart(raw:unknown,p:Extract<Input,{kind:'supplier-part'}>):SupplierPart{
  const r=obj(raw),manufacturerPartId=r.manufacturer_part===null||r.manufacturer_part===undefined?null:id(r.manufacturer_part);
  if(id(r.part)!==p.partId||id(r.supplier)!==p.supplierId||r.SKU!==p.sku||manufacturerPartId!==p.manufacturerPartId)throw Error('supplier part scope changed');
- return {id:id(r.pk),partId:p.partId,supplierId:p.supplierId,sku:str(r.SKU,100),manufacturerPartId,link:optionalUrl(r.link),description:str(r.description,4000,true),packaging:str(r.packaging,1000,true)};
+ return {id:id(r.pk),partId:p.partId,supplierId:p.supplierId,sku:str(r.SKU,100),manufacturerPartId,link:optionalUrl(r.link),description:str(r.description,4000,true),packaging:optionalText(r.packaging,1000)};
 }
 const sha=async(s:string|Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof s==='string'?new TextEncoder().encode(s):new Uint8Array(s))),b=>b.toString(16).padStart(2,'0')).join('');
 export const nativeEnrichmentPreparationHash=(p:Prepared)=>sha(snapshotKey(p));
