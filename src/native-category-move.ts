@@ -56,7 +56,7 @@ export class NativeCategoryMoveTransport implements OperationTransport{
   if(target.structural!==true)throw Error('destination must be an explicit structural category');
   if(d.id===d.newParentId)throw Error('category cannot be its own parent');
   if(text(target.name,100)!==d.newParentName)throw Error('destination category identity changed');
-  const byId=new Map(categories.map(r=>[id(r.pk),r]));
+  const byId=new Map<string,Row>(categories.map(r=>[id(r.pk),r] as [string,Row]));
   let cursor:Row|undefined=target;const seen=new Set<string>();
   while(cursor){
    const current=id(cursor.pk);if(current===d.id)throw Error('category move would create a hierarchy cycle');
