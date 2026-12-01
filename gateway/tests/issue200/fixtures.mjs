@@ -91,7 +91,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   if(scenario==='STOCK-05')stock.splice(0,1,makeStock(9,2,5,'B3'),makeStock(10,2,7,'B4'));
   if(scenario==='STOCK-07')stock.splice(0,1,makeStock(9,2,4,'B1'),makeStock(10,3,6,'B2'));
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
-  const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false},{pk:3,name:'A-02',parent:1,structural:false,external:false}];
+  const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false},{pk:3,name:'A-02',parent:1,structural:false,external:false},...(scenario==='ERR-03'?[{pk:4,name:'A-03',parent:1,structural:false,external:false}]:[])];
   const categories=[{pk:1,name:'Root',parent:null,description:'',structural:true},{pk:11,name:'Resistors',parent:1,description:'',structural:false},...(['DEF-03','DEF-04','DEF-05','DEF-06','DEF-07'].includes(scenario)?[{pk:12,name:'Fixture components',parent:1,description:'',structural:false}]:[])];
   let metadataValue={unrelated:'preserve'};
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
