@@ -108,6 +108,19 @@ def run_browser_case(ctx, case, api):
     if evidence.get("caseId") != case or evidence.get("apiVersion") != api:
         raise AssertionError("targeted browser evidence identity mismatch")
     if proc.returncode != 0 or evidence.get("status") != "PASS":
+        failure = evidence.get("failure") if isinstance(evidence.get("failure"), dict) else {}
+        diagnostic = {
+            "caseId": case, "apiVersion": api, "returnCode": proc.returncode,
+            "status": evidence.get("status"), "errorType": failure.get("type"),
+            "sourceLines": failure.get("lines", []),
+            "gateway": [{"method": row.get("method"), "path": row.get("path"), "status": row.get("status")}
+                        for row in evidence.get("gateway", [])],
+            "upstream": [{"method": row.get("method"), "path": row.get("path"), "status": row.get("status")}
+                         for row in evidence.get("inventory", [])],
+        }
+        (ctx.artifacts / "browser-child-diagnostic.json").write_text(
+            json.dumps(diagnostic, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        ctx.browser_diagnostic(evidence)
         raise AssertionError("targeted real Gateway browser case failed")
     if screenshot.is_file():
         # The child process already wrote a masked synthetic failure screenshot.
