@@ -463,7 +463,8 @@ def _run_relations(ctx):
             {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
             {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
         ])
-    expected_gateway.append({"method": "POST", "path": "/api/v1/native/prepare", "status": 409})
+    expected_gateway.extend([{"method": "POST", "path": "/api/v1/native/prepare", "status": 409},
+                             {"method": "POST", "path": "/api/v1/native/prepare", "status": 409}])
     actual_gateway = [{"method": row["method"],
                        "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
                        "status": row["status"]} for row in gateway]
@@ -530,11 +531,11 @@ def _run_relations(ctx):
                "supplierParts": e["initial"]["supplierParts"], "stock": actual_stock_initial})
     ctx.equal("operation", {"kind": "category-migration-and-company-relations", "verifiedOperations": 6,
                             "movedCategoryId": 11, "newParentId": 13, "preservedPartId": 42,
-                            "duplicateAttemptStatus": 409}, e["operation"])
+                            "duplicateAttemptStatuses": [409, 409]}, e["operation"])
     ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes},
               {"gateway": actual_gateway, "upstream": writes})
-    ctx.equal("response", {"verifiedOperations": 6, "duplicateAttemptStatus": 409},
-              {k: e["response"][k] for k in ("verifiedOperations", "duplicateAttemptStatus")})
+    ctx.equal("response", {"verifiedOperations": 6, "duplicateAttemptStatuses": [409, 409]},
+              {k: e["response"][k] for k in ("verifiedOperations", "duplicateAttemptStatuses")})
     ctx.equal("state", {"categories": final_categories, "parts": final_parts, "companies": expected_companies,
                         "manufacturerParts": expected_manufacturer, "supplierParts": expected_supplier,
                         "stock": expected_stock},
@@ -548,7 +549,8 @@ def _run_relations(ctx):
     ctx.equal("ui", {"categoryCreated": True, "categoryMoved": True, "partCategoryReferencePreserved": True,
                      "manufacturerCreated": True, "supplierCreated": True,
                      "manufacturerPartReadback": True, "supplierPartReadback": True,
-                     "duplicateRejected": True, "duplicateWritePrevented": True}, e["ui"])
+                     "duplicateManufacturerPartRejected": True, "duplicateSupplierSkuRejected": True,
+                     "duplicateWritePrevented": True}, e["ui"])
     ctx.equal("side_effects", expected_writes, writes)
     _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes)
 
