@@ -355,6 +355,12 @@ def run_baseline(screenshot):
                         if line.startswith("CASE SUMMARY ")), None)
         if summary is not None:
             print("SHARED_SMOKE " + summary, flush=True)
+        if proc.returncode != 0:
+            last_error = next((line.strip() for line in reversed(proc.stderr.splitlines()) if line.strip()), "")
+            match = re.match(r"([A-Za-z_][A-Za-z0-9_]*)(?::|$)", last_error)
+            print("SHARED_SMOKE_EXIT_CODE=" + str(proc.returncode), flush=True)
+            if match:
+                print("SHARED_SMOKE_EXIT_ERROR_TYPE=" + match.group(1), flush=True)
         evidence = baseline_evidence(proc.stdout, proc.returncode)
         print("SHARED_SMOKE_CASES " + json.dumps(
             [{"case": row["case"], "status": row["status"]}
