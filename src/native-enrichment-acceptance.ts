@@ -37,11 +37,24 @@ export const nativeEnrichmentPreparationHash=(p:Prepared)=>sha(snapshotKey(p));
 const result=(status:'verified'|'unknown'|'blocked',reason:string)=>({status,reason,serverAuditRequired:true as const,productionWriteAllowed:false as const});
 function parse(raw:unknown):Input{
  const r=obj(raw),partId=id(r.partId),ipn=str(r.ipn,100);
- const expected=r.kind==='source'?['kind','partId','ipn','url','comment']:['kind','partId','ipn','templateId','templateName','units','value','evidence'];
- if(Object.keys(r).length!==expected.length||expected.some(k=>!Object.hasOwn(r,k)))throw Error('unexpected enrichment fields');
- if(r.kind==='source')return {kind:'source',partId,ipn,url:url(r.url),comment:str(r.comment,250)};
- if(r.kind!=='parameter'||!Array.isArray(r.evidence)||!r.evidence.length||r.evidence.length>20)throw Error('reviewed parameter evidence required');
- return {kind:'parameter',partId,ipn,templateId:id(r.templateId),templateName:str(r.templateName,100),units:str(r.units,100,true),value:str(r.value),evidence:r.evidence.map(x=>{const e=obj(x);return {url:url(e.url),locator:str(e.locator,1000)}})};
+ if(r.kind==='source'){
+  const expected=['kind','partId','ipn','url','comment'];if(Object.keys(r).length!==expected.length||expected.some(k=>!Object.hasOwn(r,k)))throw Error('unexpected enrichment fields');
+  return {kind:'source',partId,ipn,url:url(r.url),comment:str(r.comment,250)};
+ }
+ if(r.kind==='parameter'){
+  const expected=['kind','partId','ipn','templateId','templateName','units','value','evidence'];if(Object.keys(r).length!==expected.length||expected.some(k=>!Object.hasOwn(r,k)))throw Error('unexpected enrichment fields');
+  if(!Array.isArray(r.evidence)||!r.evidence.length||r.evidence.length>20)throw Error('reviewed parameter evidence required');
+  return {kind:'parameter',partId,ipn,templateId:id(r.templateId),templateName:str(r.templateName,100),units:str(r.units,100,true),value:str(r.value),evidence:r.evidence.map(x=>{const e=obj(x);if(Object.keys(e).length!==2||!Object.hasOwn(e,'url')||!Object.hasOwn(e,'locator'))throw Error('unexpected parameter evidence');return {url:url(e.url),locator:str(e.locator,1000)}})};
+ }
+ if(r.kind==='manufacturer-part'){
+  const expected=['kind','partId','ipn','manufacturerId','manufacturerName','mpn','link','description'];if(Object.keys(r).length!==expected.length||expected.some(k=>!Object.hasOwn(r,k)))throw Error('unexpected manufacturer part fields');
+  return {kind:'manufacturer-part',partId,ipn,manufacturerId:id(r.manufacturerId),manufacturerName:str(r.manufacturerName,200),mpn:str(r.mpn,100),link:optionalUrl(r.link),description:str(r.description,4000,true)};
+ }
+ if(r.kind==='supplier-part'){
+  const expected=['kind','partId','ipn','supplierId','supplierName','sku','manufacturerPartId','link','description','packaging'];if(Object.keys(r).length!==expected.length||expected.some(k=>!Object.hasOwn(r,k)))throw Error('unexpected supplier part fields');
+  return {kind:'supplier-part',partId,ipn,supplierId:id(r.supplierId),supplierName:str(r.supplierName,200),sku:str(r.sku,100),manufacturerPartId:r.manufacturerPartId===null?null:id(r.manufacturerPartId),link:optionalUrl(r.link),description:str(r.description,4000,true),packaging:str(r.packaging,1000,true)};
+ }
+ throw Error('unsupported enrichment kind');
 }
 function attachment(raw:unknown,partId:string):Attachment{
  const r=obj(raw);if(r.model_type!=='part'||id(r.model_id)!==partId)throw Error('attachment scope changed');
