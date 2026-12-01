@@ -93,3 +93,12 @@ test('provider rejects invalid configuration and fixed-host transport rejects pr
   const dnsFailure=createLcscTransport({resolve:async()=>{throw Error('private diagnostic')}});
   await assert.rejects(dnsFailure('search/product',{keyword:'fixture'},undefined),e=>e.code==='LCSC_NETWORK'&&!e.message.includes('private diagnostic'));
 });
+
+test('fixed-host LCSC DNS resolution is included in timeout and cancellation',async()=>{
+  const stalled=createLcscTransport({resolve:()=>new Promise(()=>{}),timeoutMs:100});
+  await assert.rejects(stalled('search/product',{keyword:'fixture'}),e=>e.code==='LCSC_TIMEOUT'&&e.status===504);
+  const controller=new AbortController();
+  const pending=stalled('search/product',{keyword:'fixture'},controller.signal);
+  controller.abort();
+  await assert.rejects(pending,e=>e.code==='LCSC_CANCELLED'&&e.status===499);
+});
