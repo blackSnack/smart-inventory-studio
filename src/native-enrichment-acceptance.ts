@@ -175,7 +175,6 @@ export class NativeEnrichmentAcceptance{
    const target=await this.target(p.kind,false);matchesPreparedApi(target.api,prepared);const api=target.api;if(target.digest!==prepared.schemaSha256)return result('unknown','schema changed');
    const fresh=await this.current(p,api);
    if(!ack?.stockId&&(p.kind==='manufacturer-part'||p.kind==='supplier-part')&&b.kind===p.kind&&fresh.kind===p.kind){
-    const same=(a:ManufacturerPart|SupplierPart,b:ManufacturerPart|SupplierPart)=>snapshotKey(a)===snapshotKey(b);
     const candidates=fresh.rows.filter(row=>{
      if(b.rows.some(old=>old.id===row.id))return false;
      if(p.kind==='manufacturer-part')return (row as ManufacturerPart).manufacturerId===p.manufacturerId&&(row as ManufacturerPart).mpn===p.mpn&&(row as ManufacturerPart).link===p.link&&(row as ManufacturerPart).description===p.description;
