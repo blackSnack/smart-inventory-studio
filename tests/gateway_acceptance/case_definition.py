@@ -361,8 +361,16 @@ def _run_single_part(ctx):
     ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes},
               {"gateway": actual_gateway, "upstream": writes})
     ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
-    ctx.equal("state", {"parts": part_projection, "stock": stock_projection},
-              {"parts": part_projection, "stock": stock_projection})
+    expected_new_part = {"pk": 43, "IPN": "DEF05-NEW", "name": "Synthetic new partial Part",
+                          "description": "Created only after exact IPN absence review",
+                          "category": 12, "units": "pcs", "active": True, "virtual": False,
+                          "trackable": False, "is_template": False, "assembly": False, "component": True}
+    expected_new_stock = {"pk": 10, "part": 43, "location": 3, "quantity": "4"}
+    actual_new_part = {key: part_projection[-1][key] for key in expected_new_part}
+    actual_new_stock = stock_projection[-1]
+    ctx.equal("state", {"newPart": expected_new_part, "newStock": expected_new_stock},
+              {"newPart": actual_new_part, "newStock": actual_new_stock})
+    ctx.equal("readback", {"newPart": expected_new_part, "newStock": expected_new_stock}, e["readback"])
     ctx.equal("ui", {"duplicateIpnRejected": True, "duplicateWritePrevented": True,
                      "newPartCreated": True, "partIdBoundToReceipt": True,
                      "receiptReadback": True, "singleNewPart": True}, e["ui"])
@@ -409,7 +417,9 @@ def _run_multi_location_receipt(ctx):
                                   {"pk": 11, "part": 42, "location": 3, "quantity": "7"}]},
               {"initialStock": initial_stock, "added": added})
     ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
-    ctx.equal("readback", {"stock": e["final"]["stock"]}, e["readback"])
+    expected_added = [{"pk": 10, "part": 42, "location": 2, "quantity": "3"},
+                      {"pk": 11, "part": 42, "location": 3, "quantity": "7"}]
+    ctx.equal("readback", {"addedStock": expected_added}, e["readback"])
     ctx.equal("ui", {"missingLocationRejected": True, "sumMismatchRejected": True,
                      "perItemApproval": True, "twoLocationsReadBack": True,
                      "totalQuantityPreserved": True}, e["ui"])
