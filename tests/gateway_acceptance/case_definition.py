@@ -411,13 +411,13 @@ def _run_multi_location_receipt(ctx):
               {"gateway": actual_gateway, "upstream": writes})
     ctx.equal("response", {"verifiedOperations": 2},
               {"verifiedOperations": e["response"]["verifiedOperations"]})
-    ctx.equal("state", {"initialStock": initial_stock,
-                        "added": [{"pk": 10, "part": 42, "location": 2, "quantity": "3"},
-                                  {"pk": 11, "part": 42, "location": 3, "quantity": "7"}]},
-              {"initialStock": initial_stock, "added": added})
-    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
+    expected_initial = [{"pk": 9, "part": 42, "location": 2, "quantity": "10"}]
     expected_added = [{"pk": 10, "part": 42, "location": 2, "quantity": "3"},
                       {"pk": 11, "part": 42, "location": 3, "quantity": "7"}]
+    ctx.equal("initial", expected_initial, initial_stock)
+    ctx.equal("state", {"initialStock": expected_initial, "added": expected_added},
+              {"initialStock": initial_stock, "added": added})
+    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
     ctx.equal("readback", {"addedStock": expected_added}, e["readback"])
     ctx.equal("ui", {"missingLocationRejected": True, "sumMismatchRejected": True,
                      "perItemApproval": True, "twoLocationsReadBack": True,
