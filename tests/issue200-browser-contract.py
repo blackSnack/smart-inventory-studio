@@ -904,13 +904,28 @@ def run_case(chromium, api, case):
                 (9, 3, "5"), (10, 3, "7")]
         elif case == "STOCK-07":
             assert not writes and after["state"] == before["state"]
-        elif case == "STOCK-09":
+        elif case in ("STOCK-09", "ERR-02"):
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/stock/transfer/" and writes[0]["status"] is None
             assert writes[0]["body"]["location"] == 3
             assert len(after["state"]["stock"]) == 1
             assert after["state"]["stock"][0]["location"] == 3
             assert str(after["state"]["stock"][0]["quantity"]) == "10"
+        elif case == "ERR-03":
+            assert len(writes) == 2
+            assert [x["path"] for x in writes] == ["/api/stock/", "/api/stock/"]
+            assert [x["status"] for x in writes] == [201, 503]
+            assert after["state"]["stock"] == before["state"]["stock"] + [
+                {**before["state"]["stock"][0], "pk": 10, "location": 2,
+                 "quantity": 1 if api == 232 else "1"}]
+        elif case == "UPG-01":
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["path"] == "/api/stock/" and writes[0]["status"] == 201
+            assert after["state"]["stock"] == before["state"]["stock"] + [
+                {**before["state"]["stock"][0], "pk": 10, "location": 2,
+                 "quantity": 3 if api == 232 else "3"}]
+        elif case in ("GW-01", "GW-02", "GW-03", "ERR-01", "VIS-01"):
+            assert not writes and after["state"] == before["state"]
         elif case == "STOCK-08":
             assert not writes
             row = next(x for x in after["state"]["stock"] if x["pk"] == 9)
