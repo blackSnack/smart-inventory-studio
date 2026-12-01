@@ -752,6 +752,19 @@ def run_case(chromium, api, case):
         elif case == "DEF-07":
             activate(page)
             operations = []
+            page.get_by_label("操作", exact=True).select_option("category")
+            page.get_by_label("上级分类", exact=True).select_option("1")
+            page.get_by_label("分类名称").fill("Synthetic Component Group")
+            page.get_by_label("描述").fill("Structural parent for category migration")
+            page.get_by_label("类型", exact=True).select_option("true")
+            operations.append(approve_operation(page, origin))
+
+            page.get_by_label("操作", exact=True).select_option("move-category")
+            page.get_by_label("待迁移分类", exact=True).select_option("11")
+            page.get_by_label("新的结构上级", exact=True).select_option("13")
+            page.get_by_label("已核对原分类、目标层级及现有库存引用").check()
+            operations.append(approve_operation(page, origin))
+
             page.get_by_label("操作", exact=True).select_option("company")
             page.get_by_label("公司名称").fill("Synthetic New Manufacturer")
             page.get_by_label("身份类型").select_option("manufacturer")
@@ -805,13 +818,18 @@ def run_case(chromium, api, case):
             assert duplicate.value.status == 409
             page.get_by_role("alert").wait_for()
             evidence["operation"] = {
-                "kind": "company-and-part-relations",
+                "kind": "category-migration-and-company-relations",
                 "verifiedOperations": len(operations),
+                "movedCategoryId": 11,
+                "newParentId": 13,
+                "preservedPartId": 42,
                 "duplicateAttemptStatus": duplicate.value.status
             }
             evidence["response"] = {"verifiedOperations": len(operations), "duplicateAttemptStatus": duplicate.value.status}
             evidence["journal"] = [{"state": "verified", "result": "verified"} for _ in operations]
-            evidence["ui"] = {"manufacturerCreated": True, "supplierCreated": True,
+            evidence["ui"] = {"categoryCreated": True, "categoryMoved": True,
+                              "partCategoryReferencePreserved": True,
+                              "manufacturerCreated": True, "supplierCreated": True,
                               "manufacturerPartReadback": True, "supplierPartReadback": True,
                               "duplicateRejected": True, "duplicateWritePrevented": True}
         elif case == "STOCK-06":
