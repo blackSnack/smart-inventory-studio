@@ -84,7 +84,7 @@ export class NativeCompanyRelationsTransport implements OperationTransport{
   if(role==='supplier'&&found.is_supplier!==true)throw Error('selected company is not a supplier');
   return found;
  }
- private async part(partId:string){const row=obj(await this.read.detail('api/part/'+partId+'/'));if(id(row.pk)!==partId)throw Error('Part identity changed');return row}
+ private async part(partId:string){const rows=(await this.read.list('api/part/')).map(obj),row=rows.find(r=>id(r.pk)===partId);if(!row)throw Error('Part identity not found');if(row.purchaseable===false)throw Error('Part is not purchaseable');return row}
  async send(operation:Operation){
   const op=structuredClone(operation),d=parse(op);
   if(!await this.evidence.claim(op))throw Error('company relation already attempted; observe only');
