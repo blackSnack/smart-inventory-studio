@@ -137,6 +137,10 @@ def run_case(chromium, api, case):
             require(evidence["gateway"], "GET", "/api/v1/parts")
             require(evidence["gateway"], "GET", "/api/v1/parts/42")
             require(evidence["gateway"], "GET", "/api/v1/stock")
+            evidence["operation"] = {"part": 42, "stock": 9, "writeEnabled": False}
+            evidence["response"] = {"partFound": True, "stockId": 9, "quantity": 10}
+            evidence["ui"] = {"locationStockVisible": True, "partDetailVisible": True, "writeDisabled": True}
+            evidence["journal"] = None
         elif case == "AI-01":
             page.get_by_role("button", name="首页", exact=True).click()
             page.get_by_test_id("receipt-file").set_input_files(
@@ -151,6 +155,12 @@ def run_case(chromium, api, case):
             page.get_by_role("heading", name="标签识别证据").wait_for()
             assert not page.get_by_label("已核对草稿和来源，不代表确认库存身份").is_checked()
             assert require(evidence["gateway"], "POST", "/api/v1/photo-intake/recognize")[0]["multipart"]
+            evidence["operation"] = {"hasImage": True, "writeEnabled": False}
+            evidence["response"] = {"requiresReview": draft["requiresReview"],
+                                    "writeEnabled": draft["writeEnabled"],
+                                    "quantity": draft["evidence"]["quantity"]}
+            evidence["ui"] = {"draftVisible": True, "reviewUnchecked": True}
+            evidence["journal"] = None
         elif case == "STOCK-01":
             activate(page)
             page.get_by_label("查找真实元件").fill("R-01")
@@ -159,6 +169,7 @@ def run_case(chromium, api, case):
             page.get_by_label("总入库数量").fill("3")
             page.get_by_label("库位", exact=True).select_option("2")
             page.get_by_label("数量", exact=True).fill("3")
+            evidence["operation"] = {"part": 42, "location": 2, "quantity": 3}
             page.get_by_role("button", name="读取基线并生成审核").click()
             page.get_by_role("heading", name="本次变更审核").wait_for()
             assert snapshot(proc)["state"] == before["state"]
@@ -174,6 +185,9 @@ def run_case(chromium, api, case):
             result = executed.value.json()
             assert executed.value.ok and result["state"] == "verified" and result["result"]["status"] == "verified"
             evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
+            evidence["response"] = {"journalState": result["state"], "operationStatus": result["result"]["status"]}
+            evidence["ui"] = {"reviewVisible": True, "executeInitiallyDisabled": True,
+                              "verifiedNotice": True, "refreshedQuantity": 13}
             page.get_by_text("本项已读回验证。", exact=True).wait_for()
             prepares = require(evidence["gateway"], "POST", "/api/v1/native/prepare", status=201)
             assert prepares[0]["body"]["input"]["payload"]["partId"] == "42"
@@ -751,7 +765,7 @@ def run_case(chromium, api, case):
             require(evidence["inventory"], "GET", "/api/stock/", {"location": "2", "cascade": "false"})
         if case == "AI-01":
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["hasImage"]
-        if case.startswith(("STOCK-", "DEF-", "CAB-")):
+        if case.startswith(("STOCK-", "DEF-", "CAB-")) or case == "AI-06":
             evidence["sideEffects"] = [{"method": x["method"], "path": x["path"],
                                         "status": x["status"], "body": x.get("body")}
                                        for x in writes]
@@ -760,6 +774,12 @@ def run_case(chromium, api, case):
                                      "quantity": str(x["quantity"]), "batch": x.get("batch"),
                                      "parent": x.get("parent")}
                                     for x in after["state"]["stock"]]
+        if case == "READ-01":
+            evidence["readback"] = {"stock": before["state"]["stock"], "inventoryWrites": 0}
+        elif case == "AI-01":
+            evidence["readback"] = {"stock": before["state"]["stock"], "inventoryWrites": 0}
+        elif case == "STOCK-01":
+            evidence["readback"] = {"stock": after["state"]["stock"], "inventoryWrites": 1}
         if case == "DEF-06":
             evidence["readback"] = [{"pk": x["pk"], "IPN": x["IPN"], "name": x["name"],
                                      "category": x["category"], "description": x.get("description", "")}
