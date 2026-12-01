@@ -297,7 +297,7 @@ def run_case(chromium, api, case):
             evidence["response"] = {"mobile": mobile, "desktop": desktop}
             evidence["ui"] = {"mobileNoOverflow": mobile["scrollWidth"] <= mobile["clientWidth"] + 1,
                               "desktopNoOverflow": desktop["scrollWidth"] <= desktop["clientWidth"] + 1,
-                              "workspaceVisible": page.get_by_role("heading", name="本地 Gateway", exact=True).count() == 1}
+                              "workspaceVisible": page.get_by_role("button", name="读取基线并生成审核").is_visible()}
             evidence["journal"] = None
         elif case == "READ-01":
             page.get_by_role("button", name="仓储", exact=True).click()
@@ -593,7 +593,7 @@ def run_case(chromium, api, case):
             page.get_by_text("操作被阻止，未通过读回校验。", exact=True).wait_for()
             assert page.get_by_text("本项已读回验证。", exact=True).count() == 0
             evidence["ui"] = {"state": "blocked", "error": "操作被阻止，未通过读回校验。"}
-        elif case in ("STOCK-09", "ERR-02"):
+        elif case == "STOCK-09":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
             page.get_by_role("button", name="仓储", exact=True).click()
@@ -948,7 +948,7 @@ def run_case(chromium, api, case):
             require(evidence["inventory"], "GET", "/api/stock/", {"location": "2", "cascade": "false"})
         if case == "AI-01":
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["hasImage"]
-        if case.startswith(("STOCK-", "DEF-", "CAB-")) or case == "AI-06":
+        if case.startswith(("STOCK-", "DEF-", "CAB-", "ERR-")) or case in ("AI-06", "UPG-01"):
             evidence["sideEffects"] = [{"method": x["method"], "path": x["path"],
                                         "status": x["status"], "body": x.get("body")}
                                        for x in writes]
@@ -957,6 +957,29 @@ def run_case(chromium, api, case):
                                      "quantity": str(x["quantity"]), "batch": x.get("batch"),
                                      "parent": x.get("parent")}
                                     for x in after["state"]["stock"]]
+        if case in ("GW-01", "GW-02", "GW-03", "VIS-01"):
+            evidence["readback"] = {"inventoryWrites": 0}
+        elif case == "ERR-01":
+            evidence["readback"] = {"inventoryWrites": 0}
+        elif case == "ERR-02":
+            transfer_writes = sum(1 for event in after["inventory"]
+                                  if event.get("method") == "POST" and event.get("path") == "/api/stock/transfer/")
+            inventory_writes = sum(1 for event in after["inventory"]
+                                   if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                                   and event.get("applied") is True)
+            evidence["readback"] = {"transferWrites": transfer_writes, "inventoryWrites": inventory_writes}
+        elif case == "ERR-03":
+            inventory_writes = sum(1 for event in after["inventory"]
+                                   if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                                   and event.get("applied") is True)
+            evidence["readback"] = {"inventoryWrites": inventory_writes,
+                                    "createdStockItems": len(after["state"]["stock"]) - len(before["state"]["stock"])}
+        elif case == "UPG-01":
+            inventory_writes = sum(1 for event in after["inventory"]
+                                   if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                                   and event.get("applied") is True)
+            quantity = sum(int(str(row["quantity"])) for row in after["state"]["stock"] if row["part"] == 42)
+            evidence["readback"] = {"inventoryWrites": inventory_writes, "quantity": quantity}
         if case == "READ-01":
             evidence["readback"] = {"stock": before["state"]["stock"], "inventoryWrites": 0}
         elif case == "AI-01":
