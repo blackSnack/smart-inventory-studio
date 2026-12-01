@@ -221,7 +221,7 @@ export class GatewayStore {
       VALUES('lcsc','https://ips.lcsc.com/rest/wmsc2agent/',?,?,?,0)
       ON CONFLICT(provider) DO UPDATE SET base_url=excluded.base_url,model=excluded.model,
       secret_ciphertext=excluded.secret_ciphertext,updated_at=excluded.updated_at,allow_private_http=0`)
-      .run(apiKey.trim(),encrypt(this.key,apiSecret),Date.now());
+      .run('',encrypt(this.key,JSON.stringify({apiKey:apiKey.trim(),apiSecret})),Date.now());
   }
 
   deleteConnection(provider) {
@@ -248,7 +248,11 @@ export class GatewayStore {
     const secret=decrypt(this.key,row.secret_ciphertext);
     const allowInsecureHttpOnPrivateNetwork=row.allow_private_http===1;
     const baseUrl=normalizeUpstreamBase(row.base_url,allowInsecureHttpOnPrivateNetwork);
-    if(provider==='lcsc')return {baseUrl,apiKey:row.model,apiSecret:secret,allowInsecureHttpOnPrivateNetwork:false};
+    if(provider==='lcsc'){
+      let credentials;try{credentials=JSON.parse(secret)}catch{throw Error('encrypted LCSC credentials are corrupt')}
+      if(!credentials||typeof credentials.apiKey!=='string'||typeof credentials.apiSecret!=='string')throw Error('encrypted LCSC credentials are corrupt');
+      return {baseUrl,apiKey:credentials.apiKey,apiSecret:credentials.apiSecret,allowInsecureHttpOnPrivateNetwork:false};
+    }
     return provider==='inventree'?{baseUrl,token:secret,allowInsecureHttpOnPrivateNetwork}:{baseUrl,model:row.model,apiKey:secret,allowInsecureHttpOnPrivateNetwork};
   }
 
