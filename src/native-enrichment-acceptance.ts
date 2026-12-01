@@ -6,15 +6,32 @@ import {snapshotKey} from './approved-snapshot.js';
 import {nativeApiVersion,parameterPath,parameterFilters,parameterOwner,matchesPreparedApi,type NativeApiVersion} from './native-api-version.js';
 import type {NativeReceiptEvidence} from './native-receipt-acceptance.js';
 type Evidence={url:string;locator:string};
-type Input={kind:'source';partId:string;ipn:string;url:string;comment:string}|{kind:'parameter';partId:string;ipn:string;templateId:string;templateName:string;units:string;value:string;evidence:Evidence[]};
+type Input={kind:'source';partId:string;ipn:string;url:string;comment:string}|{kind:'parameter';partId:string;ipn:string;templateId:string;templateName:string;units:string;value:string;evidence:Evidence[]}|{kind:'manufacturer-part';partId:string;ipn:string;manufacturerId:string;manufacturerName:string;mpn:string;link:string|null;description:string}|{kind:'supplier-part';partId:string;ipn:string;supplierId:string;supplierName:string;sku:string;manufacturerPartId:string|null;link:string|null;description:string;packaging:string};
 type Attachment={id:string;link:string|null;comment:string;attachment:string|null};
 type Value={id:string;value:string;note:string|null};
-type Baseline={kind:'source';rows:Attachment[]}|{kind:'parameter';before:Value|null};
+type ManufacturerPart={id:string;partId:string;manufacturerId:string;mpn:string;link:string|null;description:string};
+type SupplierPart={id:string;partId:string;supplierId:string;sku:string;manufacturerPartId:string|null;link:string|null;description:string;packaging:string};
+type Baseline={kind:'source';rows:Attachment[]}|{kind:'parameter';before:Value|null}|{kind:'manufacturer-part';rows:ManufacturerPart[]}|{kind:'supplier-part';rows:SupplierPart[]};
 type Prepared={kind:'native-enrichment';base:string;instanceId:string;schemaSha256:string;apiVersion?:232;input:Input;baseline:Baseline;executionAllowed:false};
 const obj=(x:unknown):Record<string,unknown>=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('invalid enrichment record');return x as Record<string,unknown>};
 const id=(x:unknown):string=>{const s=typeof x==='number'&&Number.isSafeInteger(x)?String(x):x;if(typeof s!=='string'||!(/^[1-9][0-9]{0,15}$/).test(s)||!Number.isSafeInteger(Number(s)))throw Error('invalid native ID');return s};
 const str=(x:unknown,max=4000,empty=false):string=>{if(typeof x!=='string'||x.length>max||!empty&&!x.trim())throw Error('invalid enrichment text');return x};
 const url=(x:unknown)=>{const u=new URL(str(x));if(u.protocol!=='https:'||u.username||u.password)throw Error('invalid source URL');return u.href};
+const optionalUrl=(x:unknown):string|null=>x===null||x===''?null:url(x);
+function company(raw:unknown,expected:{id:string;name:string;role:'manufacturer'|'supplier'}){
+ const r=obj(raw),flag=expected.role==='manufacturer'?'is_manufacturer':'is_supplier';
+ if(id(r.pk)!==expected.id||r.name!==expected.name||r[flag]!==true||r.active!==true)throw Error('reviewed company identity or permission changed');
+ return r;
+}
+function manufacturerPart(raw:unknown,p:Extract<Input,{kind:'manufacturer-part'}>):ManufacturerPart{
+ const r=obj(raw);if(id(r.part)!==p.partId||id(r.manufacturer)!==p.manufacturerId||r.MPN!==p.mpn)throw Error('manufacturer part scope changed');
+ return {id:id(r.pk),partId:p.partId,manufacturerId:p.manufacturerId,mpn:str(r.MPN,100),link:optionalUrl(r.link),description:str(r.description,4000,true)};
+}
+function supplierPart(raw:unknown,p:Extract<Input,{kind:'supplier-part'}>):SupplierPart{
+ const r=obj(raw),manufacturerPartId=r.manufacturer_part===null||r.manufacturer_part===undefined?null:id(r.manufacturer_part);
+ if(id(r.part)!==p.partId||id(r.supplier)!==p.supplierId||r.SKU!==p.sku||manufacturerPartId!==p.manufacturerPartId)throw Error('supplier part scope changed');
+ return {id:id(r.pk),partId:p.partId,supplierId:p.supplierId,sku:str(r.SKU,100),manufacturerPartId,link:optionalUrl(r.link),description:str(r.description,4000,true),packaging:str(r.packaging,1000,true)};
+}
 const sha=async(s:string|Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof s==='string'?new TextEncoder().encode(s):new Uint8Array(s))),b=>b.toString(16).padStart(2,'0')).join('');
 export const nativeEnrichmentPreparationHash=(p:Prepared)=>sha(snapshotKey(p));
 const result=(status:'verified'|'unknown'|'blocked',reason:string)=>({status,reason,serverAuditRequired:true as const,productionWriteAllowed:false as const});
