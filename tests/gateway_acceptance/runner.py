@@ -14,6 +14,10 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+# Case adapters import `runner`; keep one module identity when invoked as a script.
+if __name__ == "__main__":
+    sys.modules.setdefault("runner", sys.modules[__name__])
+
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = (232, 570)
 MODULES = {"GW": 3, "READ": 3, "STOCK": 9, "DEF": 7, "CAB": 7,
@@ -347,7 +351,15 @@ def run_baseline(screenshot):
         proc = subprocess.run([sys.executable, str(ROOT / "tests/gateway-browser-smoke.py")],
                               cwd=ROOT, capture_output=True, text=True, timeout=600,
                               env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot)})
-        return baseline_evidence(proc.stdout, proc.returncode)
+        summary = next((line for line in proc.stdout.splitlines()
+                        if line.startswith("CASE SUMMARY ")), None)
+        if summary is not None:
+            print("SHARED_SMOKE " + summary, flush=True)
+        evidence = baseline_evidence(proc.stdout, proc.returncode)
+        print("SHARED_SMOKE_CASES " + json.dumps(
+            [{"case": row["case"], "status": row["status"]}
+             for row in evidence["cases"]], separators=(",", ":")), flush=True)
+        return evidence
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
 
