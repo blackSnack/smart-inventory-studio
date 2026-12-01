@@ -669,6 +669,47 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert not any(x['location'] in (4,5) for x in stocks)
             case_evidence.finish(gateway=[PREPARE,EXECUTE],upstream=[('POST','/api/stock/location/'),('PATCH',METADATA_PATH.format(id=4)),('GET',METADATA_PATH.format(id=4))],inventory_writes=3)
             ai_receipt_slices(page,origin,ai_overrides,identity_fixture,parts,locations,stocks,writes,definition_writes,activate,templates,relations,parameters,attachments,enrichment_writes,categories,association_writes,API_VERSION)
+            # AI-07: official LCSC API through the actual Gateway HTTPS session; upstream is a test-only provider seam.
+            ai07_before=(len(writes),len(transfers),len(definition_writes),len(enrichment_writes),len(association_writes),len(location_writes),len(attachments))
+            case_evidence.begin('AI-07')
+            page.get_by_role('button',name='首页',exact=True).click()
+            page.get_by_test_id('receipt-file').set_input_files({'name':'synthetic.png','mimeType':'image/png','buffer':label_png()})
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/photo-intake/recognize' and r.request.method=='POST') as recognized:
+                page.get_by_role('button',name='发送照片并获取草稿').click()
+            assert recognized.value.ok,recognized.value.text()
+            page.get_by_role('button',name='设置',exact=True).click()
+            lcsc_panel=page.get_by_role('heading',name='LCSC 官方 API',exact=True).locator('..').locator('..')
+            lcsc_panel.get_by_role('button',name='测试连接').click()
+            lcsc_panel.get_by_text('官方 API 连接通过',exact=True).wait_for()
+            page.get_by_role('button',name='首页',exact=True).click()
+            for label in ['元件名称','制造商','MPN','供应商','SKU','元件分类']:
+                page.get_by_role('button',name='确认 '+label,exact=True).click()
+            page.get_by_label('LCSC 或制造商型号',exact=True).fill('FIX-10K')
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/suppliers/lcsc/search' and r.request.method=='POST') as searched_lcsc:
+                page.get_by_role('button',name='搜索 LCSC',exact=True).click()
+            assert searched_lcsc.value.ok,searched_lcsc.value.text()
+            page.get_by_text('C123456 · FIX-10K',exact=True).wait_for()
+            with page.expect_response(lambda r:r.url==origin+'/api/v1/suppliers/lcsc/products/C123456' and r.request.method=='GET') as detailed_lcsc:
+                page.get_by_role('button',name='读取详情并核对',exact=True).click()
+            assert detailed_lcsc.value.ok,detailed_lcsc.value.text()
+            page.get_by_text('Synthetic LCSC capacitor',exact=True).wait_for()
+            page.get_by_role('button',name='只填入草稿空白字段',exact=True).click()
+            assert page.get_by_label('供应商',exact=True).input_value()=='Fixture Supplier'
+            assert page.get_by_label('SKU',exact=True).input_value()=='SKU-10K'
+            assert page.get_by_label('制造商',exact=True).input_value()=='Fixture Maker'
+            assert page.get_by_label('MPN',exact=True).input_value()=='FIX-10K'
+            assert page.get_by_label('Datasheet 链接',exact=True).input_value()=='https://datasheet.lcsc.com/synthetic-fixture.pdf'
+            assert page.get_by_label('产品图片链接',exact=True).input_value()=='https://assets.lcsc.com/images/lcsc/900x900/synthetic-fixture.jpg'
+            assert page.get_by_role('button',name='确认 Datasheet 链接',exact=True).is_visible()
+            assert page.get_by_role('button',name='确认 产品图片链接',exact=True).is_visible()
+            assert page.get_by_role('button',name='确认 来源链接',exact=True).is_visible()
+            assert page.get_by_role('button',name='核对已有库存',exact=True).is_disabled()
+            lcsc_rows=[json.loads(line) for line in lcsc_evidence.read_text().splitlines() if line.strip()]
+            assert [x['path'] for x in lcsc_rows]==['/rest/wmsc2agent/search/product','/rest/wmsc2agent/search/product','/rest/wmsc2agent/product/info/C123456'],lcsc_rows
+            assert [x.get('keyword') for x in lcsc_rows if 'keyword' in x]==['C000000','FIX-10K'],lcsc_rows
+            for event in lcsc_rows:case_evidence.upstream_response(event['method'],event['path'],event['status'])
+            assert ai07_before==(len(writes),len(transfers),len(definition_writes),len(enrichment_writes),len(association_writes),len(location_writes),len(attachments))
+            case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize'),('POST','/api/v1/admin/connections/lcsc/test'),('POST','/api/v1/suppliers/lcsc/search'),('GET','/api/v1/suppliers/lcsc/products/C123456')],upstream=[('POST','/v1/chat/completions'),('GET','/rest/wmsc2agent/search/product'),('GET','/rest/wmsc2agent/search/product'),('GET','/rest/wmsc2agent/product/info/C123456')],inventory_writes=0)
             assert page.evaluate("!Object.values(localStorage).some(v=>v.includes('synthetic-native')||v.includes('synthetic-agent'))")
             assert not off_origin,off_origin
             assert not errors,errors
