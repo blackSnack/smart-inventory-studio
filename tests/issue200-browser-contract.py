@@ -813,25 +813,41 @@ def run_case(chromium, api, case):
             page.get_by_label("描述").fill("Synthetic manufacturer part")
             page.get_by_label("已核对制造商身份、MPN 与来源").check()
             with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
-                                      and r.request.method == "POST") as duplicate:
+                                      and r.request.method == "POST") as duplicate_mpn:
                 page.get_by_role("button", name="读取基线并生成审核").click()
-            assert duplicate.value.status == 409
+            assert duplicate_mpn.value.status == 409
             page.get_by_role("alert").wait_for()
+            page.get_by_role("button", name="取消未发送的剩余项").click()
+
+            select_part_and_company("supplier-part", "供应商", 4)
+            page.get_by_label("供应商 SKU").fill("SYN-SKU-42")
+            page.get_by_label("供应商料号来源 HTTPS").fill("https://supplier.example/SYN-SKU-42")
+            page.get_by_label("描述").fill("Synthetic supplier part")
+            page.get_by_label("已核对供应商身份、SKU 与来源").check()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as duplicate_sku:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert duplicate_sku.value.status == 409
+            page.get_by_role("alert").wait_for()
+            page.get_by_role("button", name="取消未发送的剩余项").click()
+
             evidence["operation"] = {
                 "kind": "category-migration-and-company-relations",
                 "verifiedOperations": len(operations),
                 "movedCategoryId": 11,
                 "newParentId": 13,
                 "preservedPartId": 42,
-                "duplicateAttemptStatus": duplicate.value.status
+                "duplicateAttemptStatuses": [duplicate_mpn.value.status, duplicate_sku.value.status]
             }
-            evidence["response"] = {"verifiedOperations": len(operations), "duplicateAttemptStatus": duplicate.value.status}
+            evidence["response"] = {"verifiedOperations": len(operations),
+                                    "duplicateAttemptStatuses": [duplicate_mpn.value.status, duplicate_sku.value.status]}
             evidence["journal"] = [{"state": "verified", "result": "verified"} for _ in operations]
             evidence["ui"] = {"categoryCreated": True, "categoryMoved": True,
                               "partCategoryReferencePreserved": True,
                               "manufacturerCreated": True, "supplierCreated": True,
                               "manufacturerPartReadback": True, "supplierPartReadback": True,
-                              "duplicateRejected": True, "duplicateWritePrevented": True}
+                              "duplicateManufacturerPartRejected": True, "duplicateSupplierSkuRejected": True,
+                              "duplicateWritePrevented": True}
         elif case == "STOCK-06":
             activate(page)
             search = page.get_by_label("查找真实元件")
