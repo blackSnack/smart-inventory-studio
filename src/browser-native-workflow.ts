@@ -23,13 +23,17 @@ type Part=Awaited<ReturnType<NativePartCreateAcceptance['prepare']>>;
 type Enrichment=Awaited<ReturnType<NativeEnrichmentAcceptance['prepare']>>;
 type Operations=Awaited<ReturnType<NativeOperationsAcceptance['prepare']>>;
 export type NativeWorkInput={id:string;kind:'receive-existing-part';payload:{partId:string;locationId:string;quantity:number;expectedIpn?:string}}|{id:string;kind:'create-part';payload:unknown}|{id:string;kind:'enrichment';payload:unknown;expectedBefore?:unknown;photoMapping?:{categoryId:string;categoryKey:string;fieldKey?:string}}|{id:string;kind:'operation';payload:Operation};
-export type NativeQueueItem=NativeWorkInput|NativeLayoutQueueItem|{id:string;kind:'after-part-create';createId:string;ipn:string;locationId:string;quantity:number}|{id:string;kind:'after-part-enrichment';createId:string;ipn:string;categoryId:string;categoryKey:string;fieldKey?:string;payload:Record<string,unknown>};
+export type NativeQueueItem=NativeWorkInput|NativeLayoutQueueItem|{id:string;kind:'after-part-create';createId:string;ipn:string;locationId:string;quantity:number}|{id:string;kind:'after-part-operation';createId:string;ipn:string;operation:{kind:'create-manufacturer-part'|'create-supplier-part';payload:Record<string,unknown>}}|{id:string;kind:'after-part-enrichment';createId:string;ipn:string;categoryId:string;categoryKey:string;fieldKey?:string;payload:Record<string,unknown>};
 export async function resolveNativeQueueItem(item:NativeQueueItem,scope:string,store:Pick<BrowserWorkStore,'get'>):Promise<NativeWorkInput>{
  if(item.kind==='cabinet-transfer'||item.kind==='cabinet-finalize')throw Error('native layout resolver required');
- if(item.kind!=='after-part-create'&&item.kind!=='after-part-enrichment')return structuredClone(item);
+ if(item.kind!=='after-part-create'&&item.kind!=='after-part-operation'&&item.kind!=='after-part-enrichment')return structuredClone(item);
  const row=await store.get(scope,item.createId);
  if(!row||row.state!=='verified'||row.preparation.scope!==scope||row.preparation.input.kind!=='create-part'||obj(row.preparation.input.payload).ipn!==item.ipn||!row.ackBinding)throw Error('new Part has not been verified');
  if(item.kind==='after-part-enrichment'){if(obj(row.preparation.input.payload).categoryId!==item.categoryId)throw Error('created category mismatch');return {id:item.id,kind:'enrichment',payload:{...item.payload,partId:validId(obj(row.ack).stockId),ipn:item.ipn},photoMapping:{categoryId:item.categoryId,categoryKey:item.categoryKey,...(item.fieldKey?{fieldKey:item.fieldKey}:{})}}}
+ if(item.kind==='after-part-operation'){
+  if(!['create-manufacturer-part','create-supplier-part'].includes(item.operation.kind)||Object.hasOwn(item.operation.payload,'partId'))throw Error('invalid post-create relation operation');
+  return {id:item.id,kind:'operation',payload:{id:item.id,kind:item.operation.kind,payload:{...item.operation.payload,partId:validId(obj(row.ack).stockId)}}};
+ }
  return {id:item.id,kind:'receive-existing-part',payload:{partId:validId(obj(row.ack).stockId),locationId:item.locationId,quantity:item.quantity,expectedIpn:item.ipn}};
 }
 type NativePrepared={kind:'receive-existing-part';value:Receipt}|{kind:'create-part';value:Part}|{kind:'enrichment';value:Enrichment}|{kind:'operation';value:Operations};
@@ -84,9 +88,9 @@ export class BrowserNativeWorkflow{
   const schemaSha256=await sha(s.bytes);assertNativeTarget(this.production,actorId,schemaSha256);
   this.api=api;return {target:{actorId,schemaSha256,...(api===232?{apiVersion:232 as const}:{})},version:api===232?'0.16.7':'1.7.4',apiVersion:api,contract,writeEnabled:false as const};
  }
- async listChoices(kind:'categories'|'templates'|'locations'|'stock',locationId?:string){
+ async listChoices(kind:'categories'|'templates'|'locations'|'stock'|'manufacturers'|'suppliers',locationId?:string){
   const read=new InvenTreeReadProvider(this.base.href,this.token,this.request);
-  switch(kind){case 'categories':return read.list('api/part/category/');case 'templates':{const rows=await read.list(parameterPath(this.api??570)+'template/',this.api===232?{}:{for_model:'part.part'});return this.api===232?rows.map(raw=>{const r=obj(raw);if(typeof r.checkbox!=='boolean'||typeof r.choices!=='string')throw Error('invalid legacy template');return {...r,model_type:'part.part',enabled:true,selectionlist:null}}):rows}case 'locations':return read.getLocations();case 'stock':return readNativeStockByLocation(read,validId(locationId),this.api===232)}
+  switch(kind){case 'categories':return read.list('api/part/category/');case 'templates':{const rows=await read.list(parameterPath(this.api??570)+'template/',this.api===232?{}:{for_model:'part.part'});return this.api===232?rows.map(raw=>{const r=obj(raw);if(typeof r.checkbox!=='boolean'||typeof r.choices!=='string')throw Error('invalid legacy template');return {...r,model_type:'part.part',enabled:true,selectionlist:null}}):rows}case 'locations':return read.getLocations();case 'stock':return readNativeStockByLocation(read,validId(locationId),this.api===232);case 'manufacturers':return (await read.list('api/company/')).filter(raw=>obj(raw).is_manufacturer===true);case 'suppliers':return (await read.list('api/company/')).filter(raw=>obj(raw).is_supplier===true)}
  }
  async resolveQueueItem(item:NativeQueueItem,store:Pick<BrowserWorkStore,'get'>){if(item.kind==='cabinet-transfer'||item.kind==='cabinet-finalize')return resolveNativeLayoutItem(item,this.scope,store,item.kind==='cabinet-finalize'?nativeLocationTree(await this.listChoices('locations')):undefined);return resolveNativeQueueItem(item,this.scope,store)}
  async photoFields(draft:PhotoDraft,categoryId:string){const s=await (await InvenTreeAssociationReader.open(this.base.href,this.token,this.request)).readCandidate(this.scope);return photoInheritanceFields(this.catalog,draft,categoryId,s)}
