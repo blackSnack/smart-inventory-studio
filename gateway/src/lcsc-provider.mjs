@@ -65,6 +65,16 @@ export function lcscSignature({apiKey,apiSecret,nonce,timestamp}){
   const source='key='+apiKey+'&nonce='+nonce+'&secret='+apiSecret+'&timestamp='+timestamp;
   return createHash('sha1').update(source,'utf8').digest('hex');
 }
+async function abortable(pending,signal){
+  let onAbort;
+  try{
+    return await Promise.race([pending,new Promise((_,reject)=>{
+      onAbort=()=>reject(fail(signal.reason?.name==='TimeoutError'?'LCSC_TIMEOUT':'LCSC_CANCELLED','LCSC request interrupted',signal.reason?.name==='TimeoutError'?504:499));
+      signal.addEventListener('abort',onAbort,{once:true});
+      if(signal.aborted)onAbort();
+    })]);
+  }finally{if(onAbort)signal.removeEventListener('abort',onAbort)}
+}
 async function resolvePinned(resolve){
   let answers;
   try{answers=await resolve(HOST,{all:true,verbatim:true})}catch{throw fail('LCSC_NETWORK','LCSC name resolution failed')}
@@ -83,7 +93,8 @@ export function createLcscTransport({resolve=dnsLookup,timeoutMs=20000,maxRespon
     }
     const deadline=AbortSignal.timeout(timeoutMs),active=signal?AbortSignal.any([signal,deadline]):deadline;
     if(active.aborted)throw fail(active.reason?.name==='TimeoutError'?'LCSC_TIMEOUT':'LCSC_CANCELLED','LCSC request interrupted',active.reason?.name==='TimeoutError'?504:499);
-    const pinned=await resolvePinned(resolve);
+    const pinned=await abortable(resolvePinned(resolve),active);
+    if(active.aborted)throw fail(active.reason?.name==='TimeoutError'?'LCSC_TIMEOUT':'LCSC_CANCELLED','LCSC request interrupted',active.reason?.name==='TimeoutError'?504:499);
     return await new Promise((resolveResponse,reject)=>{
       const req=httpsRequest(url,{method:'GET',headers:{Accept:'application/json'},agent:false,signal:active,rejectUnauthorized:true,minVersion:'TLSv1.2',
         lookup(_host,options,callback){if(options?.all)callback(null,[pinned]);else callback(null,pinned.address,pinned.family)}
