@@ -773,12 +773,7 @@ def run_case(chromium, api, case):
             page.get_by_role("alert").wait_for()
             evidence["operation"] = {
                 "kind": "company-and-part-relations",
-                "operations": [
-                    {"kind": "create-company", "role": "manufacturer", "name": "Synthetic New Manufacturer"},
-                    {"kind": "create-company", "role": "supplier", "name": "Synthetic New Supplier"},
-                    {"kind": "create-manufacturer-part", "partId": 42, "manufacturerId": 3, "mpn": "SYN-MPN-42"},
-                    {"kind": "create-supplier-part", "partId": 42, "supplierId": 4, "sku": "SYN-SKU-42"}
-                ],
+                "verifiedOperations": len(operations),
                 "duplicateAttemptStatus": duplicate.value.status
             }
             evidence["response"] = {"verifiedOperations": len(operations), "duplicateAttemptStatus": duplicate.value.status}
@@ -1131,9 +1126,15 @@ def run_case(chromium, api, case):
         if case == "DEF-01":
             evidence["readback"] = after["state"]["categories"]
         if case == "DEF-07":
-            evidence["readback"] = {"companies": after["state"]["companies"],
-                                    "manufacturerParts": after["state"]["manufacturerParts"],
-                                    "supplierParts": after["state"]["supplierParts"]}
+            evidence["readback"] = {
+                "companies": after["state"]["companies"],
+                "manufacturerParts": [{"pk": x["pk"], "part": x["part"], "manufacturer": x["manufacturer"],
+                                       "MPN": x["MPN"], "link": x["link"], "description": x["description"]}
+                                      for x in after["state"]["manufacturerParts"]],
+                "supplierParts": [{"pk": x["pk"], "part": x["part"], "supplier": x["supplier"],
+                                   "SKU": x["SKU"], "link": x["link"], "description": x["description"]}
+                                  for x in after["state"]["supplierParts"]]
+            }
         if case == "DEF-04":
             evidence["readback"] = after["state"]["relations"]
         if case == "DEF-02":
