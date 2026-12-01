@@ -31,11 +31,13 @@ async function baselineInventoryFixture(t,api){
   const metadata=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
   const stock=[{pk:9,part:42,location:2,quantity:legacy?10:'10',batch:null,serial:null,status:10}];
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
+  const companies=[{pk:1,name:'Fixture Manufacturer',currency:'USD',is_manufacturer:true,is_supplier:false,website:'https://manufacturer.example',description:''},{pk:2,name:'Fixture Supplier',currency:'USD',is_manufacturer:false,is_supplier:true,website:'https://supplier.example',description:''}];
+  const supplierParts=[];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false}];
   const categories=[{pk:11,name:'Resistors',parent:null}];
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
-  const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
+  const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};
   let fault=null;
   const f=await listenFixture(t,(e,headers)=>{
@@ -102,7 +104,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
-  paths['/api/part/category/'].post={};paths['/api/part/category/{id}/']={get:{}};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
+  paths['/api/part/category/'].post={};paths['/api/part/category/{id}/']={get:{}};paths['/api/company/'].post={};paths['/api/company/part/manufacturer/'].post={};paths['/api/company/part/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
   paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
   if(scenario==='CAB-01'||scenario==='CAB-05')paths['/api/stock/location/{id}/'].patch={};
@@ -153,6 +155,9 @@ export async function inventoryFixture(t,api,scenario='default'){
         return [201,body];
       }
       if(path==='/api/part/category/parameters/'){const row={pk:20,category:body.category,[legacy?'parameter_template':'template']:body[legacy?'parameter_template':'template'],default_value:body.default_value};relations.push(row);return [201,row]}
+      if(path==='/api/company/'){assert.deepEqual(Object.keys(body).sort(),['currency','description','is_manufacturer','is_supplier','name','website']);assert.ok(/^[A-Z]{3}$/.test(body.currency));assert.ok(typeof body.name==='string'&&body.name.trim());assert.ok(body.website.startsWith('https://'));assert.equal(companies.some(x=>x.name.toLowerCase()===body.name.toLowerCase()),false);const row={pk:Math.max(0,...companies.map(x=>x.pk))+1,...body};companies.push(row);return [201,row]}
+      if(path==='/api/company/part/manufacturer/'){assert.deepEqual(Object.keys(body).sort(),['MPN','description','link','manufacturer','part']);assert.ok(parts.some(x=>x.pk===body.part));const company=companies.find(x=>x.pk===body.manufacturer&&x.is_manufacturer);assert.ok(company);assert.ok(body.MPN&&body.link.startsWith('https://'));assert.equal(manufacturerParts.some(x=>x.part===body.part&&x.manufacturer===body.manufacturer&&x.MPN===body.MPN),false);const row={pk:Math.max(0,...manufacturerParts.map(x=>x.pk))+1,...body,manufacturer_detail:{pk:company.pk,name:company.name}};manufacturerParts.push(row);return [201,row]}
+      if(path==='/api/company/part/'){assert.ok(Object.keys(body).every(k=>['part','supplier','SKU','link','description','manufacturer_part','packaging','pack_quantity'].includes(k)));assert.ok(['part','supplier','SKU','link','description'].every(k=>Object.hasOwn(body,k)));assert.ok(parts.some(x=>x.pk===body.part));const company=companies.find(x=>x.pk===body.supplier&&x.is_supplier);assert.ok(company);assert.ok(body.SKU&&body.link.startsWith('https://'));assert.equal(supplierParts.some(x=>x.part===body.part&&x.supplier===body.supplier&&x.SKU===body.SKU),false);const row={pk:Math.max(0,...supplierParts.map(x=>x.pk))+1,...body,manufacturer_part:body.manufacturer_part??null,packaging:body.packaging??'',pack_quantity:body.pack_quantity??1,supplier_detail:{pk:company.pk,name:company.name}};supplierParts.push(row);return [201,row]}
       if(path==='/api/part/category/'){const row={pk:Math.max(...categories.map(x=>x.pk))+1,...body,structural:false};categories.push(row);return [201,row]}
       if(path===parameter+'template/'){const row={pk:Math.max(...templates.map(x=>x.pk))+1,...body};templates.push(row);return [201,row]}
       if(path===parameter){const row={pk:20,...body,note:legacy?null:''};parameters.push(row);return [201,row]}
@@ -187,8 +192,9 @@ export async function inventoryFixture(t,api,scenario='default'){
       if(q.template!==undefined)assert.ok(templates.some(p=>String(p.pk)===q.template));
       const rows=[value,...parameters];return ok(rows.filter(x=>(!q[idKey]||String(x[idKey])===q[idKey])&&(!q.template||String(x.template)===String(q.template))));
     }
-    if(path==='/api/company/part/manufacturer/'){exact({part:'42',manufacturer_detail:'true'});return ok(manufacturerParts)}
-    if(path==='/api/company/part/'){exact({part:'42',supplier_detail:'true'});return ok([])}
+    if(path==='/api/company/'){exact({});return ok(companies)}
+    if(path==='/api/company/part/manufacturer/'){if(Object.keys(q).length===0)return ok(manufacturerParts);exact({part:'42',manufacturer_detail:'true'});return ok(manufacturerParts.filter(x=>String(x.part)==='42'))}
+    if(path==='/api/company/part/'){if(Object.keys(q).length===0)return ok(supplierParts);exact({part:'42',supplier_detail:'true'});return ok(supplierParts.filter(x=>String(x.part)==='42'))}
     if(path==='/api/attachment/'){
       if(scenario==='STOCK-04'&&q.model_type==='stockitem'){
         exact({model_type:'stockitem',model_id:q.model_id});assert.ok(stock.some(x=>String(x.pk)===q.model_id));return ok([]);
@@ -214,7 +220,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path===metadata){exact({});return ok({metadata:metadataValue})}
     throw Error('undeclared inventory path '+path);
   });
-  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,parameters:[value,...parameters],attachments,manufacturerParts,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null}};
+  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,parameters:[value,...parameters],attachments,companies,manufacturerParts,supplierParts,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null}};
 }
 
 export async function aiFixture(t,scenario='default'){
