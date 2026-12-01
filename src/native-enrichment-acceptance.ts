@@ -98,10 +98,24 @@ export class NativeEnrichmentAcceptance{
    const rows=(await this.read.list('api/attachment/',{model_type:'part',model_id:p.partId})).map(x=>attachment(x,p.partId)).sort((a,b)=>a.id.localeCompare(b.id));
    if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('duplicate attachment ID');return {kind:'source',rows};
   }
-  const t=obj((await this.call(parameterPath(api)+'template/'+p.templateId+'/')).data);
-  if(id(t.pk)!==p.templateId||(api===570&&(t.model_type!=='part.part'||t.enabled!==true||t.selectionlist!==null))||t.name!==p.templateName||t.units!==p.units||t.checkbox!==false||t.choices!=='')throw Error('template changed or unsupported');
-  const rows=(await this.read.list(parameterPath(api),{...parameterFilters(api,p.partId),template:p.templateId})).map(x=>parameter(x,p,api));
-  if(rows.length>1)throw Error('duplicate parameter records');return {kind:'parameter',before:rows[0]??null};
+  if(p.kind==='parameter'){
+   const t=obj((await this.call(parameterPath(api)+'template/'+p.templateId+'/')).data);
+   if(id(t.pk)!==p.templateId||(api===570&&(t.model_type!=='part.part'||t.enabled!==true||t.selectionlist!==null))||t.name!==p.templateName||t.units!==p.units||t.checkbox!==false||t.choices!=='')throw Error('template changed or unsupported');
+   const rows=(await this.read.list(parameterPath(api),{...parameterFilters(api,p.partId),template:p.templateId})).map(x=>parameter(x,p,api));
+   if(rows.length>1)throw Error('duplicate parameter records');return {kind:'parameter',before:rows[0]??null};
+  }
+  if(p.kind==='manufacturer-part'){
+   const c=obj((await this.call('api/company/'+p.manufacturerId+'/')).data);company(c,{id:p.manufacturerId,name:p.manufacturerName,role:'manufacturer'});
+   const rows=(await this.read.list('api/company/part/manufacturer/',{part:p.partId})).map(x=>manufacturerPart(x,p)).sort((a,b)=>a.id.localeCompare(b.id));
+   if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('duplicate manufacturer part ID');return {kind:'manufacturer-part',rows};
+  }
+  const c=obj((await this.call('api/company/'+p.supplierId+'/')).data);company(c,{id:p.supplierId,name:p.supplierName,role:'supplier'});
+  if(p.manufacturerPartId){
+   const parts=await this.read.list('api/company/part/manufacturer/',{part:p.partId});
+   if(!parts.some(x=>id(obj(x).pk)===p.manufacturerPartId))throw Error('selected manufacturer part does not belong to the reviewed Part');
+  }
+  const rows=(await this.read.list('api/company/part/',{part:p.partId})).map(x=>supplierPart(x,p)).sort((a,b)=>a.id.localeCompare(b.id));
+  if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('duplicate supplier part ID');return {kind:'supplier-part',rows};
  }
  private eligible(input:Input,b:Baseline){
   if(input.kind==='source'&&b.kind==='source'){if(b.rows.some(r=>sameUrl(r,input.url)))throw Error('source already exists');return}
