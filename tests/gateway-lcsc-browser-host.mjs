@@ -16,7 +16,9 @@ const product=code=>({
   datasheetUrl:'https://datasheet.lcsc.com/synthetic-fixture.pdf'
 });
 const config=await loadConfig(configPath);
-const server=await createGateway(config,{lcscProviderFactory:()=>({
+const server=await createGateway(config,{lcscProviderFactory:connection=>{
+  if(connection.apiKey!=='synthetic-lcsc-key'||connection.apiSecret!=='synthetic-lcsc-secret')throw new Error('synthetic LCSC credentials were not read from encrypted Gateway storage');
+  return {
   async search(keyword){
     record('GET','/rest/wmsc2agent/search/product',200,keyword);
     return [product('C123456')];
@@ -29,7 +31,8 @@ const server=await createGateway(config,{lcscProviderFactory:()=>({
     record('GET','/rest/wmsc2agent/search/product',200,'C000000');
     return {provider:'lcsc',verified:'lcsc-api',writeEnabled:false};
   }
-})});
+  };
+}});
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,config.host,resolve)});
 function stop(){server.closeAllConnections();server.close(()=>process.exit(0))}
 process.once('SIGTERM',stop);process.once('SIGINT',stop);
