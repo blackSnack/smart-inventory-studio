@@ -153,6 +153,16 @@ export class NativeEnrichmentAcceptance{
     const created=parameter(data.data,p,api);
     if(created.value!==p.value||b.before&&(created.id!==b.before.id||created.note!==b.before.note)||!b.before&&created.note!==(api===232?null:''))throw Error('parameter acknowledgement mismatch');
     pk=created.id;
+   }else if(p.kind==='manufacturer-part'&&b.kind==='manufacturer-part'){
+    const body={part:Number(p.partId),manufacturer:Number(p.manufacturerId),MPN:p.mpn,link:p.link,description:p.description};
+    const created=manufacturerPart((await this.call('api/company/part/manufacturer/','POST',body)).data,p);
+    if(created.link!==p.link||created.description!==p.description||b.rows.some(r=>r.id===created.id))throw Error('manufacturer part acknowledgement mismatch');
+    pk=created.id;
+   }else if(p.kind==='supplier-part'&&b.kind==='supplier-part'){
+    const body={part:Number(p.partId),supplier:Number(p.supplierId),SKU:p.sku,description:p.description,packaging:p.packaging,...(p.manufacturerPartId?{manufacturer_part:Number(p.manufacturerPartId)}:{}),...(p.link?{link:p.link}:{})};
+    const created=supplierPart((await this.call('api/company/part/','POST',body)).data,p);
+    if(created.link!==p.link||created.description!==p.description||created.packaging!==p.packaging||b.rows.some(r=>r.id===created.id))throw Error('supplier part acknowledgement mismatch');
+    pk=created.id;
    }else throw Error('baseline mismatch');
    await evidence.acknowledge(binding,pk);
   }catch{return result('unknown','no durable correlated acknowledgement; never resend')}
