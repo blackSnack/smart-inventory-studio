@@ -23,8 +23,11 @@ def _run(ctx, case, api):
         ctx.equal("journal", {"state": "unknown", "result": "unknown"}, evidence["journal"])
         ctx.equal("readback", {"transferWrites": 1, "inventoryWrites": 1}, evidence["readback"])
     else:
-        ctx.equal("operation", {"kind": "batch-receipt", "items": 3}, evidence["operation"])
-        ctx.equal("response", {"verifiedBeforeFailure": 1, "failedStatus": 502, "remainingNotExecuted": 1}, evidence["response"])
+        ctx.equal("operation", {"kind": "batch-receipt", "items": 3,
+                                "allocations": [{"locationId": 2, "quantity": 1},
+                                                {"locationId": 3, "quantity": 2},
+                                                {"locationId": 4, "quantity": 3}]}, evidence["operation"])
+        ctx.equal("response", {"verifiedBeforeFailure": 1, "failedUpstreamStatus": 503, "remainingNotExecuted": 1}, evidence["response"])
         ctx.equal("ui", {"partialResultVisible": True, "remainingQueueStopped": True, "noReplay": True}, evidence["ui"])
-        ctx.equal("journal", [{"state": "verified"}, {"state": "failed"}], evidence["journal"])
+        ctx.equal("journal", [{"state": "verified", "result": "verified"}, {"state": "unknown", "result": "unknown"}], evidence["journal"])
         ctx.equal("readback", {"inventoryWrites": 1, "createdStockItems": 1}, evidence["readback"])
