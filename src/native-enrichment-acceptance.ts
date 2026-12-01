@@ -120,6 +120,8 @@ export class NativeEnrichmentAcceptance{
  private eligible(input:Input,b:Baseline){
   if(input.kind==='source'&&b.kind==='source'){if(b.rows.some(r=>sameUrl(r,input.url)))throw Error('source already exists');return}
   if(input.kind==='parameter'&&b.kind==='parameter'){if(b.before?.value.trim())throw Error('known parameter cannot be overwritten');return}
+  if(input.kind==='manufacturer-part'&&b.kind==='manufacturer-part'){if(b.rows.some(r=>r.manufacturerId===input.manufacturerId&&r.mpn===input.mpn))throw Error('manufacturer part relation already exists');return}
+  if(input.kind==='supplier-part'&&b.kind==='supplier-part'){if(b.rows.some(r=>r.supplierId===input.supplierId&&r.sku===input.sku))throw Error('supplier part relation already exists');return}
   throw Error('baseline kind mismatch');
  }
  async prepare(instanceId:string,raw:unknown):Promise<Prepared>{
