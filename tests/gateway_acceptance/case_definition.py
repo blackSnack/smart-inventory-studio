@@ -342,12 +342,11 @@ def _run_single_part(ctx):
                        "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
                        "status": row["status"]} for row in gateway]
     parts = e["final"]["parts"]
-    part_projection = [{"pk": row["pk"], "IPN": row["IPN"], "name": row["name"],
-                        "description": row["description"], "category": row["category"],
-                        "units": row["units"], "active": row["active"], "virtual": row["virtual"],
-                        "trackable": row["trackable"], "is_template": row["is_template"],
-                        "assembly": row["assembly"], "component": row["component"]}
-                       for row in parts]
+    part_projection = {"pk": parts[-1]["pk"], "IPN": parts[-1]["IPN"], "name": parts[-1]["name"],
+                       "description": parts[-1]["description"], "category": parts[-1]["category"],
+                       "units": parts[-1]["units"], "active": parts[-1]["active"], "virtual": parts[-1]["virtual"],
+                       "trackable": parts[-1]["trackable"], "is_template": parts[-1]["is_template"],
+                       "assembly": parts[-1]["assembly"], "component": parts[-1]["component"]}
     stock_projection = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
                          "quantity": str(row["quantity"])} for row in e["final"]["stock"]]
     assert len(e["initial"]["parts"]) == 1 and len(e["initial"]["stock"]) == 1
@@ -366,7 +365,7 @@ def _run_single_part(ctx):
                           "category": 12, "units": "pcs", "active": True, "virtual": False,
                           "trackable": False, "is_template": False, "assembly": False, "component": True}
     expected_new_stock = {"pk": 10, "part": 43, "location": 3, "quantity": "4"}
-    actual_new_part = {key: part_projection[-1][key] for key in expected_new_part}
+    actual_new_part = {key: part_projection[key] for key in expected_new_part}
     actual_new_stock = stock_projection[-1]
     ctx.equal("state", {"newPart": expected_new_part, "newStock": expected_new_stock},
               {"newPart": actual_new_part, "newStock": actual_new_stock})
