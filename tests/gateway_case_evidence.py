@@ -6,14 +6,12 @@ import re
 from collections import Counter
 from urllib.parse import urlparse
 
-CASE_IDS = (
-    'AI-07',
-)
+CASE_IDS = ()
 
 BASELINE_CASES = (
     "GW-01", "READ-01", "AI-01", "STOCK-01", "DEF-01", "DEF-02",
     "DEF-03", "STOCK-02", "STOCK-03", "CAB-01", "STOCK-04",
-    "STOCK-05", "CAB-02",
+    "STOCK-05", "CAB-02", "AI-07",
 )
 PREPARE = ("POST", r"/api/v1/native/prepare")
 EXECUTE = ("POST", r"/api/v1/native/[^/]+/execute")
