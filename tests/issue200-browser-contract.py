@@ -1139,33 +1139,47 @@ def run_case(chromium, api, case):
             assert [(x["part"], x["location"], x["quantity"]) for x in added] == [(42, 2, 3), (42, 3, 7)]
             assert sum(x["quantity"] for x in added) == 10
         elif case == "DEF-07":
-            assert len(writes) == 4 and all(x["method"] == "POST" and x["status"] == 201 for x in writes)
-            assert [x["path"] for x in writes] == [
-                "/api/company/", "/api/company/",
-                "/api/company/part/manufacturer/", "/api/company/part/"
+            assert len(writes) == 6
+            assert [(x["method"], x["path"], x["status"]) for x in writes] == [
+                ("POST", "/api/part/category/", 201),
+                ("PATCH", "/api/part/category/11/", 200),
+                ("POST", "/api/company/", 201),
+                ("POST", "/api/company/", 201),
+                ("POST", "/api/company/part/manufacturer/", 201),
+                ("POST", "/api/company/part/", 201)
             ]
             assert writes[0]["body"] == {
+                "name": "Synthetic Component Group", "parent": 1,
+                "description": "Structural parent for category migration", "structural": True
+            }
+            assert writes[1]["body"] == {"parent": 13}
+            assert writes[2]["body"] == {
                 "name": "Synthetic New Manufacturer", "currency": "USD",
                 "is_manufacturer": True, "is_supplier": False,
                 "website": "https://manufacturer.example/official",
                 "description": "Synthetic manufacturer"
             }
-            assert writes[1]["body"] == {
+            assert writes[3]["body"] == {
                 "name": "Synthetic New Supplier", "currency": "USD",
                 "is_manufacturer": False, "is_supplier": True,
                 "website": "https://supplier.example/official",
                 "description": "Synthetic supplier"
             }
-            assert writes[2]["body"] == {
+            assert writes[4]["body"] == {
                 "part": 42, "manufacturer": 3, "MPN": "SYN-MPN-42",
                 "link": "https://manufacturer.example/parts/SYN-MPN-42",
                 "description": "Synthetic manufacturer part"
             }
-            assert writes[3]["body"] == {
+            assert writes[5]["body"] == {
                 "part": 42, "supplier": 4, "SKU": "SYN-SKU-42",
                 "link": "https://supplier.example/SYN-SKU-42",
                 "description": "Synthetic supplier part"
             }
+            assert len(after["state"]["categories"]) == len(before["state"]["categories"]) + 1
+            moved = next(x for x in after["state"]["categories"] if x["pk"] == 11)
+            assert moved["parent"] == 13 and moved["name"] == "Resistors"
+            assert next(x for x in after["state"]["categories"] if x["pk"] == 13)["structural"] is True
+            assert next(x for x in after["state"]["parts"] if x["pk"] == 42)["category"] == 11
             assert len(after["state"]["companies"]) == len(before["state"]["companies"]) + 2
             assert len(after["state"]["manufacturerParts"]) == 1
             assert len(after["state"]["supplierParts"]) == 1
