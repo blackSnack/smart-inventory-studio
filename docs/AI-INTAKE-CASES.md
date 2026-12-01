@@ -1,6 +1,6 @@
 # AI Intake V2 — E2E Case Matrix
 
-This matrix is the acceptance contract for the synthetic browser → HTTPS Gateway → virtual InvenTree/AI provider → readback → browser echo path. It supplements the executable browser cases in [gateway-browser-smoke.py](../tests/gateway-browser-smoke.py) and [gateway_ai_intake_cases.py](../tests/gateway_ai_intake_cases.py). It does not claim real InvenTree, real AI, supplier API, or physical-device validation.
+This matrix is the acceptance contract for the synthetic browser → HTTPS Gateway → virtual InvenTree/AI/LCSC providers → readback → browser echo path. It supplements the executable browser cases in [gateway-browser-smoke.py](../tests/gateway-browser-smoke.py) and [gateway_ai_intake_cases.py](../tests/gateway_ai_intake_cases.py). CI uses synthetic upstreams and credentials only; it does not claim live InvenTree, AI, LCSC or physical-device validation.
 
 ## Version-specific InvenTree contract
 
@@ -26,7 +26,7 @@ The API 232 and API 570 contracts are intentionally tested separately. The API 2
 - **Expected response:** reviewed draft with raw decoded codes retained as evidence; decoded code must not silently overwrite MPN/SKU.
 - **Expected data change:** none in InvenTree; zero category, Part, parameter, attachment or Stock writes.
 - **Readback/UI:** raw QR and Code 128 values are visible in the expanded evidence disclosure; draft values remain editable.
-- **Evidence:** browser smoke AI-01 assertions and screenshot evidence at 390/768/1280 CSS-pixel widths.
+- **Evidence:** browser smoke AI-01 assertions and screenshot evidence at 320/375/390/430/768/1024/1280/1440/1920 CSS-pixel widths.
 
 ### AI-02 — Existing Part matching and independent package receipts
 
@@ -87,8 +87,13 @@ The API 232 and API 570 contracts are intentionally tested separately. The API 2
 
 ### AI-07 — External LCSC retrieval
 
-- **Status:** **BLOCKED / NOT RUN**. The synthetic AI route intentionally reports external retrieval unsupported. No LCSC API key/secret or approved provider account was supplied. No web scraping, real supplier API call, image download or datasheet download is represented as passing.
-- **Required before implementation/verification:** authorized LCSC API application credentials, confirmation of the approved API environment/version and permitted use of returned product assets. Synthetic provider contract tests are not real supplier retrieval evidence.
+- **Software status:** synthetic browser E2E implemented. A Gateway administrator configures the official API key/secret; credentials are encrypted at rest and never returned to the browser or AI provider. The Gateway uses the documented signed read-only endpoints only: `GET https://ips.lcsc.com/rest/wmsc2agent/search/product` and `GET https://ips.lcsc.com/rest/wmsc2agent/product/info/{product_number}`.
+- **UI action:** confirm the recognized component identity, search by MPN/LCSC code, choose a candidate, read product details, inspect official product/datasheet links, and explicitly apply only to empty draft fields.
+- **Gateway requests:** `PUT /api/v1/admin/connections/lcsc`, `POST /api/v1/admin/connections/lcsc/test`, `POST /api/v1/suppliers/lcsc/search`, `GET /api/v1/suppliers/lcsc/products/{C-code}`.
+- **Virtual upstream:** synthetic provider receives the signed search/test/detail calls. CI asserts the exact Gateway method/path, upstream method/path, normalized result, source URLs and readback in the draft UI.
+- **Expected data change:** zero InvenTree writes, zero attachments and zero stock changes. Search candidates are not auto-selected; existing identity fields are never overwritten; each applied field still requires explicit confirmation. Product image/datasheet binaries are not downloaded, proxied or stored.
+- **Failure/security:** unauthorized requests, missing configuration, invalid product codes, provider authorization errors, quota limits, cancellation and TLS/DNS policy are covered by Gateway/provider tests. LCSC requests are fixed-host HTTPS, signed, read-only and bounded; local safety quotas are enforced.
+- **Actual external verification:** **NOT RUN**. No real LCSC API credentials or account were supplied, and CI does not contact LCSC. Before local verification, the user must obtain an authorized LCSC API key/secret and run the connection test. This is the only remaining supplier-specific external validation; the software path itself is implemented and synthetically verified.
 
 ### AI-08 — Failure, authorization, cancellation, timeout and recovery
 
@@ -101,4 +106,4 @@ The API 232 and API 570 contracts are intentionally tested separately. The API 2
 
 ## Actual execution status
 
-The authoritative result is the latest PR head's CI and uploaded browser evidence, not this expected-case document. The API 232 and API 570 browser runs, Firefox/WebKit matrix, real supplier retrieval, real photographs, and physical-device acceptance must be recorded separately. No case is PASS merely because it is documented here.
+The authoritative result is the latest PR head's CI and uploaded browser evidence, not this expected-case document. API 232 and API 570 each run Chromium; Firefox runs independently against both API versions. WebKit/iOS, live LCSC credentials, real photographs and physical-device acceptance remain separate local verification items. No case is PASS merely because it is documented here.
