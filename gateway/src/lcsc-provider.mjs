@@ -23,7 +23,7 @@ function trustedUrl(value,kind){
   try{
     const url=new URL(value);
     if(url.protocol!=='https:'||url.username||url.password)return null;
-    if(kind==='image'&&url.hostname!=='lcsc.com'&&!url.hostname.endsWith('.lcsc.com'))return null;
+    if((kind==='image'||kind==='product')&&url.hostname!=='lcsc.com'&&!url.hostname.endsWith('.lcsc.com'))return null;
     // Datasheet URLs are links only; the Gateway never fetches or stores their binary contents.
     return url.href;
   }catch{return null}
@@ -32,7 +32,7 @@ function normalizeProduct(row){
   if(!row||typeof row!=='object'||Array.isArray(row))throw fail('LCSC_RESPONSE_INVALID','LCSC product response is invalid');
   const productNumber=first(row,['productCode','product_number','productNumber','lcscPartNumber','lcsc_part_number','product_code','sku']);
   if(!productNumber||!/^C[0-9]{2,12}$/i.test(productNumber))throw fail('LCSC_RESPONSE_INVALID','LCSC product identity is missing');
-  const productUrl=trustedUrl(first(row,['productUrl','product_url','detailUrl','detail_url']),'datasheet')??'https://www.lcsc.com/search?q='+encodeURIComponent(productNumber.toUpperCase())+'&type=1';
+  const productUrl=trustedUrl(first(row,['productUrl','product_url','detailUrl','detail_url']),'product')??'https://www.lcsc.com/search?q='+encodeURIComponent(productNumber.toUpperCase())+'&type=1';
   const imageCandidates=Array.isArray(row.productImages)?row.productImages.map(x=>typeof x==='string'?x:first(x,['url','imageUrl','image_url'])):[];
   const imageUrl=trustedUrl(first(row,['productImageUrlBig','productImageUrl','imageUrl','image_url','image'])??imageCandidates.find(x=>typeof x==='string'), 'image');
   const datasheetUrl=trustedUrl(first(row,['pdfUrl','pdfLinkUrl','datasheetUrl','datasheet_url','datasheet']), 'datasheet');
