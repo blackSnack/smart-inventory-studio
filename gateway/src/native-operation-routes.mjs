@@ -106,7 +106,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
       if(action!=='open'&&body.scope!==runner.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native target changed');
       if(action==='open')send(res,200,{scope:runner.scope,mode:runner.mode,productionEvidenceSha256:runner.productionEvidenceSha256,...(runner.mode==='production'&&runner.stockMergeAllowed?{productionStockMergeAuthorized:true}:{}),writeEnabled:false});
-      else if(action==='choices'&&['categories','templates','locations','stock'].includes(body.kind))send(res,200,{items:await runner.listChoices(body.kind,body.locationId)});
+      else if(action==='choices'&&['categories','templates','locations','stock','manufacturers','suppliers'].includes(body.kind))send(res,200,{items:await runner.listChoices(body.kind,body.locationId)});
       else if(action==='part-ipn'&&typeof body.query==='string'&&body.query.length<=100)send(res,200,{exists:await runner.partIpnExists(body.query)});
       else if(action==='search'&&typeof body.query==='string'&&body.query.length<=200)send(res,200,{items:await runner.searchParts(body.query)});
       else if(action==='metadata'&&typeof body.locationId==='string')send(res,200,{metadata:await runner.readMetadata(body.locationId)});
