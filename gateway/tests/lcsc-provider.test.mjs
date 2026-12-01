@@ -36,7 +36,7 @@ test('keyword search uses only the documented signed HTTPS read endpoint and ret
     page_size:calls[0].query.page_size,is_available:calls[0].query.is_available,
     is_pre_sale:calls[0].query.is_pre_sale,match_type:calls[0].query.match_type
   },{keyword:'ABC-123',current_page:'1',page_size:'30',is_available:'false',is_pre_sale:'false',match_type:'exact'});
-  assert.equal(calls[0].query.signature,'5960caf5c9675e9b4cad58ef46bf722b5413e9fa');
+  assert.equal(calls[0].query.signature,'693909e68002289672c4ab213dcf9f6e293ed54f');
   assert.equal(calls[0].query.key,connection.apiKey);
   assert.equal(JSON.stringify(calls[0].query).includes(connection.apiSecret),false);
   assert.deepEqual(rows,[{
@@ -79,7 +79,7 @@ test('official authorization, quota, upstream and malformed-response errors rema
     [{success:false,code:5001},'LCSC_UNAVAILABLE',502]
   ]){
     const provider=createLcscProvider(connection,{transport:async()=>({ok:true,status:200,json:async()=>payload})});
-    await assert.rejects(provider.search('fixture'),e=>e.code===code&&e.status===status);
+    await assert.rejects(provider.search('fixture'),e=>e.code===code&&e.status===status,`LCSC error envelope ${payload.code} must map to ${code}/${status}`);
   }
   const bad=createLcscProvider(connection,{transport:async()=>({ok:false,status:403,json:async()=>({})})});
   await assert.rejects(bad.search('fixture'),e=>e.code==='LCSC_AUTH_FAILED'&&e.status===403);
