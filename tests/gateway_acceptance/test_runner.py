@@ -137,6 +137,20 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(row["status"], "FAIL")
         self.assertFalse(row["httpChecks"][1]["passed"])
 
+    def test_execution_error_records_safe_type_and_line_numbers(self):
+        registry = Registry()
+        def broken(ctx):
+            raise RuntimeError("secret-token must not be persisted")
+        registry.add("GW-01", 232, broken)
+        result = self.run_report(registry)
+        row = next(r for r in result["cases"] if r["case"] == "GW-01" and r["apiVersion"] == 232)
+        self.assertEqual(row["status"], "FAIL")
+        self.assertEqual(row["reason"], "execution-error")
+        self.assertEqual(row["errorType"], "RuntimeError")
+        self.assertTrue(row["errorLines"])
+        self.assertNotIn("secret-token", json.dumps(result))
+        self.assertNotIn(str(Path(__file__).resolve().parents[2]), json.dumps(result))
+
     def test_caught_assertion_is_still_failure(self):
         registry = Registry()
         def caught(ctx):
