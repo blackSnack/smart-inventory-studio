@@ -112,14 +112,6 @@ async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>
   const rows=[...categories.map(x=>{const r=obj(x);return {kind:'category',pk:id(r.pk),name:r.name,parent:r.parent===null?null:id(r.parent),structural:r.structural===true,description:r.description??''}}),...parts.map(x=>{const r=obj(x);return {kind:'part',pk:id(r.pk),IPN:r.IPN??'',category:r.category===null?null:id(r.category)}})];
   return {rows:sortRows(rows)};
  }
- if(op.kind==='move-category'){
-  if(!a||!b)return false;const p=op.payload,categoryId=id(p.categoryId),newParentId=id(p.newParentId),expectedParentId=p.expectedParentId===null?null:id(p.expectedParentId);
-  const beforeCategories=a.filter(r=>r.kind==='category'),afterCategories=b.filter(r=>r.kind==='category'),beforeParts=a.filter(r=>r.kind==='part'),afterParts=b.filter(r=>r.kind==='part');
-  const oldCategory=beforeCategories.find(r=>id(r.pk)===categoryId),newCategory=afterCategories.find(r=>id(r.pk)===categoryId);
-  if(!oldCategory||!newCategory||oldCategory.parent!==expectedParentId||newCategory.parent!==newParentId||newCategory.name!==p.expectedName)return false;
-  const oldRest={...oldCategory},newRest={...newCategory};delete oldRest.parent;delete newRest.parent;
-  return eq(oldRest,newRest)&&eq(beforeCategories.filter(r=>id(r.pk)!==categoryId),afterCategories.filter(r=>id(r.pk)!==categoryId))&&eq(beforeParts,afterParts);
- }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
    const path=op.kind==='create-company'?'api/company/':op.kind==='create-manufacturer-part'?'api/company/part/manufacturer/':'api/company/part/';
    const keys=op.kind==='create-company'?['pk','name','currency','is_manufacturer','is_supplier','website']:op.kind==='create-manufacturer-part'?['pk','part','manufacturer','MPN','link','description']:['pk','part','supplier','SKU','link','description','manufacturer_part','packaging','pack_quantity'];
@@ -154,6 +146,14 @@ async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>
 }
 function extraVerified(op:Operation,before:Extra,after:Extra,ack:unknown){
  const a=before.rows,b=after.rows;
+ if(op.kind==='move-category'){
+  if(!a||!b)return false;const p=op.payload,categoryId=id(p.categoryId),newParentId=id(p.newParentId),expectedParentId=p.expectedParentId===null?null:id(p.expectedParentId);
+  const beforeCategories=a.filter(r=>r.kind==='category'),afterCategories=b.filter(r=>r.kind==='category'),beforeParts=a.filter(r=>r.kind==='part'),afterParts=b.filter(r=>r.kind==='part');
+  const oldCategory=beforeCategories.find(r=>id(r.pk)===categoryId),newCategory=afterCategories.find(r=>id(r.pk)===categoryId);
+  if(!oldCategory||!newCategory||oldCategory.parent!==expectedParentId||newCategory.parent!==newParentId||newCategory.name!==p.expectedName)return false;
+  const oldRest={...oldCategory},newRest={...newCategory};delete oldRest.parent;delete newRest.parent;
+  return eq(oldRest,newRest)&&eq(beforeCategories.filter(r=>id(r.pk)!==categoryId),afterCategories.filter(r=>id(r.pk)!==categoryId))&&eq(beforeParts,afterParts);
+ }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
    if(!a||!b)return false;const pk=id(obj(ack).id),created=b.find(r=>id(r.pk??r.id)===pk);
    if(!created||!eq(a,b.filter(r=>id(r.pk??r.id)!==pk)))return false;
