@@ -86,7 +86,9 @@ export class NativeEnrichmentAcceptance{
   const schema=await this.call('api/schema/?format=json','GET',undefined,16*1024*1024);
   const required:RequiredOperation[]=[{key:'part',path:'/api/part/{id}/',method:'get'}];
   if(kind==='source'){required.push({key:'attachments',path:'/api/attachment/',method:'get'});if(write)required.push({key:'create',path:'/api/attachment/',method:'post'})}
-  else {required.push({key:'template',path:parameters+'template/{id}/',method:'get'},{key:'parameters',path:parameters,method:'get'});if(write)required.push({key:'create',path:parameters,method:'post'},{key:'patch',path:parameters+'{id}/',method:'patch'})}
+  else if(kind==='parameter'){required.push({key:'template',path:parameters+'template/{id}/',method:'get'},{key:'parameters',path:parameters,method:'get'});if(write)required.push({key:'create',path:parameters,method:'post'},{key:'patch',path:parameters+'{id}/',method:'patch'})}
+  else if(kind==='manufacturer-part'){required.push({key:'company',path:'/api/company/{id}/',method:'get'},{key:'manufacturerParts',path:'/api/company/part/manufacturer/',method:'get'});if(write)required.push({key:'createManufacturerPart',path:'/api/company/part/manufacturer/',method:'post'})}
+  else {required.push({key:'company',path:'/api/company/{id}/',method:'get'},{key:'supplierParts',path:'/api/company/part/',method:'get'});if(write)required.push({key:'createSupplierPart',path:'/api/company/part/',method:'post'});if(kind==='supplier-part')required.push({key:'manufacturerParts',path:'/api/company/part/manufacturer/',method:'get'})}
   if(inspectSchema(schema.data,required).some(x=>!x.declared))throw Error('native enrichment API missing');const digest=await sha(schema.bytes);assertNativeTarget(this.production,actorId,digest);return {digest,api};
  }
  private async current(p:Input,api:NativeApiVersion):Promise<Baseline>{
