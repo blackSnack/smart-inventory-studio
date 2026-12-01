@@ -218,7 +218,7 @@ def run_browser_case(ctx, case, api):
             ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
             ("POST", r"/api/v1/native/[0-9a-f-]+/recover", 200, "/api/v1/native/:operation/recover"),
         ]
-        expected_upstream = [("POST", r"/api/stock/transfer/", 0, "/api/stock/transfer/")]
+        expected_upstream = [("POST", r"/api/stock/transfer/", None, "/api/stock/transfer/")]
         operation = {"kind": "transfer-stock", "stockItemId": 9, "sourceId": 2,
                      "targetId": 3, "quantity": 10, "lostAcknowledgement": True}
         response = {"state": "unknown", "recoveryState": "unknown", "transferWrites": 1}
