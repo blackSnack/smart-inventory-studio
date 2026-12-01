@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("READ-01", "AI-01", "AI-06", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-06", "CAB-01", "CAB-05")
+CASES = ("READ-01", "AI-01", "AI-06", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-06", "DEF-07", "CAB-01", "CAB-05")
 
 def snapshot(proc):
     proc.stdin.write("snapshot\n")
@@ -716,6 +716,76 @@ def run_case(chromium, api, case):
             assert duplicate_disabled
             page.get_by_role("button", name="取消 CSV 导入").click()
             evidence["ui"] = {"acceptedPart": "FIX-CSV-1", "duplicateRowDisabled": duplicate_disabled}
+        elif case == "DEF-07":
+            activate(page)
+            operations = []
+            page.get_by_label("操作", exact=True).select_option("company")
+            page.get_by_label("公司名称").fill("Synthetic New Manufacturer")
+            page.get_by_label("身份类型").select_option("manufacturer")
+            page.get_by_label("币种（ISO 4217，例如 USD）").fill("USD")
+            page.get_by_label("官方 HTTPS 来源").fill("https://manufacturer.example/official")
+            page.get_by_label("描述").fill("Synthetic manufacturer")
+            page.get_by_label("已核对公司法定身份与名称").check()
+            page.get_by_label("已核对官方 HTTPS 来源").check()
+            operations.append(approve_operation(page, origin))
+
+            page.get_by_label("操作", exact=True).select_option("company")
+            page.get_by_label("公司名称").fill("Synthetic New Supplier")
+            page.get_by_label("身份类型").select_option("supplier")
+            page.get_by_label("币种（ISO 4217，例如 USD）").fill("USD")
+            page.get_by_label("官方 HTTPS 来源").fill("https://supplier.example/official")
+            page.get_by_label("描述").fill("Synthetic supplier")
+            page.get_by_label("已核对公司法定身份与名称").check()
+            page.get_by_label("已核对官方 HTTPS 来源").check()
+            operations.append(approve_operation(page, origin))
+
+            def select_part_and_company(kind, company_label, company_id):
+                page.get_by_label("操作", exact=True).select_option(kind)
+                search = page.get_by_label("查找真实元件")
+                search.fill("R-01")
+                search.press("Enter")
+                page.get_by_label("元件", exact=True).select_option("42")
+                page.get_by_label(company_label, exact=True).select_option(str(company_id))
+
+            select_part_and_company("manufacturer-part", "制造商", 3)
+            page.get_by_label("制造商料号（MPN）").fill("SYN-MPN-42")
+            page.get_by_label("制造商料号来源 HTTPS").fill("https://manufacturer.example/parts/SYN-MPN-42")
+            page.get_by_label("描述").fill("Synthetic manufacturer part")
+            page.get_by_label("已核对制造商身份、MPN 与来源").check()
+            operations.append(approve_operation(page, origin))
+
+            select_part_and_company("supplier-part", "供应商", 4)
+            page.get_by_label("供应商 SKU").fill("SYN-SKU-42")
+            page.get_by_label("供应商料号来源 HTTPS").fill("https://supplier.example/SYN-SKU-42")
+            page.get_by_label("描述").fill("Synthetic supplier part")
+            page.get_by_label("已核对供应商身份、SKU 与来源").check()
+            operations.append(approve_operation(page, origin))
+
+            select_part_and_company("manufacturer-part", "制造商", 3)
+            page.get_by_label("制造商料号（MPN）").fill("SYN-MPN-42")
+            page.get_by_label("制造商料号来源 HTTPS").fill("https://manufacturer.example/parts/SYN-MPN-42")
+            page.get_by_label("描述").fill("Synthetic manufacturer part")
+            page.get_by_label("已核对制造商身份、MPN 与来源").check()
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as duplicate:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert duplicate.value.status == 409
+            page.get_by_role("alert").wait_for()
+            evidence["operation"] = {
+                "kind": "company-and-part-relations",
+                "operations": [
+                    {"kind": "create-company", "role": "manufacturer", "name": "Synthetic New Manufacturer"},
+                    {"kind": "create-company", "role": "supplier", "name": "Synthetic New Supplier"},
+                    {"kind": "create-manufacturer-part", "partId": 42, "manufacturerId": 3, "mpn": "SYN-MPN-42"},
+                    {"kind": "create-supplier-part", "partId": 42, "supplierId": 4, "sku": "SYN-SKU-42"}
+                ],
+                "duplicateAttemptStatus": duplicate.value.status
+            }
+            evidence["response"] = {"verifiedOperations": len(operations), "duplicateAttemptStatus": duplicate.value.status}
+            evidence["journal"] = [{"state": "verified", "result": "verified"} for _ in operations]
+            evidence["ui"] = {"manufacturerCreated": True, "supplierCreated": True,
+                              "manufacturerPartReadback": True, "supplierPartReadback": True,
+                              "duplicateRejected": True, "duplicateWritePrevented": True}
         elif case == "CAB-01":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
@@ -982,6 +1052,40 @@ def run_case(chromium, api, case):
                              {"category": 12, "template": 5, "default_value": ""})
             assert writes[0]["body"] == expected_body
             assert after["state"]["relations"] == [{"pk": 20, **expected_body}]
+        elif case == "DEF-07":
+            assert len(writes) == 4 and all(x["method"] == "POST" and x["status"] == 201 for x in writes)
+            assert [x["path"] for x in writes] == [
+                "/api/company/", "/api/company/",
+                "/api/company/part/manufacturer/", "/api/company/part/"
+            ]
+            assert writes[0]["body"] == {
+                "name": "Synthetic New Manufacturer", "currency": "USD",
+                "is_manufacturer": True, "is_supplier": False,
+                "website": "https://manufacturer.example/official",
+                "description": "Synthetic manufacturer"
+            }
+            assert writes[1]["body"] == {
+                "name": "Synthetic New Supplier", "currency": "USD",
+                "is_manufacturer": False, "is_supplier": True,
+                "website": "https://supplier.example/official",
+                "description": "Synthetic supplier"
+            }
+            assert writes[2]["body"] == {
+                "part": 42, "manufacturer": 3, "MPN": "SYN-MPN-42",
+                "link": "https://manufacturer.example/parts/SYN-MPN-42",
+                "description": "Synthetic manufacturer part"
+            }
+            assert writes[3]["body"] == {
+                "part": 42, "supplier": 4, "SKU": "SYN-SKU-42",
+                "link": "https://supplier.example/SYN-SKU-42",
+                "description": "Synthetic supplier part"
+            }
+            assert len(after["state"]["companies"]) == len(before["state"]["companies"]) + 2
+            assert len(after["state"]["manufacturerParts"]) == 1
+            assert len(after["state"]["supplierParts"]) == 1
+            assert after["state"]["manufacturerParts"][0]["MPN"] == "SYN-MPN-42"
+            assert after["state"]["supplierParts"][0]["SKU"] == "SYN-SKU-42"
+            assert after["state"]["stock"] == before["state"]["stock"]
         elif case == "DEF-06":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
@@ -1026,6 +1130,10 @@ def run_case(chromium, api, case):
                                     for x in after["state"]["stock"]]
         if case == "DEF-01":
             evidence["readback"] = after["state"]["categories"]
+        if case == "DEF-07":
+            evidence["readback"] = {"companies": after["state"]["companies"],
+                                    "manufacturerParts": after["state"]["manufacturerParts"],
+                                    "supplierParts": after["state"]["supplierParts"]}
         if case == "DEF-04":
             evidence["readback"] = after["state"]["relations"]
         if case == "DEF-02":
