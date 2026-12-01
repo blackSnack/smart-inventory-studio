@@ -41,7 +41,7 @@ test('keyword search uses only the documented signed HTTPS read endpoint and ret
   assert.equal(JSON.stringify(calls[0].query).includes(connection.apiSecret),false);
   assert.deepEqual(rows,[{
     productNumber:'C123456',name:'Fixture capacitor',mpn:'ABC-123',manufacturer:'Fixture Maker',
-    package:'0603',description:null,productUrl:'https://www.lcsc.com/product-detail/C123456.html',
+    package:'0603',description:null,productUrl:'https://www.lcsc.com/search?q=C123456&type=1',
     imageUrl:'https://assets.lcsc.com/images/lcsc/900x900/fixture.jpg',
     datasheetUrl:'https://datasheet.lcsc.com/datasheet/pdf/fixture.pdf'
   }]);
