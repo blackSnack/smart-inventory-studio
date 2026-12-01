@@ -9,6 +9,7 @@ import {IsolatedTemplateSyncTransport} from './isolated-template-sync.js';
 import {IsolatedParameterWriteTransport} from './isolated-parameter-write.js';
 import {IsolatedSourceLinkTransport} from './isolated-source-link.js';
 import {NativeCompanyRelationsTransport} from './native-company-relations.js';
+import {NativeCategoryMoveTransport} from './native-category-move.js';
 import type {Operation,OperationTransport} from './operation-journal.js';
 type Kind=typeof PROVIDER_OPERATION_KINDS[number];
 type Config={base:string;token:string;fixtureOnly:true;metadataModel?:string}&FixtureEvidenceConfig;
@@ -22,6 +23,7 @@ export class IsolatedOperationRouter implements OperationTransport{
    {kinds:['receive-existing-part'],open:()=>IsolatedStockReceiptTransport.open(cfg,request)},
    {kinds:['create-part'],open:()=>IsolatedPartCreateTransport.open(cfg,request)},
    {kinds:['create-category','create-parameter-template'],open:()=>IsolatedTemplateSyncTransport.open(cfg,request)},
+    {kinds:['move-category'],open:()=>NativeCategoryMoveTransport.open(cfg,request)},
    {kinds:['create-company','create-manufacturer-part','create-supplier-part'],open:()=>NativeCompanyRelationsTransport.open(cfg,request)},
    {kinds:['set-part-parameter'],open:()=>IsolatedParameterWriteTransport.open(cfg,request)},
    {kinds:['set-part-source'],open:()=>IsolatedSourceLinkTransport.open(cfg,request)},
