@@ -429,6 +429,11 @@ def _run_multi_location_receipt(ctx):
 def _run_relations(ctx):
     e = _browser_evidence(ctx, "DEF-07")
     expected_writes = [
+        {"method": "POST", "path": "/api/part/category/", "status": 201,
+         "body": {"name": "Synthetic Component Group", "parent": 1,
+                  "description": "Structural parent for category migration", "structural": True}, "query": {}},
+        {"method": "PATCH", "path": "/api/part/category/11/", "status": 200,
+         "body": {"parent": 13}, "query": {}},
         {"method": "POST", "path": "/api/company/", "status": 201,
          "body": {"name": "Synthetic New Manufacturer", "currency": "USD",
                   "is_manufacturer": True, "is_supplier": False,
@@ -453,7 +458,7 @@ def _run_relations(ctx):
         row["path"] == "/api/v1/native/prepare" or
         re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))]
     expected_gateway = []
-    for _ in range(4):
+    for _ in range(6):
         expected_gateway.extend([
             {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
             {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
@@ -463,6 +468,20 @@ def _run_relations(ctx):
                        "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
                        "status": row["status"]} for row in gateway]
 
+    initial_categories = [
+        {"pk": 1, "name": "Root", "parent": None, "structural": True, "description": ""},
+        {"pk": 11, "name": "Resistors", "parent": 1, "structural": False, "description": ""},
+        {"pk": 12, "name": "Fixture components", "parent": 1, "structural": False, "description": ""},
+    ]
+    final_categories = [
+        initial_categories[0],
+        {"pk": 11, "name": "Resistors", "parent": 13, "structural": False, "description": ""},
+        initial_categories[2],
+        {"pk": 13, "name": "Synthetic Component Group", "parent": 1, "structural": True,
+         "description": "Structural parent for category migration"},
+    ]
+    initial_parts = [{"pk": 42, "IPN": "R-01", "category": 11}]
+    final_parts = initial_parts
     initial_companies = [
         {"pk": 1, "name": "Fixture Manufacturer", "currency": "USD",
          "is_manufacturer": True, "is_supplier": False,
@@ -474,20 +493,16 @@ def _run_relations(ctx):
     expected_companies = initial_companies + [
         {"pk": 3, "name": "Synthetic New Manufacturer", "currency": "USD",
          "is_manufacturer": True, "is_supplier": False,
-         "website": "https://manufacturer.example/official",
-         "description": "Synthetic manufacturer"},
+         "website": "https://manufacturer.example/official", "description": "Synthetic manufacturer"},
         {"pk": 4, "name": "Synthetic New Supplier", "currency": "USD",
          "is_manufacturer": False, "is_supplier": True,
-         "website": "https://supplier.example/official",
-         "description": "Synthetic supplier"},
+         "website": "https://supplier.example/official", "description": "Synthetic supplier"},
     ]
-    initial_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1"}]
-    actual_stock_initial = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
-                             "quantity": str(row["quantity"]), "batch": row.get("batch")}
-                            for row in e["initial"]["stock"]]
-    actual_stock_final = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
-                           "quantity": str(row["quantity"]), "batch": row.get("batch")}
-                          for row in e["final"]["stock"]]
+    expected_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1"}]
+    project_stock = lambda rows: [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                                   "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                                  for row in rows]
+    actual_stock_initial, actual_stock_final = project_stock(e["initial"]["stock"]), project_stock(e["final"]["stock"])
     expected_manufacturer = [{"pk": 1, "part": 42, "manufacturer": 3, "MPN": "SYN-MPN-42",
                               "link": "https://manufacturer.example/parts/SYN-MPN-42",
                               "description": "Synthetic manufacturer part"}]
@@ -500,23 +515,38 @@ def _run_relations(ctx):
     actual_supplier = [{"pk": row["pk"], "part": row["part"], "supplier": row["supplier"],
                         "SKU": row["SKU"], "link": row["link"], "description": row["description"]}
                        for row in e["final"]["supplierParts"]]
-    ctx.equal("initial", {"companies": initial_companies, "manufacturerParts": [],
-                          "supplierParts": [], "stock": initial_stock},
-              {"companies": e["initial"]["companies"], "manufacturerParts": e["initial"]["manufacturerParts"],
+    actual_parts = [{"pk": row["pk"], "IPN": row["IPN"], "category": row["category"]}
+                    for row in e["final"]["parts"]]
+    actual_categories = [{"pk": row["pk"], "name": row["name"], "parent": row["parent"],
+                          "structural": row["structural"], "description": row["description"]}
+                         for row in e["final"]["categories"]]
+    ctx.equal("initial", {"categories": initial_categories, "parts": initial_parts,
+                          "companies": initial_companies, "manufacturerParts": [], "supplierParts": [],
+                          "stock": expected_stock},
+              {"categories": e["initial"]["categories"],
+               "parts": [{"pk": row["pk"], "IPN": row["IPN"], "category": row["category"]}
+                         for row in e["initial"]["parts"]],
+               "companies": e["initial"]["companies"], "manufacturerParts": e["initial"]["manufacturerParts"],
                "supplierParts": e["initial"]["supplierParts"], "stock": actual_stock_initial})
-    ctx.equal("operation", {"kind": "company-and-part-relations", "verifiedOperations": 4,
+    ctx.equal("operation", {"kind": "category-migration-and-company-relations", "verifiedOperations": 6,
+                            "movedCategoryId": 11, "newParentId": 13, "preservedPartId": 42,
                             "duplicateAttemptStatus": 409}, e["operation"])
     ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes},
               {"gateway": actual_gateway, "upstream": writes})
-    ctx.equal("response", {"verifiedOperations": 4, "duplicateAttemptStatus": 409}, e["response"])
-    ctx.equal("state", {"companies": expected_companies, "manufacturerParts": expected_manufacturer,
-                        "supplierParts": expected_supplier, "stock": initial_stock},
-              {"companies": e["final"]["companies"], "manufacturerParts": actual_manufacturer,
-               "supplierParts": actual_supplier, "stock": actual_stock_final})
-    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 4, e["journal"])
-    ctx.equal("readback", {"companies": expected_companies, "manufacturerParts": expected_manufacturer,
-                           "supplierParts": expected_supplier}, e["readback"])
-    ctx.equal("ui", {"manufacturerCreated": True, "supplierCreated": True,
+    ctx.equal("response", {"verifiedOperations": 6, "duplicateAttemptStatus": 409},
+              {k: e["response"][k] for k in ("verifiedOperations", "duplicateAttemptStatus")})
+    ctx.equal("state", {"categories": final_categories, "parts": final_parts, "companies": expected_companies,
+                        "manufacturerParts": expected_manufacturer, "supplierParts": expected_supplier,
+                        "stock": expected_stock},
+              {"categories": actual_categories, "parts": actual_parts, "companies": e["final"]["companies"],
+               "manufacturerParts": actual_manufacturer, "supplierParts": actual_supplier,
+               "stock": actual_stock_final})
+    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 6, e["journal"])
+    ctx.equal("readback", {"categories": final_categories, "parts": final_parts, "companies": expected_companies,
+                           "manufacturerParts": expected_manufacturer, "supplierParts": expected_supplier},
+              e["readback"])
+    ctx.equal("ui", {"categoryCreated": True, "categoryMoved": True, "partCategoryReferencePreserved": True,
+                     "manufacturerCreated": True, "supplierCreated": True,
                      "manufacturerPartReadback": True, "supplierPartReadback": True,
                      "duplicateRejected": True, "duplicateWritePrevented": True}, e["ui"])
     ctx.equal("side_effects", expected_writes, writes)
