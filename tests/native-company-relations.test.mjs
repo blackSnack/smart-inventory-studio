@@ -62,9 +62,9 @@ test('manufacturer and supplier relationships preserve exact identities and read
 });
 test('existing Company, duplicate relation, wrong company role and missing source block without POST',async()=>{
  const f=fixture(),t=await NativeCompanyRelationsTransport.open(config,f.request);
- await assert.rejects(t.send(companyOp),/company name already exists/);
+ await assert.rejects(t.send(companyOp),/duplicate company identity already exists/);
  f.manufacturerParts.push({pk:20,part:42,manufacturer:5,MPN:'FIX-MPN-42',link:'',description:''});
- await assert.rejects(t.send(manufacturerOp),/manufacturer part identity already exists/);
+ await assert.rejects(t.send(manufacturerOp),/duplicate manufacturer part identity/);
  const wrong={...supplierOp,id:'wrong-role',payload:{...supplierOp.payload,supplierId:'5'}};
  await assert.rejects(t.send(wrong),/not a supplier/);
  const unreviewed={...supplierOp,id:'unreviewed',payload:{...supplierOp.payload,sourceReviewed:false}};
