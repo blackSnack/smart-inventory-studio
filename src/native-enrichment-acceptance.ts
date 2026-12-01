@@ -204,4 +204,3 @@ export class NativeEnrichmentAcceptance{
   }catch{return result('unknown','enrichment readback unavailable')}
  }
  }
-}
