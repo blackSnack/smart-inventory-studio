@@ -117,7 +117,7 @@ async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>
   const beforeCategories=a.filter(r=>r.kind==='category'),afterCategories=b.filter(r=>r.kind==='category'),beforeParts=a.filter(r=>r.kind==='part'),afterParts=b.filter(r=>r.kind==='part');
   const oldCategory=beforeCategories.find(r=>id(r.pk)===categoryId),newCategory=afterCategories.find(r=>id(r.pk)===categoryId);
   if(!oldCategory||!newCategory||oldCategory.parent!==expectedParentId||newCategory.parent!==newParentId||newCategory.name!==p.expectedName)return false;
-  const {parent:oldParent,...oldRest}=oldCategory,{parent:newParent,...newRest}=newCategory;
+  const oldRest={...oldCategory},newRest={...newCategory};delete oldRest.parent;delete newRest.parent;
   return eq(oldRest,newRest)&&eq(beforeCategories.filter(r=>id(r.pk)!==categoryId),afterCategories.filter(r=>id(r.pk)!==categoryId))&&eq(beforeParts,afterParts);
  }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
