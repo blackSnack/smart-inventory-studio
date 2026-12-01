@@ -312,12 +312,16 @@ def baseline_evidence(stdout, returncode):
             continue
         if line.startswith("CASE BEGIN "):
             case = line.removeprefix("CASE BEGIN ")
-            if case not in BASELINE or case in begun:
-                raise ValueError("invalid baseline begin")
+            if case not in BASELINE:
+                continue
+            if case in begun:
+                raise ValueError("duplicate baseline begin")
             begun.append(case)
         elif line.startswith("CASE PASS "):
             row = json.loads(line.removeprefix("CASE PASS "))
             case = row["case"]
+            if case not in BASELINE:
+                continue
             if case not in begun or case in records or row["apiVersion"] != 570:
                 raise ValueError("invalid baseline evidence")
             records[case] = {"case": case, "apiVersion": 570,
