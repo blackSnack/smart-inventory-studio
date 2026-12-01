@@ -45,11 +45,10 @@ export class NativeCategoryMoveTransport implements OperationTransport{
   return new NativeCategoryMoveTransport(evidence,base,token,request,new InvenTreeReadProvider(base.href,token,request));
  }
  private async categories(){return (await this.read.list('api/part/category/')).map(obj)}
- private async parts(){return (await this.read.list('api/part/')).map(obj)}
  async send(operation:Operation){
   const op=structuredClone(operation),d=parse(op);
   if(!await this.evidence.claim(op))throw Error('category move already attempted; observe only');
-  const [categories]=await Promise.all([this.categories(),this.parts()]);
+  const categories=await this.categories();
   const source=categories.find(r=>id(r.pk)===d.id),target=categories.find(r=>id(r.pk)===d.newParentId);
   if(!source||!target)throw Error('category identity not found');
   if(text(source.name,100)!==d.name||parentId(source.parent)!==d.expectedParentId)throw Error('category parent changed; refresh and review');
