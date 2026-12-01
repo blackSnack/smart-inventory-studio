@@ -466,7 +466,11 @@ test('local connection CLI uses authenticated HTTPS, consent policy and redacted
   assert.equal(saved.inventree.transportMode,'private-http');assert.match(saved.inventree.risk,/unencrypted/);assert.ok(!JSON.stringify(saved).includes(inv.token));
   const ai=await run('set','ai',{baseUrl:'https://agent.example/v1',apiKey:'synthetic-ai-key',model:'fixture-model'});
   assert.equal(ai.ai.configured,true);assert.equal(ai.ai.model,'fixture-model');assert.ok(!JSON.stringify(ai).includes('synthetic-ai-key'));
-  const lcsc=await run('set','lcsc',{apiKey:'synthetic-lcsc-key',apiSecret:'synthetic-lcsc-secret'});\n  assert.equal(lcsc.lcsc.configured,true);assert.equal(lcsc.lcsc.apiKeyConfigured,true);assert.equal(lcsc.lcsc.apiSecretConfigured,true);\n  assert.ok(!JSON.stringify(lcsc).includes('synthetic-lcsc-key'));assert.ok(!JSON.stringify(lcsc).includes('synthetic-lcsc-secret'));\n  const gone=await run('remove','inventree');assert.equal(gone.inventree.configured,false);assert.equal(gone.ai.configured,true);assert.equal(gone.lcsc.configured,true);\n  const lcscGone=await run('remove','lcsc');assert.equal(lcscGone.lcsc.configured,false);
+  const lcsc=await run('set','lcsc',{apiKey:'synthetic-lcsc-key',apiSecret:'synthetic-lcsc-secret'});
+  assert.equal(lcsc.lcsc.configured,true);assert.equal(lcsc.lcsc.apiKeyConfigured,true);assert.equal(lcsc.lcsc.apiSecretConfigured,true);
+  assert.ok(!JSON.stringify(lcsc).includes('synthetic-lcsc-key'));assert.ok(!JSON.stringify(lcsc).includes('synthetic-lcsc-secret'));
+  const gone=await run('remove','inventree');assert.equal(gone.inventree.configured,false);assert.equal(gone.ai.configured,true);assert.equal(gone.lcsc.configured,true);
+  const lcscGone=await run('remove','lcsc');assert.equal(lcscGone.lcsc.configured,false);
   await assert.rejects(administerConnections(config,{action:'status',caPath:join(f.directory,'server.crt'),input:{password}}),/HTTPS request failed/);
 });
 
