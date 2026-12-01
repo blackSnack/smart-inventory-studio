@@ -33,7 +33,7 @@ function fixture({categories:seed,dropAck=false}={}){
    throw Error('unexpected GET '+url.pathname);
   }
   assert.equal(method,'PATCH');
-  const match=url.pathname.match(/^\\/api\\/part\\/category\\/([1-9]\\d*)\\/$/);
+  const match=url.pathname.match(/^\/api\/part\/category\/([1-9]\d*)\/$/);
   assert.ok(match,'unexpected PATCH '+url.pathname);
   const body=JSON.parse(init.body);writes.push({path:url.pathname,body});
   const row=categories.find(x=>x.pk===Number(match[1]));assert.ok(row);
