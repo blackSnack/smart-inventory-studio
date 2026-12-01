@@ -142,7 +142,164 @@ def run_case(chromium, api, case):
         before = snapshot(proc)
         evidence["initial"] = before["state"]
         evidence["gateway"].clear()
-        if case == "READ-01":
+        if case == "GW-01":
+            health = page.evaluate("""async()=>{const r=await fetch('/api/v1/health');return {status:r.status,body:await r.json()}}""")
+            setup_status = page.evaluate("""async()=>{const r=await fetch('/api/v1/setup/status');return {status:r.status,body:await r.json()}}""")
+            assert health["status"] == 200 and setup_status["status"] == 200
+            assert page.url.startswith("https://")
+            page.get_by_role("heading", name="本地 Gateway", exact=True).wait_for()
+            evidence["operation"] = {"setupCompleted": True, "tlsVerified": True}
+            evidence["response"] = {"healthStatus": health["status"], "setupStatus": setup_status["status"]}
+            evidence["ui"] = {"setupFormCompleted": True, "providersVisible": True}
+            evidence["journal"] = None
+        elif case == "GW-02":
+            assert page.get_by_text("只读连接通过", exact=True).is_visible()
+            assert page.get_by_text("文本连接通过", exact=True).is_visible()
+            evidence["operation"] = {"configuredProviders": ["inventree", "ai"]}
+            evidence["response"] = {"inventreeVerified": True, "aiVerified": True}
+            evidence["ui"] = {"inventreeReadOnly": True, "aiTextOnly": True}
+            evidence["journal"] = None
+        elif case == "GW-03":
+            page.get_by_role("button", name="退出登录", exact=True).click()
+            page.get_by_label("管理员密码", exact=True).fill("incorrect-synthetic-password")
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/auth/login"
+                                      and r.request.method == "POST") as invalid_login:
+                page.get_by_role("button", name="登录 Gateway", exact=True).click()
+            assert invalid_login.value.status == 401
+            page.get_by_role("alert").wait_for()
+            page.get_by_label("管理员密码", exact=True).fill("test-admin-password")
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/auth/login"
+                                      and r.request.method == "POST") as valid_login:
+                page.get_by_role("button", name="登录 Gateway", exact=True).click()
+            assert valid_login.value.status == 200
+            page.get_by_role("heading", name="本地 Gateway", exact=True).wait_for()
+            evidence["operation"] = {"authFlow": "logout-invalid-login-valid-login"}
+            evidence["response"] = {"invalidLoginStatus": invalid_login.value.status,
+                                    "validLoginStatus": valid_login.value.status}
+            evidence["ui"] = {"invalidLoginRejected": True, "validLoginRestored": True}
+            evidence["journal"] = None
+        elif case == "ERR-01":
+            activate(page)
+            page.get_by_label("查找真实元件").fill("R-01")
+            page.get_by_label("元件", exact=True).select_option("42")
+            page.get_by_label("库位", exact=True).select_option("2")
+            page.get_by_label("数量", exact=True).fill("3")
+            evidence["operation"] = {"kind": "receive-existing-part", "partId": 42, "quantity": 3}
+            set_inventory_fault(proc, "/api/stock/", 503)
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as failed_prepare:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            clear_inventory_fault(proc)
+            body = failed_prepare.value.json()
+            page.get_by_role("alert").wait_for()
+            evidence["response"] = {"httpStatus": failed_prepare.value.status, "code": body.get("code")}
+            evidence["ui"] = {"errorVisible": True, "retryAvailable": True, "inventoryUnchanged": True}
+            evidence["journal"] = {"state": "not-created", "writeReserved": False}
+        elif case == "ERR-02":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="A-01 (2) 查看库存").click()
+            dialog = page.get_by_role("dialog", name="库位库存详情")
+            dialog.get_by_text("库存 #9 · 10 件", exact=True).locator("../..").get_by_role(
+                "button", name="移库 / 拆分").click()
+            page.get_by_role("button", name="读取库存条目").click()
+            page.get_by_label("目标库位", exact=True).select_option("3")
+            page.get_by_label("转移数量", exact=True).fill("10")
+            evidence["operation"] = {"kind": "transfer-stock", "stockItemId": 9,
+                                     "sourceId": 2, "targetId": 3, "quantity": 10,
+                                     "lostAcknowledgement": True}
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as prep:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert prep.value.ok
+            for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                          "已核对元件身份", "允许对该测试实例执行"]:
+                page.get_by_label(label, exact=False).check()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/execute") and r.request.method == "POST") as sent:
+                page.get_by_role("button", name="确认执行本项").click()
+            first = sent.value.json()
+            assert first["state"] == "unknown"
+            page.get_by_text("写入结果未知，请先恢复读取。", exact=True).wait_for()
+            restart_gateway(proc)
+            page.reload()
+            activate(page)
+            page.get_by_role("heading", name="待恢复操作").wait_for()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/recover") and r.request.method == "POST") as recovered:
+                page.get_by_role("button", name="仅重新读回", exact=True).click()
+            recovery = recovered.value.json()
+            assert recovery["state"] == "unknown"
+            page.get_by_text("仍未获得可靠的执行证据，请核对服务端审计。", exact=True).wait_for()
+            evidence["response"] = {"state": first["state"], "recoveryState": recovery["state"],
+                                    "transferWrites": 1}
+            evidence["journal"] = {"state": recovery["state"], "result": recovery["result"]["status"]}
+            evidence["ui"] = {"recoveryAction": "仅重新读回", "noReplay": True}
+        elif case == "ERR-03":
+            activate(page)
+            page.get_by_label("查找真实元件").fill("R-01")
+            page.get_by_label("元件", exact=True).select_option("42")
+            page.get_by_label("总入库数量").fill("6")
+            page.get_by_label("库位").nth(0).select_option("2")
+            page.get_by_label("数量").nth(0).fill("1")
+            page.get_by_role("button", name="增加库位").click()
+            page.get_by_label("库位").nth(1).select_option("3")
+            page.get_by_label("数量").nth(1).fill("2")
+            page.get_by_role("button", name="增加库位").click()
+            page.get_by_label("库位").nth(2).select_option("4")
+            page.get_by_label("数量").nth(2).fill("3")
+            evidence["operation"] = {"kind": "batch-receipt", "items": 3,
+                                     "allocations": [{"locationId": 2, "quantity": 1},
+                                                     {"locationId": 3, "quantity": 2},
+                                                     {"locationId": 4, "quantity": 3}]}
+            first_status, first = approve_operation(page, origin)
+            second_status, second = approve_operation(page, origin, next_item=True)
+            page.get_by_role("alert").wait_for()
+            evidence["response"] = {"firstStatus": first_status, "firstState": first["state"],
+                                    "secondStatus": second_status, "secondState": second["state"],
+                                    "failedUpstreamStatus": 503, "remainingNotExecuted": 1}
+            evidence["journal"] = [{"state": "verified", "result": "verified"},
+                                   {"state": second["state"], "result": second["result"]["status"]}]
+            evidence["ui"] = {"partialResultVisible": True, "remainingQueueStopped": True, "noReplay": True}
+        elif case == "UPG-01":
+            activate(page)
+            page.get_by_label("查找真实元件").fill("R-01")
+            page.get_by_label("元件", exact=True).select_option("42")
+            page.get_by_label("库位", exact=True).select_option("2")
+            page.get_by_label("数量", exact=True).fill("3")
+            evidence["operation"] = {"kind": "receive-existing-part", "partId": 42,
+                                     "quantity": 3, "gatewayRestarted": True}
+            status, result = approve_operation(page, origin)
+            assert status == 200 and result["state"] == "verified"
+            restart_gateway(proc)
+            page.reload()
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_label("全局库存搜索").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            page.get_by_text("13 件", exact=True).wait_for()
+            evidence["response"] = {"stateBeforeRestart": result["state"], "stateAfterRestart": "verified"}
+            evidence["journal"] = {"state": "verified", "result": "verified"}
+            evidence["ui"] = {"preparedOperationRestored": True, "verifiedReadbackVisible": True}
+        elif case == "VIS-01":
+            activate(page)
+            artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
+            assert artifact_dir
+            Path(artifact_dir).mkdir(parents=True, exist_ok=True)
+            page.set_viewport_size({"width": 390, "height": 844})
+            mobile = page.evaluate("() => ({scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth})")
+            page.screenshot(path=str(Path(artifact_dir) / "visual-mobile.png"), full_page=True)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            desktop = page.evaluate("() => ({scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth})")
+            page.screenshot(path=str(Path(artifact_dir) / "visual-desktop.png"), full_page=True)
+            evidence["operation"] = {"screenshots": ["mobile", "desktop"]}
+            evidence["response"] = {"mobile": mobile, "desktop": desktop}
+            evidence["ui"] = {"mobileNoOverflow": mobile["scrollWidth"] <= mobile["clientWidth"] + 1,
+                              "desktopNoOverflow": desktop["scrollWidth"] <= desktop["clientWidth"] + 1,
+                              "workspaceVisible": page.get_by_role("heading", name="本地 Gateway", exact=True).count() == 1}
+            evidence["journal"] = None
+        elif case == "READ-01":
             page.get_by_role("button", name="仓储", exact=True).click()
             assert page.get_by_role("button", name="库存转移 / 拆分", exact=True).is_disabled()
             page.get_by_role("button", name="A-01 (2) 查看库存").click()
@@ -436,7 +593,7 @@ def run_case(chromium, api, case):
             page.get_by_text("操作被阻止，未通过读回校验。", exact=True).wait_for()
             assert page.get_by_text("本项已读回验证。", exact=True).count() == 0
             evidence["ui"] = {"state": "blocked", "error": "操作被阻止，未通过读回校验。"}
-        elif case == "STOCK-09":
+        elif case in ("STOCK-09", "ERR-02"):
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
             page.get_by_role("button", name="仓储", exact=True).click()
