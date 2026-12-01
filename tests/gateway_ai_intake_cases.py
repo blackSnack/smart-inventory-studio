@@ -132,7 +132,7 @@ def ai_intake_slices(page,origin,ai_calls,ai_overrides,stocks,writes,definition_
     no_write()
     print('CASE SLICE '+json.dumps({'case':'AI-04','apiVersion':api_version,'coverage':'independent selection, discarded edits, independent quantity labels; no receipt approval exercised','inventoryWrites':0}),flush=True)
     page.get_by_role('button',name='全部确认',exact=True).click()
-    page.get_by_text('已阻塞：当前 Gateway 未提供可验证的外部商品检索接口，不能自动获取原厂资料、图片或 Datasheet。',exact=True).wait_for()
+    page.get_by_text('LCSC 官方只读 API 已配置。搜索和详情读取不会写入 InvenTree。',exact=True).wait_for()
     ai_overrides.append(('reply',completion({'suggestions':[{'key':'resistance','value':'10 kΩ','evidence':[{'url':'https://fabricated.example/a','locator':'page 1'}]}]}),200,None,None))
     with page.expect_response(lambda r:r.url==origin+'/api/v1/enrichment/suggest') as event:
         page.get_by_role('button',name='请求 AI 参数建议',exact=True).click()
