@@ -95,7 +95,7 @@ test('provider rejects invalid configuration and fixed-host transport rejects pr
 });
 
 test('fixed-host LCSC DNS resolution is included in timeout and cancellation',async()=>{
-  const stalled=createLcscTransport({resolve:()=>new Promise(()=>{}),timeoutMs:100});
+  const stalled=createLcscTransport({resolve:()=>new Promise(resolve=>setTimeout(()=>resolve([{address:'1.1.1.1',family:4}]),250)),timeoutMs:100});
   await assert.rejects(stalled('search/product',{keyword:'fixture'}),e=>e.code==='LCSC_TIMEOUT'&&e.status===504);
   const controller=new AbortController();
   const pending=stalled('search/product',{keyword:'fixture'},controller.signal);
