@@ -14,6 +14,11 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+# Case adapters import `runner`; when this file is executed as a script they must
+# share this exact module instance so Blocked is caught as BLOCKED, not FAIL.
+if __name__ == "__main__":
+    sys.modules.setdefault("runner", sys.modules[__name__])
+
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = (232, 570)
 MODULES = {"GW": 3, "READ": 3, "STOCK": 9, "DEF": 7, "CAB": 7,
