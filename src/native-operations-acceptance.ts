@@ -25,7 +25,7 @@ const kinds=['create-category','move-category','create-parameter-template','asso
 type Kind=typeof kinds[number];
 type Wire={method:'POST'|'PATCH';path:string;body:unknown};
 type ReadTrace={path:string;sha256:string};
-type Extra={rows?:Record<string,unknown>[];stock?:Record<string,unknown>[]};
+type Extra={rows?:Record<string,unknown>[];parts?:Record<string,unknown>[];stock?:Record<string,unknown>[]};
 type Prepared={kind:'native-operations';base:string;instanceId:string;catalogSha256:string;schemaSha256:string;actorId:string;apiVersion?:232;operation:Operation;wire:Wire;reads:ReadTrace[];extra:Extra;executionAllowed:false};
 export interface NativeOperationEvidence {
  claim(operationKey:string,binding:string):Promise<boolean>;
@@ -109,8 +109,9 @@ async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>
  const read=new InvenTreeReadProvider(ctx.base,ctx.token,ctx.request);
  if(op.kind==='move-category'){
   const [categories,parts]=await Promise.all([read.list('api/part/category/'),read.list('api/part/')]);
-  const rows=[...categories.map(x=>{const r=obj(x);return {kind:'category',pk:id(r.pk),name:r.name,parent:r.parent===null?null:id(r.parent),structural:r.structural===true,description:r.description??''}}),...parts.map(x=>{const r=obj(x);return {kind:'part',pk:id(r.pk),IPN:r.IPN??'',category:r.category===null?null:id(r.category)}})];
-  return {rows:sortRows(rows)};
+  const rows=categories.map(x=>{const r=obj(x);return {pk:id(r.pk),name:r.name,parent:r.parent===null?null:id(r.parent),structural:r.structural===true,description:r.description??''}});
+  const partRows=parts.map(x=>{const r=obj(x);return {pk:id(r.pk),IPN:r.IPN??'',category:r.category===null?null:id(r.category)}});
+  return {rows:sortRows(rows),parts:sortRows(partRows)};
  }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
    const path=op.kind==='create-company'?'api/company/':op.kind==='create-manufacturer-part'?'api/company/part/manufacturer/':'api/company/part/';
@@ -148,7 +149,7 @@ function extraVerified(op:Operation,before:Extra,after:Extra,ack:unknown){
  const a=before.rows,b=after.rows;
  if(op.kind==='move-category'){
   if(!a||!b)return false;const p=op.payload,categoryId=id(p.categoryId),newParentId=id(p.newParentId),expectedParentId=p.expectedParentId===null?null:id(p.expectedParentId);
-  const beforeCategories=a.filter(r=>r.kind==='category'),afterCategories=b.filter(r=>r.kind==='category'),beforeParts=a.filter(r=>r.kind==='part'),afterParts=b.filter(r=>r.kind==='part');
+  const beforeCategories=a,afterCategories=b,beforeParts=before.parts??[],afterParts=after.parts??[];
   const oldCategory=beforeCategories.find(r=>id(r.pk)===categoryId),newCategory=afterCategories.find(r=>id(r.pk)===categoryId);
   if(!oldCategory||!newCategory||oldCategory.parent!==expectedParentId||newCategory.parent!==newParentId||newCategory.name!==p.expectedName)return false;
   const oldRest={...oldCategory},newRest={...newCategory};delete oldRest.parent;delete newRest.parent;
