@@ -1,4 +1,4 @@
-name: AI intake API 232 Firefox browser
+name: AI intake dual-version Firefox browser
 on:
   pull_request:
     paths:
@@ -20,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [firefox]
+        api_version: [232,570]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,21 +40,21 @@ jobs:
           npm --prefix web run build:pages
           cp -R web/dist "$RUNNER_TEMP/studio-pages"
           npm --prefix web run build:gateway
-      - name: Run real HTTPS Gateway browser smoke against synthetic InvenTree 0.16.7/API 232
+      - name: Run real HTTPS Gateway browser smoke against the synthetic versioned InvenTree API
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/ai-intake-browser-evidence"
           set -o pipefail
           STUDIO_BROWSER="${{ matrix.browser }}" \
           STUDIO_PAGES_DIST="$RUNNER_TEMP/studio-pages" \
-          STUDIO_INVENTREE_API_VERSION=232 \
+          STUDIO_INVENTREE_API_VERSION="${{ matrix.api_version }}" \
           STUDIO_CASE_FAILURE_SCREENSHOT="$RUNNER_TEMP/ai-intake-browser-evidence/failure.png" \
           STUDIO_AI_VISUAL_EVIDENCE_DIR="$RUNNER_TEMP/ai-intake-browser-evidence" \
           python tests/gateway-browser-smoke.py 2>&1 | tee "$RUNNER_TEMP/ai-intake-browser-evidence/run.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ai-intake-api232-${{ matrix.browser }}-evidence
+          name: ai-intake-api${{ matrix.api_version }}-${{ matrix.browser }}-evidence
           path: ${{ runner.temp }}/ai-intake-browser-evidence/
           if-no-files-found: warn
           retention-days: 30
