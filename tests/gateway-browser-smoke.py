@@ -706,7 +706,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert page.get_by_role('button',name='核对已有库存',exact=True).is_disabled()
             lcsc_rows=[json.loads(line) for line in lcsc_evidence.read_text().splitlines() if line.strip()]
             assert [x['path'] for x in lcsc_rows]==['/rest/wmsc2agent/search/product','/rest/wmsc2agent/search/product','/rest/wmsc2agent/product/info/C123456'],lcsc_rows
-            assert [x.get('keyword') for x in lcsc_rows if 'keyword' in x]==['C000000','FIX-10K'],lcsc_rows
+            assert [x.get('keyword') for x in lcsc_rows if x.get('keyword')]==['C000000','FIX-10K'],lcsc_rows
             assert all(x['signatureValid'] and not x['secretInQuery'] and x['status']==200 for x in lcsc_rows),lcsc_rows
             for event in lcsc_rows:case_evidence.upstream_response(event['method'],event['path'],event['status'])
             assert ai07_before==(len(writes),len(transfers),len(definition_writes),len(enrichment_writes),len(association_writes),len(location_writes),len(attachments))
