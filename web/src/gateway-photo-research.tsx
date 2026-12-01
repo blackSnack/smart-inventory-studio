@@ -75,8 +75,9 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
   const packageKey=category?.parameters.find(k=>k.toLowerCase()==='package'||/封装|package/i.test(catalog.fieldDefinitions[k]?.labelZh??''));
   if(packageKey&&detail.package){
    const before=next.parameters[packageKey];
-   if(!before?.trim()){next.parameters[packageKey]=detail.package;next.fieldEvidence![packageKey]=[{url:evidenceUrl,locator:'LCSC 官方商品详情 · Package'}]}
-   else if(norm(before)!==norm(detail.package))conflicts.push('package');
+   if(!before?.trim())next.parameters[packageKey]=detail.package;
+   if(!before?.trim()||norm(before)===norm(detail.package))next.fieldEvidence![packageKey]=[{url:evidenceUrl,locator:'LCSC 官方商品详情 · Package'}];
+   else conflicts.push('package');
   }
   onChange(next);
   setLcscNotice(conflicts.length?'已填入空白字段；与当前草稿冲突的字段保持原值，请人工比较。':'已填入空白字段。请逐项核对并重新确认草稿；未覆盖任何已有值。');
