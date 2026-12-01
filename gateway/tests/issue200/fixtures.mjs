@@ -31,8 +31,6 @@ async function baselineInventoryFixture(t,api){
   const metadata=legacy?'/api/stock/location/1/metadata/':'/api/metadata/stocklocation/1/';
   const stock=[{pk:9,part:42,location:2,quantity:legacy?10:'10',batch:null,serial:null,status:10}];
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
-  const companies=[{pk:1,name:'Fixture Manufacturer',currency:'USD',is_manufacturer:true,is_supplier:false,website:'https://manufacturer.example',description:''},{pk:2,name:'Fixture Supplier',currency:'USD',is_manufacturer:false,is_supplier:true,website:'https://supplier.example',description:''}];
-  const supplierParts=[];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false}];
   const categories=[{pk:11,name:'Resistors',parent:null}];
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
@@ -93,6 +91,8 @@ export async function inventoryFixture(t,api,scenario='default'){
   if(scenario==='STOCK-05')stock.splice(0,1,makeStock(9,2,5,'B3'),makeStock(10,2,7,'B4'));
   if(scenario==='STOCK-07')stock.splice(0,1,makeStock(9,2,4,'B1'),makeStock(10,3,6,'B2'));
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
+  const companies=[{pk:1,name:'Fixture Manufacturer',currency:'USD',is_manufacturer:true,is_supplier:false,website:'https://manufacturer.example',description:''},{pk:2,name:'Fixture Supplier',currency:'USD',is_manufacturer:false,is_supplier:true,website:'https://supplier.example',description:''}];
+  const supplierParts=[];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false},{pk:3,name:'A-02',parent:1,structural:false,external:false}];
   const categories=[{pk:1,name:'Root',parent:null,description:'',structural:true},{pk:11,name:'Resistors',parent:1,description:'',structural:false},...(['DEF-03','DEF-04','DEF-05','DEF-06','DEF-07'].includes(scenario)?[{pk:12,name:'Fixture components',parent:1,description:'',structural:false}]:[])];
   let metadataValue={unrelated:'preserve'};
