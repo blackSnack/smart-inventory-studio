@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("READ-01", "AI-01", "AI-06", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-06", "CAB-01", "CAB-05")
+CASES = ("GW-01", "GW-02", "GW-03", "READ-01", "AI-01", "AI-06", "ERR-01", "ERR-02", "ERR-03", "UPG-01", "VIS-01", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-06", "CAB-01", "CAB-05")
 
 def snapshot(proc):
     proc.stdin.write("snapshot\n")
@@ -36,6 +36,32 @@ def restart_gateway(proc):
     proc.stdin.flush()
     line = proc.stdout.readline()
     assert line and json.loads(line).get("restarted") is True, "Gateway restart failed"
+
+def set_inventory_fault(proc, path, status):
+    proc.stdin.write("fail-inventory " + path + " " + str(status) + chr(10))
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line and json.loads(line).get("faultSet") is True, "synthetic upstream fault setup failed"
+
+def clear_inventory_fault(proc):
+    proc.stdin.write("clear-inventory-fault" + chr(10))
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line and json.loads(line).get("faultCleared") is True, "synthetic upstream fault cleanup failed"
+
+def approve_operation(page, origin, next_item=False):
+    if next_item:
+        page.get_by_role("button", name="读取并审核下一项").click()
+    else:
+        page.get_by_role("button", name="读取基线并生成审核").click()
+    page.get_by_role("heading", name="本次变更审核").wait_for()
+    for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                  "已核对元件身份", "允许对该测试实例执行"]:
+        page.get_by_label(label, exact=False).check()
+    with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                              and r.url.endswith("/execute") and r.request.method == "POST") as sent:
+        page.get_by_role("button", name="确认执行本项").click()
+    return sent.value.status, sent.value.json()
 
 def configure(page, provider, url, secret):
     panel = page.get_by_role("heading", name=provider, exact=True).locator("..").locator("..")
