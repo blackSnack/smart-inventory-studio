@@ -259,7 +259,7 @@ def run_browser_case(ctx, case, api):
         expected_gateway = [
             ("POST", r"/api/v1/native/prepare", 201, "/api/v1/native/prepare"),
             ("POST", r"/api/v1/native/[0-9a-f-]+/execute", 200, "/api/v1/native/:operation/execute"),
-            ("GET", r"/api/v1/health", 200, "/api/v1/health"),
+            ("GET", r"/api/v1/setup/status", 200, "/api/v1/setup/status"),
         ]
         expected_upstream = [
             ("POST", r"/api/stock/", 201, "/api/stock/"),
@@ -277,7 +277,7 @@ def run_browser_case(ctx, case, api):
         if evidence.get("final") != final:
             raise AssertionError("Gateway restart lost or duplicated a verified receipt")
     elif case == "VIS-01":
-        expected_gateway = [("GET", r"/api/v1/health", 200, "/api/v1/health")]
+        expected_gateway = [("GET", r"/api/v1/setup/status", 200, "/api/v1/setup/status")]
         expected_upstream = []
         operation = {"screenshots": ["mobile", "desktop"]}
         response = evidence.get("response")
