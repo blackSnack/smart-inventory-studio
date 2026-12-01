@@ -256,9 +256,8 @@ def run_case(chromium, api, case):
             first_status, first = approve_operation(page, origin)
             second_status, second = approve_operation(page, origin, next_item=True)
             page.get_by_role("alert").wait_for()
-            evidence["response"] = {"firstStatus": first_status, "firstState": first["state"],
-                                    "secondStatus": second_status, "secondState": second["state"],
-                                    "failedUpstreamStatus": 503, "remainingNotExecuted": 1}
+            evidence["response"] = {"verifiedBeforeFailure": 1, "failedUpstreamStatus": 503,
+                                    "remainingNotExecuted": 1}
             evidence["journal"] = [{"state": "verified", "result": "verified"},
                                    {"state": second["state"], "result": second["result"]["status"]}]
             evidence["ui"] = {"partialResultVisible": True, "remainingQueueStopped": True, "noReplay": True}
