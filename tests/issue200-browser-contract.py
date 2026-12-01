@@ -153,8 +153,8 @@ def run_case(chromium, api, case):
             evidence["ui"] = {"setupFormCompleted": True, "providersVisible": True}
             evidence["journal"] = None
         elif case == "GW-02":
-            assert page.get_by_text("只读连接通过", exact=True).is_visible()
-            assert page.get_by_text("文本连接通过", exact=True).is_visible()
+            configure(page, "InvenTree", info["inventory"] + "/", "synthetic-issue200-inventory")
+            configure(page, "AI Agent", info["ai"], "synthetic-issue200-ai")
             evidence["operation"] = {"configuredProviders": ["inventree", "ai"]}
             evidence["response"] = {"inventreeVerified": True, "aiVerified": True}
             evidence["ui"] = {"inventreeReadOnly": True, "aiTextOnly": True}
@@ -167,7 +167,7 @@ def run_case(chromium, api, case):
                 page.get_by_role("button", name="登录 Gateway", exact=True).click()
             assert invalid_login.value.status == 401
             page.get_by_role("alert").wait_for()
-            page.get_by_label("管理员密码", exact=True).fill("test-admin-password")
+            page.get_by_label("管理员密码", exact=True).fill("synthetic-issue200-password")
             with page.expect_response(lambda r: r.url == origin + "/api/v1/auth/login"
                                       and r.request.method == "POST") as valid_login:
                 page.get_by_role("button", name="登录 Gateway", exact=True).click()
@@ -181,6 +181,7 @@ def run_case(chromium, api, case):
         elif case == "ERR-01":
             activate(page)
             page.get_by_label("查找真实元件").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
             page.get_by_label("元件", exact=True).select_option("42")
             page.get_by_label("库位", exact=True).select_option("2")
             page.get_by_label("数量", exact=True).fill("3")
