@@ -83,7 +83,7 @@ test('LCSC official API key and secret are encrypted, redacted and quota is dura
     baseUrl:'https://ips.lcsc.com/rest/wmsc2agent/',apiKey,apiSecret,
     allowInsecureHttpOnPrivateNetwork:false
   });
-  const database=await readFile(join(f.directory,'gateway.sqlite'));
+  const database=Buffer.concat([await readFile(join(f.directory,'gateway.sqlite')),await readFile(join(f.directory,'gateway.sqlite-wal')).catch(()=>Buffer.alloc(0))]);
   assert.equal(database.includes(Buffer.from(apiKey)),false);
   assert.equal(database.includes(Buffer.from(apiSecret)),false);
   const start=Date.UTC(2026,11,1,1,0,0);
