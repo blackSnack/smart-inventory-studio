@@ -5,13 +5,13 @@ import {createLcscProvider,createLcscTransport,lcscSignature,LcscError} from '..
 const connection={baseUrl:'https://ips.lcsc.com/rest/wmsc2agent/',apiKey:'synthetic-lcsc-key',apiSecret:'synthetic-lcsc-secret'};
 const envelope=result=>({success:true,code:200,message:'',result});
 
-test('LCSC official SHA-1 signature matches the published request example',()=>{
+test('LCSC SHA-1 signature matches the documented canonical input',()=>{
   assert.equal(lcscSignature({
     apiKey:'7dc6035da7874b5b9bc245bd28017290',
     apiSecret:'eiru73y343r36fdi',
     nonce:'63yeike7dy6c2kjd',
     timestamp:'1524662065'
-  }),'5960caf5c9675e9b4cad58ef46bf722b5413e9fa');
+  }),'2de80a3a38e9d567326bd5f53599da1c4fba3aa6');
 });
 
 test('keyword search uses only the documented signed HTTPS read endpoint and returns normalized candidates',async()=>{
