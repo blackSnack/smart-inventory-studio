@@ -112,7 +112,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   const f=await listenFixture(t,(e,headers)=>{
     assert.equal(headers.authorization,'Token synthetic-issue200-inventory');
     const {path,method,query:q,body}=e;
-    if(method==='PATCH'&&/^\\/api\\/part\\/category\\/[1-9]\\d*\\/$/.test(path)){
+    if(method==='PATCH'&&/^\/api\/part\/category\/[1-9]\d*\/$/.test(path)){
       assert.deepEqual(q,{});
       const categoryId=Number(path.split('/')[4]),row=categories.find(x=>x.pk===categoryId);
       assert.ok(row);assert.deepEqual(Object.keys(body),['parent']);
