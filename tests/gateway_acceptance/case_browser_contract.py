@@ -104,7 +104,7 @@ def run_browser_case(ctx, case, api):
                "--api", str(api), "--case", case]
     proc = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
                           encoding="utf-8", timeout=240,
-                          env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot)})
+                          env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot), "STUDIO_CASE_ARTIFACT_DIR": str(ctx.artifacts)})
     records = []
     for line in proc.stdout.splitlines():
         if line.startswith("ISSUE200_BROWSER "):
