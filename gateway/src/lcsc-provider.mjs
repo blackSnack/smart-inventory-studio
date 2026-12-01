@@ -141,7 +141,7 @@ export function createLcscProvider(connection,{transport=createLcscTransport(),n
   if(!connection||connection.baseUrl!=='https://ips.lcsc.com/rest/wmsc2agent/'||!printable(connection.apiKey,256)||!printable(connection.apiSecret,256))throw fail('LCSC_CONFIGURATION_INVALID','LCSC official API connection is not configured',400);
   async function call(path,params={},signal){
     const timestamp=String(Math.floor(now()/1000)),random=nonce();
-    if(!/^[a-f0-9]{16}$/i.test(random))throw fail('LCSC_CONFIGURATION_INVALID','LCSC request nonce is invalid',400);
+    if(!/^[a-z0-9]{16}$/i.test(random))throw fail('LCSC_CONFIGURATION_INVALID','LCSC request nonce is invalid',400);
     const query={...params,key:connection.apiKey,nonce:random,timestamp,signature:lcscSignature({apiKey:connection.apiKey,apiSecret:connection.apiSecret,nonce:random,timestamp})};
     const response=await transport(path,query,signal);
     if(!response.ok)throw fail(response.status===401||response.status===403?'LCSC_AUTH_FAILED':response.status===429?'LCSC_RATE_LIMITED':'LCSC_UNAVAILABLE','LCSC API request failed',response.status===401||response.status===403?403:response.status===429?429:502);
