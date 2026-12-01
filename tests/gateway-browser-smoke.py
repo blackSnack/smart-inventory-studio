@@ -707,6 +707,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             lcsc_rows=[json.loads(line) for line in lcsc_evidence.read_text().splitlines() if line.strip()]
             assert [x['path'] for x in lcsc_rows]==['/rest/wmsc2agent/search/product','/rest/wmsc2agent/search/product','/rest/wmsc2agent/product/info/C123456'],lcsc_rows
             assert [x.get('keyword') for x in lcsc_rows if 'keyword' in x]==['C000000','FIX-10K'],lcsc_rows
+            assert all(x['signatureValid'] and not x['secretInQuery'] and x['status']==200 for x in lcsc_rows),lcsc_rows
             for event in lcsc_rows:case_evidence.upstream_response(event['method'],event['path'],event['status'])
             assert ai07_before==(len(writes),len(transfers),len(definition_writes),len(enrichment_writes),len(association_writes),len(location_writes),len(attachments))
             case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize'),('POST','/api/v1/admin/connections/lcsc/test'),('POST','/api/v1/suppliers/lcsc/search'),('GET','/api/v1/suppliers/lcsc/products/C123456')],upstream=[('POST','/v1/chat/completions'),('GET','/rest/wmsc2agent/search/product'),('GET','/rest/wmsc2agent/search/product'),('GET','/rest/wmsc2agent/product/info/C123456')],inventory_writes=0)
