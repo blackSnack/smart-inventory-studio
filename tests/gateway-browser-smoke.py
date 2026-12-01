@@ -239,7 +239,9 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
     with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
     origin='https://127.0.0.1:'+str(port)
     config.write_text(json.dumps({'host':'127.0.0.1','port':port,'dataDir':str(data),'tls':{'mode':'local-ca'}}))
-    proc=subprocess.Popen(['node',str(ROOT/'gateway/src/server.mjs'),'--config',str(config)],cwd=ROOT,stdout=subprocess.DEVNULL)
+    lcsc_evidence=Path(tmp)/'lcsc-evidence.jsonl';lcsc_evidence.write_text('')
+    gateway_env=dict(os.environ);gateway_env['STUDIO_LCSC_EVIDENCE']=str(lcsc_evidence)
+    proc=subprocess.Popen(['node',str(ROOT/'tests/gateway-lcsc-browser-host.mjs'),str(config)],cwd=ROOT,env=gateway_env,stdout=subprocess.DEVNULL)
     public=None
     try:
         # Validate actual TLS with the generated CA. Browser trust is scoped to a
