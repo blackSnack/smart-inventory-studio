@@ -352,6 +352,15 @@ def run_baseline(screenshot):
         proc = subprocess.run([sys.executable, str(ROOT / "tests/gateway-browser-smoke.py")],
                               cwd=ROOT, capture_output=True, text=True, timeout=600,
                               env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot)})
+        summary = next((line for line in proc.stdout.splitlines() if line.startswith("CASE SUMMARY ")), None)
+        if summary is not None:
+            print("SHARED_SMOKE " + summary, flush=True)
+        if proc.returncode != 0:
+            last_error = next((line.strip() for line in reversed(proc.stderr.splitlines()) if line.strip()), "")
+            match = re.match(r"([A-Za-z_][A-Za-z0-9_]*)(?::|$)", last_error)
+            print("SHARED_SMOKE_EXIT_CODE=" + str(proc.returncode), flush=True)
+            if match:
+                print("SHARED_SMOKE_EXIT_ERROR_TYPE=" + match.group(1), flush=True)
         return baseline_evidence(proc.stdout, proc.returncode)
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
