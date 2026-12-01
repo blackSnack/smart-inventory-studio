@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from urllib.parse import urlparse
 
-BASELINE_CASES = (
+CASE_IDS = (\n    'AI-07',\n)\n\nBASELINE_CASES = (
     "GW-01", "READ-01", "AI-01", "STOCK-01", "DEF-01", "DEF-02",
     "DEF-03", "STOCK-02", "STOCK-03", "CAB-01", "STOCK-04",
     "STOCK-05", "CAB-02",
@@ -20,7 +20,8 @@ class CaseEvidence:
     Only method, path (without query), status and counts enter the report.
     Business-specific payload/readback assertions stay in the scenario.
     """
-    def __init__(self):
+    def __init__(self,api_version=570):
+        self.api_version = api_version
         self.gateway = []
         self.upstream = []
         self.active = None
@@ -52,7 +53,7 @@ class CaseEvidence:
 
     def begin(self, case):
         assert self.active is None, ("unfinished case", self.active)
-        assert case in BASELINE_CASES and case not in self.completed, case
+        assert case in BASELINE_CASES + CASE_IDS and case not in self.completed, case
         self.active = (case, len(self.gateway), len(self.upstream))
         print("CASE BEGIN", case, flush=True)
 
@@ -76,7 +77,7 @@ class CaseEvidence:
         mutations = [e for e in provider if e[0] in ("POST", "PUT", "PATCH", "DELETE")
                      and e[1].startswith("/api/")]
         assert len(mutations) == inventory_writes, (case, inventory_writes, mutations)
-        print("CASE PASS " + json.dumps({"case": case, "apiVersion": 570,
+        print("CASE PASS " + json.dumps({"case": case, "apiVersion": self.api_version,
               "gateway": self._counts(browser), "upstream": self._counts(provider),
               "inventoryWrites": len(mutations)}, ensure_ascii=False), flush=True)
         self.completed.append(case)
