@@ -214,19 +214,30 @@ export class GatewayStore {
       .run(provider,base,model,encrypt(this.key,secret),Date.now(),allowPrivateHttp);
   }
 
+  setLcscConnection(apiKey,apiSecret) {
+    if(typeof apiKey!=='string'||!apiKey.trim()||apiKey.length>256||!/^[\x21-\x7e]+$/.test(apiKey)||
+        typeof apiSecret!=='string'||!apiSecret.trim()||apiSecret.length>256||!/^[\x21-\x7e]+$/.test(apiSecret))throw Error('invalid LCSC configuration');
+    this.db.prepare(`INSERT INTO gateway_connections(provider,base_url,model,secret_ciphertext,updated_at,allow_private_http)
+      VALUES('lcsc','https://ips.lcsc.com/rest/wmsc2agent/',?,?,?,0)
+      ON CONFLICT(provider) DO UPDATE SET base_url=excluded.base_url,model=excluded.model,
+      secret_ciphertext=excluded.secret_ciphertext,updated_at=excluded.updated_at,allow_private_http=0`)
+      .run(apiKey.trim(),encrypt(this.key,apiSecret),Date.now());
+  }
+
   deleteConnection(provider) {
-    if(!['inventree','ai'].includes(provider))throw Error('invalid provider');
+    if(!['inventree','ai','lcsc'].includes(provider))throw Error('invalid provider');
     this.db.prepare('DELETE FROM gateway_connections WHERE provider=?').run(provider);
   }
 
   connectionStatus() {
     const rows=this.db.prepare('SELECT provider,base_url,model,updated_at,allow_private_http FROM gateway_connections').all();
-    const status={inventree:{configured:false,baseUrl:'',tokenConfigured:false,allowInsecureHttpOnPrivateNetwork:false,transportMode:'unconfigured',risk:null},ai:{configured:false,baseUrl:'',model:'',apiKeyConfigured:false,allowInsecureHttpOnPrivateNetwork:false,transportMode:'unconfigured',risk:null}};
+    const status={inventree:{configured:false,baseUrl:'',tokenConfigured:false,allowInsecureHttpOnPrivateNetwork:false,transportMode:'unconfigured',risk:null},ai:{configured:false,baseUrl:'',model:'',apiKeyConfigured:false,allowInsecureHttpOnPrivateNetwork:false,transportMode:'unconfigured',risk:null},lcsc:{configured:false,baseUrl:'https://ips.lcsc.com/rest/wmsc2agent/',apiKeyConfigured:false,apiSecretConfigured:false,allowInsecureHttpOnPrivateNetwork:false,transportMode:'unconfigured',risk:null}};
     for(const row of rows){
       const http=row.allow_private_http===1&&new URL(row.base_url).protocol==='http:';
       const policy={allowInsecureHttpOnPrivateNetwork:http,transportMode:http?'private-http':'https',risk:http?'Gateway-to-upstream credentials and data are unencrypted; destination policy is checked on every request.':null};
       if(row.provider==='inventree')status.inventree={configured:true,baseUrl:row.base_url,tokenConfigured:true,updatedAt:row.updated_at,...policy};
       if(row.provider==='ai')status.ai={configured:true,baseUrl:row.base_url,model:row.model,apiKeyConfigured:true,updatedAt:row.updated_at,...policy};
+      if(row.provider==='lcsc')status.lcsc={configured:true,baseUrl:'https://ips.lcsc.com/rest/wmsc2agent/',apiKeyConfigured:true,apiSecretConfigured:true,updatedAt:row.updated_at,allowInsecureHttpOnPrivateNetwork:false,transportMode:'https',risk:null};
     }
     return status;
   }
@@ -237,7 +248,26 @@ export class GatewayStore {
     const secret=decrypt(this.key,row.secret_ciphertext);
     const allowInsecureHttpOnPrivateNetwork=row.allow_private_http===1;
     const baseUrl=normalizeUpstreamBase(row.base_url,allowInsecureHttpOnPrivateNetwork);
+    if(provider==='lcsc')return {baseUrl,apiKey:row.model,apiSecret:secret,allowInsecureHttpOnPrivateNetwork:false};
     return provider==='inventree'?{baseUrl,token:secret,allowInsecureHttpOnPrivateNetwork}:{baseUrl,model:row.model,apiKey:secret,allowInsecureHttpOnPrivateNetwork};
+  }
+
+  reserveLcscRequest(now=Date.now()) {
+    if(!Number.isSafeInteger(now)||now<0)return false;
+    const day=new Date(now).toISOString().slice(0,10),minute=Math.floor(now/60000);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row=this.db.prepare('SELECT value FROM gateway_metadata WHERE key=?').get('lcsc_request_quota');
+      let state={day,dayCount:0,minute,minuteCount:0};
+      if(row){try{state={...state,...JSON.parse(row.value)}}catch{state={day,dayCount:0,minute,minuteCount:0}}}
+      if(state.day!==day){state.day=day;state.dayCount=0}
+      if(state.minute!==minute){state.minute=minute;state.minuteCount=0}
+      if(state.dayCount>=900||state.minuteCount>=180){this.db.exec('ROLLBACK');return false}
+      state.dayCount++;state.minuteCount++;
+      this.db.prepare('INSERT INTO gateway_metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+        .run('lcsc_request_quota',JSON.stringify(state));
+      this.db.exec('COMMIT');return true;
+    } catch(error) {try{this.db.exec('ROLLBACK')}catch{}throw error}
   }
 
   journalStore(instanceId) {return new SQLiteJournalStore(this.db,instanceId)}
