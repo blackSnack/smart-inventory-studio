@@ -111,7 +111,7 @@ async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>
   const [categories,parts,stock]=await Promise.all([read.list('api/part/category/'),read.list('api/part/'),read.list('api/stock/')]);
   const rows=categories.map(x=>{const r=obj(x);return {pk:id(r.pk),name:r.name,parent:r.parent===null?null:id(r.parent),structural:r.structural===true,description:r.description??''}});
   const partRows=parts.map(x=>{const r=obj(x);return {pk:id(r.pk),IPN:r.IPN??'',category:r.category===null?null:id(r.category)}});
-  const stockRows=stock.map(x=>{const r=obj(x);return {pk:id(r.pk),part:id(r.part),location:id(r.location),quantity:String(r.quantity)}});
+  const stockRows=stock.map(x=>{const r=obj(x);return {pk:id(r.pk),part:id(r.part),location:r.location===null?null:id(r.location),quantity:String(r.quantity)}});
   return {rows:sortRows(rows),parts:sortRows(partRows),stock:sortRows(stockRows)};
  }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
