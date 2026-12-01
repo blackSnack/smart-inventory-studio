@@ -379,7 +379,16 @@ def run_baseline(screenshot):
             [{"case": row["case"], "status": row["status"]}
              for row in evidence["cases"]], separators=(",", ":")), flush=True)
         return evidence
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+        frames = []
+        for frame in traceback.extract_tb(exc.__traceback__):
+            try:
+                if Path(frame.filename).resolve().is_relative_to(ROOT):
+                    frames.append(frame.lineno)
+            except (OSError, ValueError):
+                continue
+        print("SHARED_SMOKE_EVIDENCE_ERROR_TYPE=" + type(exc).__name__, flush=True)
+        print("SHARED_SMOKE_EVIDENCE_ERROR_LINES=" + json.dumps(frames[-5:]), flush=True)
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
 
 
