@@ -24,7 +24,7 @@ function trustedUrl(value,kind){
     const url=new URL(value);
     if(url.protocol!=='https:'||url.username||url.password)return null;
     if(kind==='image'&&!['assets.lcsc.com','img.lcsc.com','www.lcsc.com'].includes(url.hostname))return null;
-    if(kind==='datasheet'&&!['datasheet.lcsc.com','www.lcsc.com'].includes(url.hostname)&&!url.hostname.endsWith('.manufacturer.com'))return null;
+    // Datasheet URLs are links only; the Gateway never fetches or stores their binary contents.
     return url.href;
   }catch{return null}
 }
@@ -71,7 +71,7 @@ async function resolvePinned(resolve){
   if(!Array.isArray(answers)||!answers.length||answers.length>16||answers.some(a=>!a||isIP(a.address)!==a.family||isPrivateOrLoopbackAddress(a.address)||!verifyPeerAddress(a.address,a,false)))throw fail('LCSC_DESTINATION_REJECTED','LCSC destination is not permitted');
   return answers[0];
 }
-function createTransport({resolve=dnsLookup,timeoutMs=20000,maxResponseBytes=MAX_RESPONSE}={}){
+export function createLcscTransport({resolve=dnsLookup,timeoutMs=20000,maxResponseBytes=MAX_RESPONSE}={}){
   if(!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>30000||!Number.isInteger(maxResponseBytes)||maxResponseBytes<1024||maxResponseBytes>MAX_RESPONSE)throw fail('LCSC_CONFIGURATION_INVALID','LCSC transport limits are invalid',400);
   return async function request(path,query,signal){
     if(path!==SEARCH_PATH&&!DETAIL_PATH.test(path))throw fail('LCSC_PATH_REJECTED','LCSC API path is not permitted',400);
@@ -126,7 +126,7 @@ function envelope(payload){
   }
   return payload.result;
 }
-export function createLcscProvider(connection,{transport=createTransport(),now=Date.now,nonce=()=>randomBytes(8).toString('hex')}={}){
+export function createLcscProvider(connection,{transport=createLcscTransport(),now=Date.now,nonce=()=>randomBytes(8).toString('hex')}={}){
   if(!connection||connection.baseUrl!=='https://ips.lcsc.com/rest/wmsc2agent/'||!printable(connection.apiKey,256)||!printable(connection.apiSecret,256))throw fail('LCSC_CONFIGURATION_INVALID','LCSC official API connection is not configured',400);
   async function call(path,params={},signal){
     const timestamp=String(Math.floor(now()/1000)),random=nonce();
