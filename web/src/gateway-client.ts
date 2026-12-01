@@ -1,6 +1,7 @@
-export type Provider='inventree'|'ai';
+export type Provider='inventree'|'ai'|'lcsc';
 export type GatewaySession={authenticated:true;csrfToken:string;expiresAt:number};
-export type ConnectionStatus={configured:boolean;baseUrl:string;model?:string;tokenConfigured?:boolean;apiKeyConfigured?:boolean;allowInsecureHttpOnPrivateNetwork:boolean;transportMode:'https'|'private-http'|'unconfigured';risk:string|null;updatedAt?:number};
+export type LcscProduct={productNumber:string;name:string|null;mpn:string|null;manufacturer:string|null;package:string|null;description:string|null;productUrl:string;imageUrl:string|null;datasheetUrl:string|null};
+export type ConnectionStatus={configured:boolean;baseUrl:string;model?:string;tokenConfigured?:boolean;apiKeyConfigured?:boolean;apiSecretConfigured?:boolean;allowInsecureHttpOnPrivateNetwork:boolean;transportMode:'https'|'private-http'|'unconfigured';risk:string|null;updatedAt?:number};
 export type Connections=Record<Provider,ConnectionStatus>;
 export class GatewayError extends Error{constructor(public status:number,public code:string,public correlationId?:string){super('Gateway request failed (HTTP '+status+')')}}
 const root='/api/v1';
@@ -29,11 +30,16 @@ export class GatewayClient{
  async setup(setupToken:string,password:string){const s=await this.request<GatewaySession>(root+'/setup','POST',{setupToken,password});this.session=s;return s}
  async logout(){await this.request(root+'/auth/logout','POST',{});this.session=null}
  connections(){return this.request<Connections>(root+'/admin/connections')}
- testConnection(provider:Provider){return this.request<{verified:'inventory-read'|'ai-text'}>(root+'/admin/connections/'+provider+'/test','POST',{})}
+ testConnection(provider:Provider){return this.request<{verified:'inventory-read'|'ai-text'|'lcsc-api';writeEnabled:false}>(root+'/admin/connections/'+provider+'/test','POST',{})}
  async saveConnection(provider:Provider,baseUrl:string,secret:string,model:string,allowHttp:boolean){
   const body={baseUrl,allowInsecureHttpOnPrivateNetwork:allowHttp,...(provider==='inventree'?{token:secret}:{apiKey:secret,model})};
   await this.request(root+'/admin/connections/'+provider,'PUT',body);return this.connections();
  }
+ async saveLcscConnection(apiKey:string,apiSecret:string){
+  await this.request(root+'/admin/connections/lcsc','PUT',{apiKey,apiSecret});return this.connections();
+ }
+ searchLcsc(keyword:string,signal?:AbortSignal){return this.request<{source:'LCSC';products:LcscProduct[]}>(root+'/suppliers/lcsc/search','POST',{keyword},signal)}
+ lcscProduct(productNumber:string,signal?:AbortSignal){if(!/^C[0-9]{2,12}$/i.test(productNumber))throw Error('invalid LCSC product number');return this.request<{source:'LCSC';product:LcscProduct}>(root+'/suppliers/lcsc/products/'+productNumber.toUpperCase(),'GET',undefined,signal)}
  async removeConnection(provider:Provider){await this.request(root+'/admin/connections/'+provider,'DELETE');return this.connections()}
  async all<T>(route:string,query:Record<string,string>={},signal?:AbortSignal):Promise<T[]>{
   const result:T[]=[];let offset=0,total:number|undefined;
