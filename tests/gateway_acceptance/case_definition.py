@@ -313,6 +313,103 @@ def _run_batch(ctx):
     _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes)
 
 
+def _run_relations(ctx):
+    e = _browser_evidence(ctx, "DEF-07")
+    expected_writes = [
+        {"method": "POST", "path": "/api/company/", "status": 201,
+         "body": {"name": "Synthetic New Manufacturer", "currency": "USD",
+                  "is_manufacturer": True, "is_supplier": False,
+                  "website": "https://manufacturer.example/official",
+                  "description": "Synthetic manufacturer"}, "query": {}},
+        {"method": "POST", "path": "/api/company/", "status": 201,
+         "body": {"name": "Synthetic New Supplier", "currency": "USD",
+                  "is_manufacturer": False, "is_supplier": True,
+                  "website": "https://supplier.example/official",
+                  "description": "Synthetic supplier"}, "query": {}},
+        {"method": "POST", "path": "/api/company/part/manufacturer/", "status": 201,
+         "body": {"part": 42, "manufacturer": 3, "MPN": "SYN-MPN-42",
+                  "link": "https://manufacturer.example/parts/SYN-MPN-42",
+                  "description": "Synthetic manufacturer part"}, "query": {}},
+        {"method": "POST", "path": "/api/company/part/", "status": 201,
+         "body": {"part": 42, "supplier": 4, "SKU": "SYN-SKU-42",
+                  "link": "https://supplier.example/SYN-SKU-42",
+                  "description": "Synthetic supplier part"}, "query": {}},
+    ]
+    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    gateway = [row for row in e["gateway"] if row["method"] == "POST" and (
+        row["path"] == "/api/v1/native/prepare" or
+        re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))]
+    expected_gateway = []
+    for _ in range(4):
+        expected_gateway.extend([
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        ])
+    expected_gateway.append({"method": "POST", "path": "/api/v1/native/prepare", "status": 409})
+    actual_gateway = [{"method": row["method"],
+                       "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
+                       "status": row["status"]} for row in gateway]
+
+    initial_companies = [
+        {"pk": 1, "name": "Fixture Manufacturer", "currency": "USD",
+         "is_manufacturer": True, "is_supplier": False,
+         "website": "https://manufacturer.example", "description": ""},
+        {"pk": 2, "name": "Fixture Supplier", "currency": "USD",
+         "is_manufacturer": False, "is_supplier": True,
+         "website": "https://supplier.example", "description": ""},
+    ]
+    expected_companies = initial_companies + [
+        {"pk": 3, "name": "Synthetic New Manufacturer", "currency": "USD",
+         "is_manufacturer": True, "is_supplier": False,
+         "website": "https://manufacturer.example/official",
+         "description": "Synthetic manufacturer"},
+        {"pk": 4, "name": "Synthetic New Supplier", "currency": "USD",
+         "is_manufacturer": False, "is_supplier": True,
+         "website": "https://supplier.example/official",
+         "description": "Synthetic supplier"},
+    ]
+    initial_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1"}]
+    actual_stock_initial = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                             "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                            for row in e["initial"]["stock"]]
+    actual_stock_final = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                           "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                          for row in e["final"]["stock"]]
+    expected_manufacturer = [{"pk": 1, "part": 42, "manufacturer": 3, "MPN": "SYN-MPN-42",
+                              "link": "https://manufacturer.example/parts/SYN-MPN-42",
+                              "description": "Synthetic manufacturer part"}]
+    expected_supplier = [{"pk": 1, "part": 42, "supplier": 4, "SKU": "SYN-SKU-42",
+                          "link": "https://supplier.example/SYN-SKU-42",
+                          "description": "Synthetic supplier part"}]
+    actual_manufacturer = [{"pk": row["pk"], "part": row["part"], "manufacturer": row["manufacturer"],
+                            "MPN": row["MPN"], "link": row["link"], "description": row["description"]}
+                           for row in e["final"]["manufacturerParts"]]
+    actual_supplier = [{"pk": row["pk"], "part": row["part"], "supplier": row["supplier"],
+                        "SKU": row["SKU"], "link": row["link"], "description": row["description"]}
+                       for row in e["final"]["supplierParts"]]
+    ctx.equal("initial", {"companies": initial_companies, "manufacturerParts": [],
+                          "supplierParts": [], "stock": initial_stock},
+              {"companies": e["initial"]["companies"], "manufacturerParts": e["initial"]["manufacturerParts"],
+               "supplierParts": e["initial"]["supplierParts"], "stock": actual_stock_initial})
+    ctx.equal("operation", {"kind": "company-and-part-relations", "verifiedOperations": 4,
+                            "duplicateAttemptStatus": 409}, e["operation"])
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes},
+              {"gateway": actual_gateway, "upstream": writes})
+    ctx.equal("response", {"verifiedOperations": 4, "duplicateAttemptStatus": 409}, e["response"])
+    ctx.equal("state", {"companies": expected_companies, "manufacturerParts": expected_manufacturer,
+                        "supplierParts": expected_supplier, "stock": initial_stock},
+              {"companies": e["final"]["companies"], "manufacturerParts": actual_manufacturer,
+               "supplierParts": actual_supplier, "stock": actual_stock_final})
+    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 4, e["journal"])
+    ctx.equal("readback", {"companies": expected_companies, "manufacturerParts": expected_manufacturer,
+                           "supplierParts": expected_supplier}, e["readback"])
+    ctx.equal("ui", {"manufacturerCreated": True, "supplierCreated": True,
+                     "manufacturerPartReadback": True, "supplierPartReadback": True,
+                     "duplicateRejected": True, "duplicateWritePrevented": True}, e["ui"])
+    ctx.equal("side_effects", expected_writes, writes)
+    _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes)
+
+
 def register(registry):
     registry.add("DEF-01", 232, _run_category)
     registry.add("DEF-01", 570, _run_category)
@@ -324,3 +421,5 @@ def register(registry):
     registry.add("DEF-04", 570, _run_association)
     registry.add("DEF-06", 232, _run)
     registry.add("DEF-06", 570, _run)
+    registry.add("DEF-07", 232, _run_relations)
+    registry.add("DEF-07", 570, _run_relations)
