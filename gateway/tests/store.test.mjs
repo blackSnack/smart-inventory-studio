@@ -84,7 +84,7 @@ test('LCSC official API key and secret are encrypted, redacted and quota is dura
     allowInsecureHttpOnPrivateNetwork:false
   });
   const database=await readFile(join(f.directory,'gateway.sqlite'));
-  assert.equal(database.includes(Buffer.from(apiKey)),true);
+  assert.equal(database.includes(Buffer.from(apiKey)),false);
   assert.equal(database.includes(Buffer.from(apiSecret)),false);
   const start=Date.UTC(2026,11,1,1,0,0);
   for(let i=0;i<180;i++)assert.equal(store.reserveLcscRequest(start+i),true);
