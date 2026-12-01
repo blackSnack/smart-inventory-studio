@@ -1213,9 +1213,21 @@ def run_case(chromium, api, case):
         if case == "DEF-01":
             evidence["readback"] = after["state"]["categories"]
         if case == "DEF-05":
-            evidence["readback"] = {"parts": after["state"]["parts"], "stock": after["state"]["stock"]}
+            part = after["state"]["parts"][-1]
+            stock = after["state"]["stock"][-1]
+            evidence["readback"] = {
+                "newPart": {key: part[key] for key in ("pk", "IPN", "name", "description", "category",
+                                                        "units", "active", "virtual", "trackable",
+                                                        "is_template", "assembly", "component")},
+                "newStock": {"pk": stock["pk"], "part": stock["part"], "location": stock["location"],
+                             "quantity": str(stock["quantity"])}
+            }
         if case == "STOCK-06":
-            evidence["readback"] = {"stock": after["state"]["stock"]}
+            added = after["state"]["stock"][len(before["state"]["stock"]):]
+            evidence["readback"] = {
+                "addedStock": [{"pk": x["pk"], "part": x["part"], "location": x["location"],
+                                "quantity": str(x["quantity"])} for x in added]
+            }
         if case == "DEF-07":
             evidence["readback"] = {
                 "companies": after["state"]["companies"],
