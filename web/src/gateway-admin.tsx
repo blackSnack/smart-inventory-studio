@@ -12,7 +12,7 @@ export function GatewayAdmin({client,onChanged}:{client:GatewayClient;onChanged?
  async function perform(fn:()=>Promise<void>){if(running.current)return;running.current=true;setBusy(true);setError('');try{await fn()}catch(e){if(mounted.current){if(e instanceof GatewayError&&e.status===401)publish(null);setError(failure(e))}}finally{running.current=false;if(mounted.current)setBusy(false)}}
  async function refresh(){const s=await client.setupStatus();setSetup(s.required);if(!s.required&&await client.resume())publish(await client.connections());else publish(null);setReady(true)}
  useEffect(()=>{mounted.current=true;let active=true;void (async()=>{try{const s=await client.setupStatus();const session=!s.required?await client.resume():null;const data=session?await client.connections():null;if(active){setSetup(s.required);publish(data);setReady(true)}}catch(e){if(active){setError(failure(e));setReady(true)}}})();return()=>{active=false;mounted.current=false}},[client]);
- function start(provider:Provider,row:ConnectionStatus){setDraft({baseUrl:row.baseUrl,secret:'',model:row.model??'',consent:false});setEditing(provider);setError('')}
+ function start(provider:Provider,row:ConnectionStatus){setDraft({baseUrl:row.baseUrl,secret:'',secret2:'',model:row.model??'',consent:false});setEditing(provider);setError('')}
  function close(){if(busy)return;setDraft(blank);setEditing(null);setRemove(null)}
  let protocol='';try{const u=new URL(draft.baseUrl);if(!u.username&&!u.password&&!u.search&&!u.hash)protocol=u.protocol}catch{}
  const valid=editing==='lcsc'?!!draft.secret.trim()&&!!draft.secret2.trim():['https:','http:'].includes(protocol)&&!!draft.secret.trim()&&(editing!=='ai'||!!draft.model.trim())&&(protocol!=='http:'||draft.consent);
