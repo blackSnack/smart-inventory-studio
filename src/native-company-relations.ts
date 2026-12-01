@@ -91,13 +91,13 @@ export class NativeCompanyRelationsTransport implements OperationTransport{
   const rows=await this.rows(d);
   if(d.kind==='create-company'){
    const matches=rows.filter(r=>norm(text(r.name,100))===norm(d.name));
-   if(matches.length)throw Error('company name already exists; select and review the existing identity');
+   if(matches.length)throw Error('duplicate company identity already exists; select and review the existing identity');
   }else{
    await this.part(d.partId);
    await this.company(d.companyId,d.kind==='create-manufacturer-part'?'manufacturer':'supplier');
    if(d.kind==='create-manufacturer-part'){
     const matches=rows.filter(r=>id(r.part)===d.partId&&id(r.manufacturer)===d.companyId&&r.MPN===d.mpn);
-    if(matches.length)throw Error('manufacturer part identity already exists');
+    if(matches.length)throw Error('duplicate manufacturer part identity');
    }else{
     if(d.manufacturerPartId){
      const manufacturerParts=(await this.read.list('api/company/part/manufacturer/')).map(obj);
@@ -105,7 +105,7 @@ export class NativeCompanyRelationsTransport implements OperationTransport{
      if(!mp||id(mp.part)!==d.partId)throw Error('manufacturer part does not belong to selected Part');
     }
     const matches=rows.filter(r=>id(r.part)===d.partId&&id(r.supplier)===d.companyId&&r.SKU===d.sku);
-    if(matches.length)throw Error('supplier SKU identity already exists');
+    if(matches.length)throw Error('duplicate supplier SKU identity');
    }
   }
   const response=await this.request(new URL(route(d),this.base),{
