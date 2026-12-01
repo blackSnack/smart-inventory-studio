@@ -331,8 +331,13 @@ def baseline_evidence(stdout, returncode):
             for layer in LAYERS:
                 records[case][layer] = [event(e["method"], e["path"], e["status"], e["count"])
                                         for e in row[layer]]
-                if not records[case][layer]:
-                    raise ValueError("missing baseline HTTP evidence")
+                if layer == "gateway" and not records[case][layer]:
+                    raise ValueError("missing baseline Gateway HTTPS evidence")
+            mutations = sum(int(e.get("count", 1)) for e in row["upstream"]
+                            if e.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                            and str(e.get("path", "")).startswith("/api/"))
+            if row["inventoryWrites"] != mutations:
+                raise ValueError("baseline inventory write count does not match upstream ledger")
         elif line.startswith("CASE SUMMARY "):
             if summary is not None:
                 raise ValueError("duplicate baseline summary")
