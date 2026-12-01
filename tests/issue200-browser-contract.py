@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("READ-01", "AI-01", "AI-06", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-06", "DEF-07", "CAB-01", "CAB-05")
+CASES = ("READ-01", "AI-01", "AI-06", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-05", "DEF-06", "DEF-07", "STOCK-06", "CAB-01", "CAB-05")
 
 def snapshot(proc):
     proc.stdin.write("snapshot\n")
@@ -650,6 +650,39 @@ def run_case(chromium, api, case):
             evidence["journal"] = {"state": result["state"], "result": result["result"]}
             page.get_by_text("本项已读回验证。", exact=True).wait_for()
             evidence["ui"] = {"associationVerified": True}
+        elif case == "DEF-05":
+            activate(page)
+            page.get_by_role("button", name="返回库存").click()
+            page.get_by_role("button", name="新元件 / 批量建档").click()
+            page.get_by_label("操作", exact=True).select_option("part")
+            page.get_by_label("分类").select_option("12")
+            page.get_by_label("单位").fill("pcs")
+            page.get_by_label("新 IPN").fill("R-01")
+            page.get_by_label("元件名称").fill("Synthetic duplicate identity")
+            page.get_by_label("规格描述").fill("Duplicate IPN must not create another Part")
+            page.get_by_label("建档验证后继续入库").check()
+            page.get_by_label("总入库数量").fill("4")
+            page.get_by_label("库位").nth(0).select_option("3")
+            page.get_by_label("数量").nth(0).fill("4")
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as duplicate:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert duplicate.value.status == 409
+            page.get_by_role("button", name="取消未发送的剩余项").click()
+
+            page.get_by_label("新 IPN").fill("DEF05-NEW")
+            page.get_by_label("元件名称").fill("Synthetic new partial Part")
+            page.get_by_label("规格描述").fill("Created only after exact IPN absence review")
+            create_result = approve_operation(page, origin)
+            receipt_result = approve_operation(page, origin, next_item=True)
+            evidence["operation"] = {"kind": "create-part-and-receipt", "ipn": "DEF05-NEW",
+                                     "categoryId": 12, "locationId": 3, "quantity": 4}
+            evidence["response"] = {"verifiedOperations": 2, "duplicateAttemptStatus": duplicate.value.status,
+                                    "createPart": create_result, "receipt": receipt_result}
+            evidence["journal"] = [{"state": "verified", "result": "verified"} for _ in range(2)]
+            evidence["ui"] = {"duplicateIpnRejected": True, "duplicateWritePrevented": True,
+                              "newPartCreated": True, "partIdBoundToReceipt": True,
+                              "receiptReadback": True, "singleNewPart": True}
         elif case == "DEF-06":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
@@ -781,6 +814,36 @@ def run_case(chromium, api, case):
             evidence["ui"] = {"manufacturerCreated": True, "supplierCreated": True,
                               "manufacturerPartReadback": True, "supplierPartReadback": True,
                               "duplicateRejected": True, "duplicateWritePrevented": True}
+        elif case == "STOCK-06":
+            activate(page)
+            search = page.get_by_label("查找真实元件")
+            search.fill("R-01")
+            search.press("Enter")
+            page.get_by_label("元件", exact=True).select_option("42")
+            page.get_by_label("总入库数量").fill("10")
+            page.get_by_label("库位").nth(0).select_option("2")
+            page.get_by_label("数量").nth(0).fill("3")
+            page.get_by_role("button", name="增加库位").click()
+            page.get_by_label("数量").nth(1).fill("6")
+            # Missing destination is rejected locally; no Gateway prepare is sent.
+            page.get_by_role("button", name="读取基线并生成审核").click()
+            page.get_by_role("alert").wait_for()
+            page.get_by_label("库位").nth(1).select_option("3")
+            # A 3 + 6 allocation is rejected against the explicit total of 10.
+            page.get_by_role("button", name="读取基线并生成审核").click()
+            page.get_by_role("alert").wait_for()
+            page.get_by_label("数量").nth(1).fill("7")
+            first = approve_operation(page, origin)
+            second = approve_operation(page, origin, next_item=True)
+            evidence["operation"] = {"kind": "multi-location-receipt", "partId": 42,
+                                     "totalQuantity": 10,
+                                     "allocations": [{"locationId": 2, "quantity": 3},
+                                                     {"locationId": 3, "quantity": 7}]}
+            evidence["response"] = {"verifiedOperations": 2, "firstReceipt": first, "secondReceipt": second}
+            evidence["journal"] = [{"state": "verified", "result": "verified"} for _ in range(2)]
+            evidence["ui"] = {"missingLocationRejected": True, "sumMismatchRejected": True,
+                              "perItemApproval": True, "twoLocationsReadBack": True,
+                              "totalQuantityPreserved": True}
         elif case == "CAB-01":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
@@ -1047,6 +1110,16 @@ def run_case(chromium, api, case):
                              {"category": 12, "template": 5, "default_value": ""})
             assert writes[0]["body"] == expected_body
             assert after["state"]["relations"] == [{"pk": 20, **expected_body}]
+        elif case == "STOCK-06":
+            assert len(writes) == 2
+            assert [x["path"] for x in writes] == ["/api/stock/", "/api/stock/"]
+            assert all(x["method"] == "POST" and x["status"] == 201 for x in writes)
+            assert writes[0]["body"] == {"part": 42, "location": 2, "quantity": 3}
+            assert writes[1]["body"] == {"part": 42, "location": 3, "quantity": 7}
+            assert len(after["state"]["stock"]) == len(before["state"]["stock"]) + 2
+            added = after["state"]["stock"][len(before["state"]["stock"]):]
+            assert [(x["part"], x["location"], x["quantity"]) for x in added] == [(42, 2, 3), (42, 3, 7)]
+            assert sum(x["quantity"] for x in added) == 10
         elif case == "DEF-07":
             assert len(writes) == 4 and all(x["method"] == "POST" and x["status"] == 201 for x in writes)
             assert [x["path"] for x in writes] == [
@@ -1081,6 +1154,20 @@ def run_case(chromium, api, case):
             assert after["state"]["manufacturerParts"][0]["MPN"] == "SYN-MPN-42"
             assert after["state"]["supplierParts"][0]["SKU"] == "SYN-SKU-42"
             assert after["state"]["stock"] == before["state"]["stock"]
+        elif case == "DEF-05":
+            assert len(writes) == 2
+            assert writes[0]["method"] == "POST" and writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
+            assert writes[0]["body"]["IPN"] == "DEF05-NEW"
+            assert writes[0]["body"]["name"] == "Synthetic new partial Part"
+            assert writes[0]["body"]["category"] == 12 and writes[0]["body"]["units"] == "pcs"
+            assert writes[1]["method"] == "POST" and writes[1]["path"] == "/api/stock/" and writes[1]["status"] == 201
+            assert writes[1]["body"] == {"part": 43, "location": 3, "quantity": 4}
+            assert len(after["state"]["parts"]) == len(before["state"]["parts"]) + 1
+            assert len(after["state"]["stock"]) == len(before["state"]["stock"]) + 1
+            assert after["state"]["parts"][-1]["IPN"] == "DEF05-NEW"
+            assert after["state"]["stock"][-1]["part"] == 43
+            assert after["state"]["stock"][-1]["location"] == 3
+            assert after["state"]["stock"][-1]["quantity"] == 4
         elif case == "DEF-06":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
@@ -1125,6 +1212,10 @@ def run_case(chromium, api, case):
                                     for x in after["state"]["stock"]]
         if case == "DEF-01":
             evidence["readback"] = after["state"]["categories"]
+        if case == "DEF-05":
+            evidence["readback"] = {"parts": after["state"]["parts"], "stock": after["state"]["stock"]}
+        if case == "STOCK-06":
+            evidence["readback"] = {"stock": after["state"]["stock"]}
         if case == "DEF-07":
             evidence["readback"] = {
                 "companies": after["state"]["companies"],
