@@ -7,6 +7,7 @@ import {authorizedNativeBase,assertNativeTarget,assertNativeMode,nativeCatalogHa
 import {createLocalOperationContext,type LocalOperationContext} from './local-operation-context.js';
 import {IsolatedTemplateSyncTransport} from './isolated-template-sync.js';
 import {NativeCompanyRelationsTransport} from './native-company-relations.js';
+import {NativeCategoryMoveTransport} from './native-category-move.js';
 import {IsolatedCategoryAssociationTransport,planIsolatedAssociation} from './isolated-category-association.js';
 import {IsolatedLocationCreateTransport} from './isolated-location-create.js';
 import {IsolatedLocationTransport} from './isolated-location-transport.js';
@@ -20,7 +21,7 @@ import type {ScalarTypeReview} from './inventree-association-read.js';
 import type {FixtureEvidenceStore} from './fixture-operation-evidence.js';
 import type {Operation,OperationTransport} from './operation-journal.js';
 
-const kinds=['create-category','create-parameter-template','associate-category-template','create-company','create-manufacturer-part','create-supplier-part','create-location','rename-location','update-location-metadata','transfer-stock','merge-stock'] as const;
+const kinds=['create-category','move-category','create-parameter-template','associate-category-template','create-company','create-manufacturer-part','create-supplier-part','create-location','rename-location','update-location-metadata','transfer-stock','merge-stock'] as const;
 type Kind=typeof kinds[number];
 type Wire={method:'POST'|'PATCH';path:string;body:unknown};
 type ReadTrace={path:string;sha256:string};
@@ -51,6 +52,7 @@ function wirePath(op:Operation,legacy=false):{method:'POST'|'PATCH';path:string}
  const p=op.payload;
  switch(op.kind){
  case 'create-category':return {method:'POST',path:'/api/part/category/'};
+ case 'move-category':return {method:'PATCH',path:'/api/part/category/'+id(p.categoryId)+'/'};
  case 'create-parameter-template':return {method:'POST',path:legacy?'/api/part/parameter/template/':'/api/parameter/template/'};
  case 'associate-category-template':return {method:'POST',path:'/api/part/category/parameters/'};
  case 'create-company':return {method:'POST',path:'/api/company/'};
@@ -66,7 +68,7 @@ function wirePath(op:Operation,legacy=false):{method:'POST'|'PATCH';path:string}
 }
 function allowedRead(path:string,op:Operation){
  if(op.kind==='merge-stock'&&/^\/api\/(?:stock\/(?:test\/|[1-9][0-9]*\/(?:metadata\/)?)|metadata\/stockitem\/[1-9][0-9]*\/|attachment\/|note\/)$/.test(path))return true;
- return /^\/api\/(?:|user\/me\/|schema\/|part\/|part\/category\/|part\/category\/parameters\/|(?:part\/)?parameter\/template\/|company\/|company\/[1-9][0-9]*\/|company\/part\/(?:manufacturer\/)?|stock\/|stock\/location\/(?:[1-9][0-9]*\/(?:metadata\/)?)?|metadata\/stocklocation\/[1-9][0-9]*\/)$/.test(path);
+ return /^\/api\/(?:|user\/me\/|schema\/|part\/|part\/category\/|part\/category\/[1-9][0-9]*\/|part\/category\/parameters\/|(?:part\/)?parameter\/template\/|company\/|company\/[1-9][0-9]*\/|company\/part\/(?:manufacturer\/)?|stock\/|stock\/location\/(?:[1-9][0-9]*\/(?:metadata\/)?)?|metadata\/stocklocation\/[1-9][0-9]*\/)$/.test(path);
 }
 async function bounded(r:Response,limit:number){
  if(!r.body)return new Uint8Array();
@@ -88,6 +90,7 @@ async function adapter(ctx:LocalOperationContext,operation:Operation,evidence:Ad
  switch(operation.kind){
  case 'create-category':case 'create-parameter-template':return IsolatedTemplateSyncTransport.openLocalAcceptance(ctx,evidence);
  case 'create-company':case 'create-manufacturer-part':case 'create-supplier-part':return NativeCompanyRelationsTransport.openLocalAcceptance(ctx,evidence);
+  case 'move-category':return NativeCategoryMoveTransport.openLocalAcceptance(ctx,evidence);
  case 'fixture-associate-category-template':return IsolatedCategoryAssociationTransport.openLocalAcceptance(ctx,evidence);
  case 'create-location':return IsolatedLocationCreateTransport.openLocalAcceptance(ctx,evidence);
  case 'rename-location':case 'update-location-metadata':return IsolatedLocationTransport.openLocalAcceptance(ctx);
@@ -104,6 +107,19 @@ function stockRecord(raw:unknown,location:string){
 }
 async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>{
  const read=new InvenTreeReadProvider(ctx.base,ctx.token,ctx.request);
+ if(op.kind==='move-category'){
+  const [categories,parts]=await Promise.all([read.list('api/part/category/'),read.list('api/part/')]);
+  const rows=[...categories.map(x=>{const r=obj(x);return {kind:'category',pk:id(r.pk),name:r.name,parent:r.parent===null?null:id(r.parent),structural:r.structural===true,description:r.description??''}}),...parts.map(x=>{const r=obj(x);return {kind:'part',pk:id(r.pk),IPN:r.IPN??'',category:r.category===null?null:id(r.category)}})];
+  return {rows:sortRows(rows)};
+ }
+ if(op.kind==='move-category'){
+  if(!a||!b)return false;const p=op.payload,categoryId=id(p.categoryId),newParentId=id(p.newParentId),expectedParentId=p.expectedParentId===null?null:id(p.expectedParentId);
+  const beforeCategories=a.filter(r=>r.kind==='category'),afterCategories=b.filter(r=>r.kind==='category'),beforeParts=a.filter(r=>r.kind==='part'),afterParts=b.filter(r=>r.kind==='part');
+  const oldCategory=beforeCategories.find(r=>id(r.pk)===categoryId),newCategory=afterCategories.find(r=>id(r.pk)===categoryId);
+  if(!oldCategory||!newCategory||oldCategory.parent!==expectedParentId||newCategory.parent!==newParentId||newCategory.name!==p.expectedName)return false;
+  const {parent:oldParent,...oldRest}=oldCategory,{parent:newParent,...newRest}=newCategory;
+  return eq(oldRest,newRest)&&eq(beforeCategories.filter(r=>id(r.pk)!==categoryId),afterCategories.filter(r=>id(r.pk)!==categoryId))&&eq(beforeParts,afterParts);
+ }
  if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
    const path=op.kind==='create-company'?'api/company/':op.kind==='create-manufacturer-part'?'api/company/part/manufacturer/':'api/company/part/';
    const keys=op.kind==='create-company'?['pk','name','currency','is_manufacturer','is_supplier','website']:op.kind==='create-manufacturer-part'?['pk','part','manufacturer','MPN','link','description']:['pk','part','supplier','SKU','link','description','manufacturer_part','packaging','pack_quantity'];
