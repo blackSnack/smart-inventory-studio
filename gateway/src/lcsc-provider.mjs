@@ -130,10 +130,10 @@ export function createLcscTransport({resolve=dnsLookup,timeoutMs=20000,maxRespon
 function envelope(payload){
   if(!payload||typeof payload!=='object'||Array.isArray(payload)||payload.success===false||(payload.code!==undefined&&Number(payload.code)!==200)||(payload.success!==true&&Number(payload.code)!==200)){
     const code=Number(payload?.code);
-    if(code===5003||code===4002||code===4003||code===4005||code===403)return fail('LCSC_AUTH_FAILED','LCSC API authorization failed',403);
-    if(code===429||code===430)return fail('LCSC_RATE_LIMITED','LCSC API quota reached',429);
-    if(Number.isFinite(code)&&code>=4000&&code<5000)return fail('LCSC_REQUEST_REJECTED','LCSC rejected the product request',400);
-    return fail('LCSC_UNAVAILABLE','LCSC API is temporarily unavailable',502);
+    if(code===5003||code===4002||code===4003||code===4005||code===403)throw fail('LCSC_AUTH_FAILED','LCSC API authorization failed',403);
+    if(code===429||code===430)throw fail('LCSC_RATE_LIMITED','LCSC API quota reached',429);
+    if(Number.isFinite(code)&&code>=4000&&code<5000)throw fail('LCSC_REQUEST_REJECTED','LCSC rejected the product request',400);
+    throw fail('LCSC_UNAVAILABLE','LCSC API is temporarily unavailable',502);
   }
   return payload.result;
 }
