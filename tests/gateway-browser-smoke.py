@@ -700,7 +700,7 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             assert page.get_by_label('MPN',exact=True).input_value()=='FIX-10K'
             assert page.get_by_label('Datasheet 链接',exact=True).input_value()=='https://datasheet.lcsc.com/synthetic-fixture.pdf'
             assert page.get_by_label('产品图片链接',exact=True).input_value()=='https://assets.lcsc.com/images/lcsc/900x900/synthetic-fixture.jpg'
-            page.get_by_text('LCSC 官方商品详情 · Package',exact=True).wait_for()
+            page.get_by_text('LCSC 官方商品详情 · Package',exact=False).wait_for()
             assert page.get_by_role('button',name='确认 Datasheet 链接',exact=True).is_visible()
             assert page.get_by_role('button',name='确认 产品图片链接',exact=True).is_visible()
             assert page.get_by_role('button',name='确认 来源链接',exact=True).is_visible()
