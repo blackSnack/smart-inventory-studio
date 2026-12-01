@@ -313,6 +313,110 @@ def _run_batch(ctx):
     _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes)
 
 
+def _run_single_part(ctx):
+    e = _browser_evidence(ctx, "DEF-05")
+    part_body = {"IPN": "DEF05-NEW", "name": "Synthetic new partial Part",
+                 "description": "Created only after exact IPN absence review", "category": 12,
+                 "units": "pcs", "active": True, "virtual": False, "trackable": False,
+                 "is_template": False, "assembly": False, "component": True,
+                 "copy_category_parameters": False}
+    if ctx.version == 232:
+        part_body["minimum_stock"] = 0
+    expected_writes = [
+        {"method": "POST", "path": "/api/part/", "status": 201, "body": part_body, "query": {}},
+        {"method": "POST", "path": "/api/stock/", "status": 201,
+         "body": {"part": 43, "location": 3, "quantity": 4}, "query": {}},
+    ]
+    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    gateway = [row for row in e["gateway"] if row["method"] == "POST" and (
+        row["path"] == "/api/v1/native/prepare" or
+        re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))]
+    expected_gateway = [
+        {"method": "POST", "path": "/api/v1/native/prepare", "status": 409},
+        {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+        {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+        {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+    ]
+    actual_gateway = [{"method": row["method"],
+                       "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
+                       "status": row["status"]} for row in gateway]
+    parts = e["final"]["parts"]
+    part_projection = [{"pk": row["pk"], "IPN": row["IPN"], "name": row["name"],
+                        "description": row["description"], "category": row["category"],
+                        "units": row["units"], "active": row["active"], "virtual": row["virtual"],
+                        "trackable": row["trackable"], "is_template": row["is_template"],
+                        "assembly": row["assembly"], "component": row["component"]}
+                       for row in parts]
+    stock_projection = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                         "quantity": str(row["quantity"])} for row in e["final"]["stock"]]
+    assert len(e["initial"]["parts"]) == 1 and len(e["initial"]["stock"]) == 1
+    assert len(parts) == 2 and len(e["final"]["stock"]) == 2
+    assert part_projection[-1]["IPN"] == "DEF05-NEW"
+    assert stock_projection[-1] == {"pk": 10, "part": 43, "location": 3, "quantity": "4"}
+    ctx.equal("operation", {"kind": "create-part-and-receipt", "ipn": "DEF05-NEW",
+                            "categoryId": 12, "locationId": 3, "quantity": 4}, e["operation"])
+    ctx.equal("response", {"verifiedOperations": 2, "duplicateAttemptStatus": 409},
+              {k: e["response"][k] for k in ("verifiedOperations", "duplicateAttemptStatus")})
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes},
+              {"gateway": actual_gateway, "upstream": writes})
+    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
+    ctx.equal("state", {"parts": part_projection, "stock": stock_projection},
+              {"parts": part_projection, "stock": stock_projection})
+    ctx.equal("ui", {"duplicateIpnRejected": True, "duplicateWritePrevented": True,
+                     "newPartCreated": True, "partIdBoundToReceipt": True,
+                     "receiptReadback": True, "singleNewPart": True}, e["ui"])
+    ctx.equal("side_effects", expected_writes, writes)
+    _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes)
+
+
+def _run_multi_location_receipt(ctx):
+    e = _browser_evidence(ctx, "STOCK-06")
+    expected_writes = [
+        {"method": "POST", "path": "/api/stock/", "status": 201,
+         "body": {"part": 42, "location": 2, "quantity": 3}, "query": {}},
+        {"method": "POST", "path": "/api/stock/", "status": 201,
+         "body": {"part": 42, "location": 3, "quantity": 7}, "query": {}},
+    ]
+    writes = [{**row, "query": {}} for row in e["sideEffects"]]
+    gateway = [row for row in e["gateway"] if row["method"] == "POST" and (
+        row["path"] == "/api/v1/native/prepare" or
+        re.fullmatch(r"/api/v1/native/[^/]+/execute", row["path"]))]
+    expected_gateway = []
+    for _ in range(2):
+        expected_gateway.extend([
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        ])
+    actual_gateway = [{"method": row["method"],
+                       "path": "/api/v1/native/:redacted/execute" if row["path"].endswith("/execute") else row["path"],
+                       "status": row["status"]} for row in gateway]
+    initial_stock = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                      "quantity": str(row["quantity"])} for row in e["initial"]["stock"]]
+    final_stock = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                    "quantity": str(row["quantity"])} for row in e["final"]["stock"]]
+    assert len(final_stock) == len(initial_stock) + 2
+    added = final_stock[len(initial_stock):]
+    ctx.equal("operation", {"kind": "multi-location-receipt", "partId": 42, "totalQuantity": 10,
+                            "allocations": [{"locationId": 2, "quantity": 3},
+                                            {"locationId": 3, "quantity": 7}]}, e["operation"])
+    ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_writes},
+              {"gateway": actual_gateway, "upstream": writes})
+    ctx.equal("response", {"verifiedOperations": 2},
+              {"verifiedOperations": e["response"]["verifiedOperations"]})
+    ctx.equal("state", {"initialStock": initial_stock,
+                        "added": [{"pk": 10, "part": 42, "location": 2, "quantity": "3"},
+                                  {"pk": 11, "part": 42, "location": 3, "quantity": "7"}]},
+              {"initialStock": initial_stock, "added": added})
+    ctx.equal("journal", [{"state": "verified", "result": "verified"}] * 2, e["journal"])
+    ctx.equal("readback", {"stock": e["final"]["stock"]}, e["readback"])
+    ctx.equal("ui", {"missingLocationRejected": True, "sumMismatchRejected": True,
+                     "perItemApproval": True, "twoLocationsReadBack": True,
+                     "totalQuantityPreserved": True}, e["ui"])
+    ctx.equal("side_effects", expected_writes, writes)
+    _observe_writes(ctx, gateway, writes, expected_gateway, expected_writes)
+
+
 def _run_relations(ctx):
     e = _browser_evidence(ctx, "DEF-07")
     expected_writes = [
@@ -419,7 +523,11 @@ def register(registry):
     registry.add("DEF-03", 570, _run_batch)
     registry.add("DEF-04", 232, _run_association)
     registry.add("DEF-04", 570, _run_association)
+    registry.add("DEF-05", 232, _run_single_part)
+    registry.add("DEF-05", 570, _run_single_part)
     registry.add("DEF-06", 232, _run)
     registry.add("DEF-06", 570, _run)
     registry.add("DEF-07", 232, _run_relations)
     registry.add("DEF-07", 570, _run_relations)
+    registry.add("STOCK-06", 232, _run_multi_location_receipt)
+    registry.add("STOCK-06", 570, _run_multi_location_receipt)
