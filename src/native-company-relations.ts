@@ -63,7 +63,7 @@ export class NativeCompanyRelationsTransport implements OperationTransport{
   return NativeCompanyRelationsTransport.openTransport(new URL(ctx.base),ctx.token,ctx.request,evidence);
  }
  private static async openTransport(base:URL,token:string,request:typeof fetch,evidence:FixtureEvidenceStore){
-  const required=[
+  const required:{key:string;path:string;method:'get'|'post'}[]=[
    {key:'company-list',path:'/api/company/',method:'get'},
    {key:'company-create',path:'/api/company/',method:'post'},
    {key:'manufacturer-part-list',path:'/api/company/part/manufacturer/',method:'get'},
