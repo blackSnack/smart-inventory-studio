@@ -17,7 +17,7 @@ const obj=(x:unknown):Record<string,unknown>=>{if(!x||typeof x!=='object'||Array
 const id=(x:unknown):string=>{const s=typeof x==='number'&&Number.isSafeInteger(x)?String(x):x;if(typeof s!=='string'||!(/^[1-9][0-9]{0,15}$/).test(s)||!Number.isSafeInteger(Number(s)))throw Error('invalid native ID');return s};
 const str=(x:unknown,max=4000,empty=false):string=>{if(typeof x!=='string'||x.length>max||!empty&&!x.trim())throw Error('invalid enrichment text');return x};
 const url=(x:unknown)=>{const u=new URL(str(x));if(u.protocol!=='https:'||u.username||u.password)throw Error('invalid source URL');return u.href};
-const optionalUrl=(x:unknown):string|null=>x===null||x===''?null:url(x);
+const optionalUrl=(x:unknown):string|null=>x===null||x===undefined||x===''?null:url(x);
 function company(raw:unknown,expected:{id:string;name:string;role:'manufacturer'|'supplier'}){
  const r=obj(raw),flag=expected.role==='manufacturer'?'is_manufacturer':'is_supplier';
  if(id(r.pk)!==expected.id||r.name!==expected.name||r[flag]!==true||r.active!==true)throw Error('reviewed company identity or permission changed');
@@ -171,18 +171,37 @@ export class NativeEnrichmentAcceptance{
  async observe(raw:Prepared,approval:unknown,evidence:NativeReceiptEvidence){
   const prepared=structuredClone(raw),{input:p,binding}=await this.validate(prepared,approval),b=prepared.baseline;
   let ack;try{ack=await evidence.read(binding)}catch{return result('unknown','private evidence unreadable')}
-  if(!ack?.stockId)return result('unknown','no correlated acknowledgement; never resend');
   try{
    const target=await this.target(p.kind,false);matchesPreparedApi(target.api,prepared);const api=target.api;if(target.digest!==prepared.schemaSha256)return result('unknown','schema changed');
-   const fresh=await this.current(p,api),pk=id(ack.stockId);
+   const fresh=await this.current(p,api);
+   if(!ack?.stockId&&(p.kind==='manufacturer-part'||p.kind==='supplier-part')&&b.kind===p.kind&&fresh.kind===p.kind){
+    const same=(a:ManufacturerPart|SupplierPart,b:ManufacturerPart|SupplierPart)=>snapshotKey(a)===snapshotKey(b);
+    const candidates=fresh.rows.filter(row=>{
+     if(b.rows.some(old=>old.id===row.id))return false;
+     if(p.kind==='manufacturer-part')return (row as ManufacturerPart).manufacturerId===p.manufacturerId&&(row as ManufacturerPart).mpn===p.mpn&&(row as ManufacturerPart).link===p.link&&(row as ManufacturerPart).description===p.description;
+     return (row as SupplierPart).supplierId===p.supplierId&&(row as SupplierPart).sku===p.sku&&(row as SupplierPart).manufacturerPartId===p.manufacturerPartId&&(row as SupplierPart).link===p.link&&(row as SupplierPart).description===p.description&&(row as SupplierPart).packaging===p.packaging;
+    });
+    if(candidates.length===1&&snapshotKey(fresh.rows.filter(row=>row.id!==candidates[0].id))===snapshotKey(b.rows)){
+     try{await evidence.acknowledge(binding,candidates[0].id);ack=await evidence.read(binding)}catch{return result('unknown','write may have succeeded; correlated acknowledgement recovery failed')}
+    }else return result('unknown','write outcome is not uniquely recoverable; never resend');
+   }
+   if(!ack?.stockId)return result('unknown','no correlated acknowledgement; never resend');
+   const pk=id(ack.stockId);
    if(p.kind==='source'&&b.kind==='source'&&fresh.kind==='source'){
     const created=fresh.rows.find(r=>r.id===pk);if(!created)return result('unknown','acknowledged attachment not visible');
     if(created.link!==p.url||created.comment!==p.comment||created.attachment!==null&&created.attachment!==''||snapshotKey(fresh.rows.filter(r=>r.id!==pk))!==snapshotKey(b.rows))return result('blocked','attachment baseline changed');
    }else if(p.kind==='parameter'&&b.kind==='parameter'&&fresh.kind==='parameter'){
     const row=fresh.before;if(!row)return result('unknown','parameter not visible');
     if(row.id!==pk||row.value!==p.value||row.note!==(b.before?.note??(api===232?null:'')))return result('blocked','parameter readback conflict');
+   }else if(p.kind==='manufacturer-part'&&b.kind==='manufacturer-part'&&fresh.kind==='manufacturer-part'){
+    const created=fresh.rows.find(r=>r.id===pk);if(!created)return result('unknown','acknowledged manufacturer part not visible');
+    if(created.partId!==p.partId||created.manufacturerId!==p.manufacturerId||created.mpn!==p.mpn||created.link!==p.link||created.description!==p.description||snapshotKey(fresh.rows.filter(r=>r.id!==pk))!==snapshotKey(b.rows))return result('blocked','manufacturer part readback conflict');
+   }else if(p.kind==='supplier-part'&&b.kind==='supplier-part'&&fresh.kind==='supplier-part'){
+    const created=fresh.rows.find(r=>r.id===pk);if(!created)return result('unknown','acknowledged supplier part not visible');
+    if(created.partId!==p.partId||created.supplierId!==p.supplierId||created.sku!==p.sku||created.manufacturerPartId!==p.manufacturerPartId||created.link!==p.link||created.description!==p.description||created.packaging!==p.packaging||snapshotKey(fresh.rows.filter(r=>r.id!==pk))!==snapshotKey(b.rows))return result('blocked','supplier part readback conflict');
    }else return result('blocked','baseline kind mismatch');
    return result('verified','correlated native record and reviewed readback');
   }catch{return result('unknown','enrichment readback unavailable')}
+ }
  }
 }
