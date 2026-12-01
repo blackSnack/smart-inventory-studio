@@ -1248,6 +1248,11 @@ def run_case(chromium, api, case):
             }
         if case == "DEF-07":
             evidence["readback"] = {
+                "categories": [{"pk": x["pk"], "name": x["name"], "parent": x["parent"],
+                                "structural": x["structural"], "description": x["description"]}
+                               for x in after["state"]["categories"]],
+                "parts": [{"pk": x["pk"], "IPN": x["IPN"], "category": x["category"]}
+                          for x in after["state"]["parts"]],
                 "companies": after["state"]["companies"],
                 "manufacturerParts": [{"pk": x["pk"], "part": x["part"], "manufacturer": x["manufacturer"],
                                        "MPN": x["MPN"], "link": x["link"], "description": x["description"]}
