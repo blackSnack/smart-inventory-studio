@@ -14,7 +14,7 @@ export interface ParameterSearchPort {probe():Promise<SearchParameterTemplate[]>
 export type InventoryFeature='read'|'partDetails'|'categories'|'parameterTemplates'|'metadata'|'write'|'stockTransfer';
 export interface InventoryFeatureSet extends InventoryCapabilities {partDetails?:boolean;categories?:boolean;operationKinds?:readonly string[]}
 export const SYNTHETIC_OPERATION_KINDS=['receive-existing-part','create-demo-part-and-receive','create-demo-catalog-part','save-demo-cabinet','enrich-demo-part','rename-demo-locations'] as const;
-export const PROVIDER_OPERATION_KINDS=['receive-existing-part','create-part','create-category','create-parameter-template','create-company','create-manufacturer-part','create-supplier-part','set-part-parameter','set-part-source','create-location','rename-location','update-location-metadata','transfer-stock'] as const;
+export const PROVIDER_OPERATION_KINDS=['receive-existing-part','create-part','create-category','move-category','create-parameter-template','create-company','create-manufacturer-part','create-supplier-part','set-part-parameter','set-part-source','create-location','rename-location','update-location-metadata','transfer-stock'] as const;
 const supportedKinds=new Set<string>([...SYNTHETIC_OPERATION_KINDS,...PROVIDER_OPERATION_KINDS]);
 const nonblank=(v:unknown):v is string=>typeof v==='string'&&!!v.trim();
 function checkedPlan(plan:ApprovedPlan,instanceId:string):ApprovedPlan{
