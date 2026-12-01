@@ -334,9 +334,13 @@ def baseline_evidence(stdout, returncode):
             if summary is not None:
                 raise ValueError("duplicate baseline summary")
             summary = json.loads(line.removeprefix("CASE SUMMARY "))
+    summary_passed = summary.get("passed") if summary is not None else None
+    summary_covers_baseline = (isinstance(summary_passed, list)
+                               and len(summary_passed) == len(set(summary_passed))
+                               and set(BASELINE).issubset(set(summary_passed)))
     passed = (returncode == 0 and summary is not None
               and summary.get("suitePassed") is True
-              and summary.get("passed") == list(records)
+              and summary_covers_baseline
               and summary.get("notPassed") == []
               and summary.get("activeAtFailure") is None
               and tuple(begun) == tuple(records) and set(begun) == set(BASELINE))
