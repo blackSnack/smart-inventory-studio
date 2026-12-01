@@ -104,7 +104,7 @@ export async function inventoryFixture(t,api,scenario='default'){
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
-  paths['/api/part/category/'].post={};paths['/api/part/category/{id}/']={get:{}};paths['/api/company/'].post={};paths['/api/company/part/manufacturer/'].post={};paths['/api/company/part/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
+  paths['/api/part/category/'].post={};paths['/api/part/category/{id}/']={get:{},patch:{}};paths['/api/company/'].post={};paths['/api/company/part/manufacturer/'].post={};paths['/api/company/part/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
   paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
   if(scenario==='CAB-01'||scenario==='CAB-05')paths['/api/stock/location/{id}/'].patch={};
@@ -112,6 +112,14 @@ export async function inventoryFixture(t,api,scenario='default'){
   const f=await listenFixture(t,(e,headers)=>{
     assert.equal(headers.authorization,'Token synthetic-issue200-inventory');
     const {path,method,query:q,body}=e;
+    if(method==='PATCH'&&/^\\/api\\/part\\/category\\/[1-9]\\d*\\/$/.test(path)){
+      assert.deepEqual(q,{});
+      const categoryId=Number(path.split('/')[4]),row=categories.find(x=>x.pk===categoryId);
+      assert.ok(row);assert.deepEqual(Object.keys(body),['parent']);
+      const parent=categories.find(x=>x.pk===body.parent);
+      assert.ok(parent&&parent.structural===true&&parent.pk!==row.pk);
+      row.parent=body.parent;return [200,row];
+    }
     if(method==='PATCH'&&path===metadata){
       assert.deepEqual(q,{});assert.ok(body&&body.metadata&&typeof body.metadata==='object');
       metadataValue=structuredClone(body.metadata);return [200,{metadata:metadataValue}];
