@@ -64,6 +64,10 @@ export async function handleLcscRequest(req,res,{url,store,requireSession,readJs
     const product=await providerFactory(connection).product(detail[1].toUpperCase(),{signal:abort.signal});
     if(!res.destroyed)send(res,200,{source:'LCSC',product});return true;
   }catch(error){
+    if(error?.status===401||error?.status===403){
+      if(!res.destroyed&&!res.headersSent)send(res,error.status,{code:error.code??(error.status===401?'AUTH_REQUIRED':'FORBIDDEN'),message:error.message??'Gateway authorization required',requestId});
+      return true;
+    }
     const failure=mapped(error);
     if(!res.destroyed&&!res.headersSent)send(res,failure.status,{code:failure.code,message:failure.message,requestId});
   }finally{res.off('close',close)}
