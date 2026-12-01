@@ -692,7 +692,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             with page.expect_response(lambda r:r.url==origin+'/api/v1/suppliers/lcsc/products/C123456' and r.request.method=='GET') as detailed_lcsc:
                 page.get_by_role('button',name='读取详情并核对',exact=True).click()
             assert detailed_lcsc.value.ok,detailed_lcsc.value.text()
-            page.get_by_text('Synthetic LCSC capacitor',exact=True).wait_for()
+            detail_panel=page.get_by_text('已读取：C123456',exact=True).locator('..')
+            detail_panel.get_by_text('Synthetic LCSC capacitor',exact=False).wait_for()
             page.get_by_role('button',name='只填入草稿空白字段',exact=True).click()
             assert page.get_by_label('供应商',exact=True).input_value()=='Fixture Supplier'
             assert page.get_by_label('SKU',exact=True).input_value()=='SKU-10K'
