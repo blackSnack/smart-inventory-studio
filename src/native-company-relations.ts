@@ -70,7 +70,7 @@ export class NativeCompanyRelationsTransport implements OperationTransport{
    {key:'manufacturer-part-create',path:'/api/company/part/manufacturer/',method:'post'},
    {key:'supplier-part-list',path:'/api/company/part/',method:'get'},
    {key:'supplier-part-create',path:'/api/company/part/',method:'post'}
-  ] as const;
+  ];
   const schema=await probeSchema(base.href,token,required,request);
   if(schema.operations.some(o=>!o.declared))throw Error('company relation API not declared');
   return new NativeCompanyRelationsTransport(evidence,base,token,request,new InvenTreeReadProvider(base.href,token,request));
