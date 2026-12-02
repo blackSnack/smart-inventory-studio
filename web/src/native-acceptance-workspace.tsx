@@ -62,17 +62,22 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
  const f=(k:string)=>fields[k]??'';
  const set=(k:string,v:string)=>{if(k==='quantity'&&entry?.quantity!==undefined)setQuantityReviewed(false);setFields(p=>({...p,[k]:v,...(k==='locationId'?{stockId:''}:{})}));if(k==='categoryId'){setPhotoFields(null);setPhotoReviews([])}if(k==='locationId')setStocks([]);if(k==='rootId'){setOldMeta(null);setLayout(null);setBindings({});setLayoutStock(null);setLayoutMoves([]);setCellId('');setPast([]);setFuture([])}setPrepared(null);setChecks([false,false,false,false]);setMessage('')};
  async function refresh(s=store){if(!s)return;const rows=await s.list(runner.scope);if(mounted.current)setHistory(rows)}
- async function choices(){
-  const a=await Promise.all([runner.listChoices('categories'),runner.listChoices('templates'),runner.listChoices('locations')]);
-  if(!mounted.current)return;
-  setCategories(records(a[0]));setTemplates(records(a[1]));setLocations(records(a[2]));
+ const needsCompanies=(k:Kind)=>k==='part'||k==='company'||k==='manufacturer-part'||k==='supplier-part';
+ async function loadCompanies(){
   const [mRes,sRes]=await Promise.allSettled([runner.listChoices('manufacturers'),runner.listChoices('suppliers')]);
   if(!mounted.current)return;
   setManufacturers(mRes.status==='fulfilled'?records(mRes.value):[]);
   setSuppliers(sRes.status==='fulfilled'?records(sRes.value):[]);
   setCompanyError(mRes.status==='rejected'||sRes.status==='rejected');
  }
- useEffect(()=>{mounted.current=true;let opened:NativeQueueStore|undefined;void (__GATEWAY_BUILD__?Promise.resolve((runner as GatewayNativeRunner).store()):IndexedDbNativeWorkStore.open()).then(async s=>{opened=s;if(!mounted.current){s.close();return}setStore(s);await refresh(s);const saved=await s.resumeQueue(runner.scope);if(mounted.current&&saved.length)setQueue(saved);await choices()}).catch(()=>{if(mounted.current)setError('读取真实分类、模板、库位或操作日志失败。请检查连接和权限。')});return()=>{mounted.current=false;opened?.close()}},[runner]);
+ async function choices(includeCompanies=needsCompanies(kind)){
+  const a=await Promise.all([runner.listChoices('categories'),runner.listChoices('templates'),runner.listChoices('locations')]);
+  if(!mounted.current)return;
+  setCategories(records(a[0]));setTemplates(records(a[1]));setLocations(records(a[2]));
+  if(includeCompanies)await loadCompanies();
+ }
+ useEffect(()=>{mounted.current=true;let opened:NativeQueueStore|undefined;void (__GATEWAY_BUILD__?Promise.resolve((runner as GatewayNativeRunner).store()):IndexedDbNativeWorkStore.open()).then(async s=>{opened=s;if(!mounted.current){s.close();return}setStore(s);await refresh(s);const saved=await s.resumeQueue(runner.scope);if(mounted.current&&saved.length)setQueue(saved);await choices(false)}).catch(()=>{if(mounted.current)setError('读取真实分类、模板、库位或操作日志失败。请检查连接和权限。')});return()=>{mounted.current=false;opened?.close()}},[runner]);
+ useEffect(()=>{if(needsCompanies(kind))void loadCompanies()},[runner,kind]);
  async function perform(fn:()=>Promise<void>){if(running.current)return;running.current=true;setBusy(true);setError('');setMessage('');try{await fn()}catch{if(mounted.current)setError('操作未完成。请检查连接、接口权限、当前记录与审核基线。若已发送，请先读回恢复，不要重复提交。')}finally{running.current=false;if(mounted.current)setBusy(false)}}
  function changeKind(v:Kind){setKind(v);setCabinetIntent('bind');setFields({quantity:'1',units:'pcs',structural:'false',rows:'1',cols:'1',layers:'1',prefix:'A',companyRole:'manufacturer',currency:'',sourceReviewed:'false',identityConfirmed:'false'});setAllocations([{locationId:'',quantity:'1'}]);setBatch([]);setStocks([]);setBatchMoves([]);setMergeItems([]);setMergeHistory(false);setLayout(null);setOldMeta(null);setBindings({});setPast([]);setFuture([]);setLayoutStock(null);setLayoutMoves([]);setCellId('');setPrepared(null);setChecks([false,false,false,false])}
  const select=(key:string,label:string,rows:Row[],empty='请选择')=><label className="block min-w-0">{label}<select aria-label={label} disabled={busy||key==='rootId'&&layout!==null} value={f(key)} onChange={e=>set(key,e.target.value)}><option value="">{empty}</option>{rows.map(r=><option key={id(r)} value={id(r)}>{name(r)} ({id(r)})</option>)}</select></label>;
