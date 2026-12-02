@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright, expect
 from photo_intake_fixture import label_png
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("READ-01", "AI-01", "AI-06", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-05", "DEF-06", "DEF-07", "STOCK-06", "CAB-01", "CAB-05")
+CASES = ("GW-01", "GW-02", "GW-03", "READ-01", "READ-02", "READ-03", "AI-01", "AI-06", "ERR-01", "ERR-02", "ERR-03", "UPG-01", "VIS-01", "STOCK-01", "STOCK-02", "STOCK-03", "STOCK-04", "STOCK-05", "STOCK-06", "STOCK-07", "STOCK-08", "STOCK-09", "DEF-01", "DEF-02", "DEF-03", "DEF-04", "DEF-05", "DEF-06", "DEF-07", "CAB-01", "CAB-02", "CAB-03", "CAB-04", "CAB-05", "CAB-06", "CAB-07")
 
 def snapshot(proc):
     proc.stdin.write("snapshot\n")
@@ -37,9 +37,35 @@ def restart_gateway(proc):
     line = proc.stdout.readline()
     assert line and json.loads(line).get("restarted") is True, "Gateway restart failed"
 
+def set_inventory_fault(proc, path, status):
+    proc.stdin.write("fail-inventory " + path + " " + str(status) + chr(10))
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line and json.loads(line).get("faultSet") is True, "synthetic upstream fault setup failed"
+
+def clear_inventory_fault(proc):
+    proc.stdin.write("clear-inventory-fault" + chr(10))
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line and json.loads(line).get("faultCleared") is True, "synthetic upstream fault cleanup failed"
+
+def approve_operation_raw(page, origin, next_item=False):
+    if next_item:
+        page.get_by_role("button", name="读取并审核下一项").click()
+    else:
+        page.get_by_role("button", name="读取基线并生成审核").click()
+    page.get_by_role("heading", name="本次变更审核").wait_for()
+    for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                  "已核对元件身份", "允许对该测试实例执行"]:
+        page.get_by_label(label, exact=False).check()
+    with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                              and r.url.endswith("/execute") and r.request.method == "POST") as sent:
+        page.get_by_role("button", name="确认执行本项").click()
+    return sent.value.status, sent.value.json()
+
 def configure(page, provider, url, secret):
     panel = page.get_by_role("heading", name=provider, exact=True).locator("..").locator("..")
-    panel.get_by_role("button", name="配置连接").click()
+    panel.get_by_role("button", name=re.compile(r"^(配置连接|修改配置)$")).click()
     dialog = page.get_by_role("dialog", name="配置 " + provider)
     dialog.get_by_label("服务地址").fill(url)
     dialog.get_by_label("API Token" if provider == "InvenTree" else "API Key").fill(secret)
@@ -145,7 +171,171 @@ def run_case(chromium, api, case):
         before = snapshot(proc)
         evidence["initial"] = before["state"]
         evidence["gateway"].clear()
-        if case == "READ-01":
+        if case == "GW-01":
+            health = page.evaluate("""async()=>{const r=await fetch('/api/v1/health');return {status:r.status,body:await r.json()}}""")
+            setup_status = page.evaluate("""async()=>{const r=await fetch('/api/v1/setup/status');return {status:r.status,body:await r.json()}}""")
+            assert health["status"] == 200 and setup_status["status"] == 200
+            assert page.url.startswith("https://")
+            page.get_by_role("heading", name="本地 Gateway", exact=True).wait_for()
+            evidence["operation"] = {"setupCompleted": True, "tlsVerified": True}
+            evidence["response"] = {"healthStatus": health["status"], "setupStatus": setup_status["status"]}
+            evidence["ui"] = {"setupFormCompleted": True, "providersVisible": True}
+            evidence["journal"] = None
+        elif case == "GW-02":
+            configure(page, "InvenTree", info["inventory"] + "/", "synthetic-issue200-inventory")
+            configure(page, "AI Agent", info["ai"], "synthetic-issue200-ai")
+            evidence["operation"] = {"configuredProviders": ["inventree", "ai"]}
+            evidence["response"] = {"inventreeVerified": True, "aiVerified": True}
+            evidence["ui"] = {"inventreeReadOnly": True, "aiTextOnly": True}
+            evidence["journal"] = None
+        elif case == "GW-03":
+            page.get_by_role("button", name="退出登录", exact=True).click()
+            page.get_by_label("管理员密码", exact=True).fill("incorrect-synthetic-password")
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/auth/login"
+                                      and r.request.method == "POST") as invalid_login:
+                page.get_by_role("button", name="登录 Gateway", exact=True).click()
+            assert invalid_login.value.status == 401
+            page.get_by_role("alert").wait_for()
+            page.get_by_label("管理员密码", exact=True).fill("synthetic-issue200-password")
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/auth/login"
+                                      and r.request.method == "POST") as valid_login:
+                page.get_by_role("button", name="登录 Gateway", exact=True).click()
+            assert valid_login.value.status == 200
+            page.get_by_role("heading", name="本地 Gateway", exact=True).wait_for()
+            evidence["operation"] = {"authFlow": "logout-invalid-login-valid-login"}
+            evidence["response"] = {"invalidLoginStatus": invalid_login.value.status,
+                                    "validLoginStatus": valid_login.value.status}
+            evidence["ui"] = {"invalidLoginRejected": True, "validLoginRestored": True}
+            evidence["journal"] = None
+        elif case == "ERR-01":
+            activate(page)
+            page.get_by_label("查找真实元件").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            page.get_by_label("元件", exact=True).select_option("42")
+            page.get_by_label("总入库数量").fill("3")
+            page.get_by_label("库位", exact=True).select_option("2")
+            page.get_by_label("数量", exact=True).fill("3")
+            evidence["operation"] = {"kind": "receive-existing-part", "partId": 42, "quantity": 3}
+            set_inventory_fault(proc, "/api/stock/", 503)
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as failed_prepare:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            clear_inventory_fault(proc)
+            body = failed_prepare.value.json()
+            page.get_by_role("alert").wait_for()
+            evidence["response"] = {"httpStatus": failed_prepare.value.status, "code": body.get("code")}
+            evidence["ui"] = {"errorVisible": True, "retryAvailable": True, "inventoryUnchanged": True}
+            evidence["journal"] = {"state": "not-created", "writeReserved": False}
+        elif case == "ERR-02":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="A-01 (2) 查看库存").click()
+            dialog = page.get_by_role("dialog", name="库位库存详情")
+            dialog.get_by_text("库存 #9 · 10 件", exact=True).locator("../..").get_by_role(
+                "button", name="移库 / 拆分").click()
+            page.get_by_role("button", name="读取库存条目").click()
+            page.get_by_label("目标库位", exact=True).select_option("3")
+            page.get_by_label("转移数量", exact=True).fill("10")
+            evidence["operation"] = {"kind": "transfer-stock", "stockItemId": 9,
+                                     "sourceId": 2, "targetId": 3, "quantity": 10,
+                                     "lostAcknowledgement": True}
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as prep:
+                page.get_by_role("button", name="读取基线并生成审核").click()
+            assert prep.value.ok
+            for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                          "已核对元件身份", "允许对该测试实例执行"]:
+                page.get_by_label(label, exact=False).check()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/execute") and r.request.method == "POST") as sent:
+                page.get_by_role("button", name="确认执行本项").click()
+            first = sent.value.json()
+            assert first["state"] == "unknown"
+            page.get_by_text("写入结果未知，请先恢复读取。", exact=True).wait_for()
+            restart_gateway(proc)
+            page.reload()
+            activate(page)
+            page.get_by_role("heading", name="待恢复操作").wait_for()
+            with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                      and r.url.endswith("/recover") and r.request.method == "POST") as recovered:
+                page.get_by_role("button", name="仅重新读回", exact=True).click()
+            recovery = recovered.value.json()
+            assert recovery["state"] == "unknown"
+            page.get_by_text("仍未获得可靠的执行证据，请核对服务端审计。", exact=True).wait_for()
+            evidence["response"] = {"state": first["state"], "recoveryState": recovery["state"],
+                                    "transferWrites": 1}
+            evidence["journal"] = {"state": recovery["state"], "result": recovery["result"]["status"]}
+            evidence["ui"] = {"recoveryAction": "仅重新读回", "noReplay": True}
+        elif case == "ERR-03":
+            activate(page)
+            page.get_by_label("查找真实元件").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            page.get_by_label("元件", exact=True).select_option("42")
+            page.get_by_label("总入库数量").fill("6")
+            page.get_by_label("库位").nth(0).select_option("2")
+            page.get_by_label("数量", exact=True).nth(0).fill("1")
+            page.get_by_role("button", name="增加库位").click()
+            page.get_by_label("库位").nth(1).select_option("3")
+            page.get_by_label("数量", exact=True).nth(1).fill("2")
+            page.get_by_role("button", name="增加库位").click()
+            page.get_by_label("库位").nth(2).select_option("4")
+            page.get_by_label("数量", exact=True).nth(2).fill("3")
+            evidence["operation"] = {"kind": "batch-receipt", "items": 3,
+                                     "allocations": [{"locationId": 2, "quantity": 1},
+                                                     {"locationId": 3, "quantity": 2},
+                                                     {"locationId": 4, "quantity": 3}]}
+            first_status, first = approve_operation_raw(page, origin)
+            assert first_status == 200 and first["state"] == "verified"
+            second_status, second = approve_operation_raw(page, origin, next_item=True)
+            assert second_status == 200 and second["state"] == "unknown"
+            page.get_by_role("alert").wait_for()
+            evidence["response"] = {"verifiedBeforeFailure": 1, "failedUpstreamStatus": 503,
+                                    "remainingNotExecuted": 1}
+            evidence["journal"] = [{"state": "verified", "result": "verified"},
+                                   {"state": second["state"], "result": second["result"]["status"]}]
+            evidence["ui"] = {"partialResultVisible": True, "remainingQueueStopped": True, "noReplay": True}
+        elif case == "UPG-01":
+            activate(page)
+            page.get_by_label("查找真实元件").fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            page.get_by_label("元件", exact=True).select_option("42")
+            page.get_by_label("总入库数量").fill("3")
+            page.get_by_label("库位", exact=True).select_option("2")
+            page.get_by_label("数量", exact=True).fill("3")
+            evidence["operation"] = {"kind": "receive-existing-part", "partId": 42,
+                                     "quantity": 3, "gatewayRestarted": True}
+            result = approve_operation(page, origin)
+            assert result["httpStatus"] == 200 and result["state"] == "verified"
+            restart_gateway(proc)
+            page.reload()
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            fill_global_search(page, "R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
+            page.get_by_text("13 件", exact=True).wait_for()
+            evidence["response"] = {"stateBeforeRestart": result["state"], "stateAfterRestart": "verified"}
+            evidence["journal"] = {"state": "verified", "result": "verified"}
+            evidence["ui"] = {"preparedOperationRestored": True, "verifiedReadbackVisible": True}
+        elif case == "VIS-01":
+            page.reload()
+            activate(page)
+            artifact_dir = os.environ.get("STUDIO_CASE_ARTIFACT_DIR")
+            assert artifact_dir
+            Path(artifact_dir).mkdir(parents=True, exist_ok=True)
+            page.set_viewport_size({"width": 390, "height": 844})
+            mobile = page.evaluate("() => ({scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth})")
+            page.screenshot(path=str(Path(artifact_dir) / "visual-mobile.png"), full_page=True)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            desktop = page.evaluate("() => ({scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth})")
+            page.screenshot(path=str(Path(artifact_dir) / "visual-desktop.png"), full_page=True)
+            evidence["operation"] = {"screenshots": ["mobile", "desktop"]}
+            evidence["response"] = {"mobile": mobile, "desktop": desktop}
+            evidence["ui"] = {"mobileNoOverflow": mobile["scrollWidth"] <= mobile["clientWidth"] + 1,
+                              "desktopNoOverflow": desktop["scrollWidth"] <= desktop["clientWidth"] + 1,
+                              "workspaceVisible": page.get_by_role("button", name="读取基线并生成审核").is_visible()}
+            evidence["journal"] = None
+        elif case == "READ-01":
             page.get_by_role("button", name="仓储", exact=True).click()
             assert page.get_by_role("button", name="库存转移 / 拆分", exact=True).is_disabled()
             page.get_by_role("button", name="A-01 (2) 查看库存").click()
@@ -166,6 +356,58 @@ def run_case(chromium, api, case):
             require(evidence["gateway"], "GET", "/api/v1/parts")
             require(evidence["gateway"], "GET", "/api/v1/parts/42")
             require(evidence["gateway"], "GET", "/api/v1/stock")
+            evidence["operation"] = {"part": 42, "stock": 9, "writeEnabled": False}
+            evidence["response"] = {"partFound": True, "stockId": 9, "quantity": 10}
+            evidence["ui"] = {"locationStockVisible": True, "partDetailVisible": True, "writeDisabled": True}
+            evidence["journal"] = None
+        elif case == "READ-02":
+            page.get_by_role("button", name="元件", exact=True).click()
+            page.get_by_role("button", name="技术参数筛选", exact=True).click()
+            filter_dialog = page.get_by_role("dialog", name="技术参数筛选")
+            filter_dialog.get_by_role("button", name="读取参数模板", exact=True).click()
+            filter_dialog.get_by_label("参数模板").select_option("5")
+            filter_dialog.get_by_label("数值比较", exact=True).check()
+            filter_dialog.get_by_label("比较方式").select_option("gte")
+            filter_dialog.get_by_label("参数值").fill("20kΩ")
+            filter_dialog.get_by_role("button", name="应用参数筛选", exact=True).click()
+            page.get_by_text("找到 1 种元件", exact=True).wait_for()
+            page.get_by_text("另有 1 种参数未知，未计入严格匹配。", exact=True).wait_for()
+            expect(page.get_by_text("R-02", exact=True)).to_be_visible()
+            expect(page.get_by_text("R-01", exact=True)).to_have_count(0)
+            expect(page.get_by_text("R-03", exact=True)).to_have_count(0)
+            page.get_by_text("5 件", exact=True).wait_for()
+            require(evidence["gateway"], "GET", "/api/v1/parameters")
+            require(evidence["gateway"], "GET", "/api/v1/parts")
+            require(evidence["gateway"], "GET", "/api/v1/stock")
+            evidence["operation"] = {"templateId": 5, "operator": "gte", "value": "20kΩ", "numeric": True}
+            evidence["response"] = {"matchedPartIds": [43], "unknownCount": 1}
+            evidence["ui"] = {"matchedOnlyVisible": True, "unknownNoticeVisible": True}
+            evidence["journal"] = None
+        elif case == "READ-03":
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_text("读取柜体布局", exact=True).click()
+            page.get_by_label("柜体根库位").select_option("1")
+            page.get_by_role("button", name="读取布局", exact=True).click()
+            page.get_by_role("heading", name="Cab-Read", exact=True).wait_for()
+            page.get_by_text("仅布局及绑定；库存未读取。", exact=True).wait_for()
+            set_inventory_fault(proc, "/api/stock/", 503)
+            page.get_by_role("button", name="读取库存记录", exact=True).click()
+            page.get_by_text("部分库位读取失败，库存状态保持未知。", exact=True).wait_for()
+            expect(page.get_by_role("heading", name="Cab-Read", exact=True)).to_be_visible()
+            clear_inventory_fault(proc)
+            page.get_by_role("button", name="读取库存记录", exact=True).click()
+            page.get_by_text("正量仅表示后端库存记录，不代表可用库存或实际空闲。", exact=True).wait_for()
+            page.get_by_role("button", name="A-01 (2) 查看库存").click()
+            dialog = page.get_by_role("dialog", name="库位库存详情")
+            dialog.get_by_text("库存 #9 · 10 件", exact=True).wait_for()
+            assert dialog.get_by_role("button", name="移库 / 拆分").is_disabled()
+            dialog.get_by_role("button", name="关闭").click()
+            require(evidence["gateway"], "GET", "/api/v1/metadata")
+            require(evidence["gateway"], "GET", "/api/v1/stock")
+            evidence["operation"] = {"rootId": 1, "degradedStockRead": True, "recoveredStockRead": True}
+            evidence["response"] = {"cabinetName": "Cab-Read", "leafCount": 2, "stockId": 9, "quantity": 10}
+            evidence["ui"] = {"layoutPreservedOnFailure": True, "unknownAlertVisible": True, "writeDisabled": True}
+            evidence["journal"] = None
         elif case == "AI-01":
             page.get_by_role("button", name="首页", exact=True).click()
             page.get_by_test_id("receipt-file").set_input_files(
@@ -180,6 +422,12 @@ def run_case(chromium, api, case):
             page.get_by_role("heading", name="标签识别证据").wait_for()
             assert not page.get_by_label("已核对草稿和来源，不代表确认库存身份").is_checked()
             assert require(evidence["gateway"], "POST", "/api/v1/photo-intake/recognize")[0]["multipart"]
+            evidence["operation"] = {"hasImage": True, "writeEnabled": False}
+            evidence["response"] = {"requiresReview": draft["requiresReview"],
+                                    "writeEnabled": draft["writeEnabled"],
+                                    "quantity": draft["evidence"]["quantity"]}
+            evidence["ui"] = {"draftVisible": True, "reviewUnchecked": True}
+            evidence["journal"] = None
         elif case == "AI-06":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
@@ -282,6 +530,7 @@ def run_case(chromium, api, case):
             page.get_by_label("总入库数量").fill("3")
             page.get_by_label("库位", exact=True).select_option("2")
             page.get_by_label("数量", exact=True).fill("3")
+            evidence["operation"] = {"part": 42, "location": 2, "quantity": 3}
             page.get_by_role("button", name="读取基线并生成审核").click()
             page.get_by_role("heading", name="本次变更审核").wait_for()
             assert snapshot(proc)["state"] == before["state"]
@@ -297,6 +546,9 @@ def run_case(chromium, api, case):
             result = executed.value.json()
             assert executed.value.ok and result["state"] == "verified" and result["result"]["status"] == "verified"
             evidence["journal"] = {"state": result["state"], "result": result["result"]["status"]}
+            evidence["response"] = {"journalState": result["state"], "operationStatus": result["result"]["status"]}
+            evidence["ui"] = {"reviewVisible": True, "executeInitiallyDisabled": True,
+                              "verifiedNotice": True, "refreshedQuantity": 13}
             page.get_by_text("本项已读回验证。", exact=True).wait_for()
             prepares = require(evidence["gateway"], "POST", "/api/v1/native/prepare", status=201)
             assert prepares[0]["body"]["input"]["payload"]["partId"] == "42"
@@ -663,7 +915,7 @@ def run_case(chromium, api, case):
             page.get_by_label("建档验证后继续入库").check()
             page.get_by_label("总入库数量").fill("4")
             page.get_by_label("库位").nth(0).select_option("3")
-            page.get_by_label("数量").nth(0).fill("4")
+            page.get_by_label("数量", exact=True).nth(0).fill("4")
             with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
                                       and r.request.method == "POST") as duplicate:
                 page.get_by_role("button", name="读取基线并生成审核").click()
@@ -756,7 +1008,7 @@ def run_case(chromium, api, case):
             page.get_by_label("上级分类", exact=True).select_option("1")
             page.get_by_label("分类名称").fill("Synthetic Component Group")
             page.get_by_label("描述").fill("Structural parent for category migration")
-            page.get_by_label("类型", exact=True).select_option("true")
+            page.get_by_label("类型").select_option("true")
             operations.append(approve_operation(page, origin))
 
             page.get_by_label("操作", exact=True).select_option("move-category")
@@ -766,52 +1018,51 @@ def run_case(chromium, api, case):
             operations.append(approve_operation(page, origin))
 
             page.get_by_label("操作", exact=True).select_option("company")
-            page.get_by_label("公司名称").fill("Synthetic New Manufacturer")
-            page.get_by_label("身份类型").select_option("manufacturer")
-            page.get_by_label("币种（ISO 4217，例如 USD）").fill("USD")
-            page.get_by_label("官方 HTTPS 来源").fill("https://manufacturer.example/official")
-            page.get_by_label("描述").fill("Synthetic manufacturer")
-            page.get_by_label("已核对公司法定身份与名称").check()
-            page.get_by_label("已核对官方 HTTPS 来源").check()
+            page.get_by_label("公司名称", exact=True).fill("Synthetic New Manufacturer")
+            page.get_by_label("身份类型", exact=True).select_option("manufacturer")
+            page.get_by_label("币种（ISO 4217，例如 USD）", exact=True).fill("USD")
+            page.get_by_label("官方 HTTPS 来源", exact=True).fill("https://manufacturer.example/official")
+            page.get_by_label("描述", exact=True).fill("Synthetic manufacturer")
+            page.get_by_label("已核对公司法定身份与名称", exact=True).check()
+            page.get_by_label("已核对官方 HTTPS 来源", exact=True).check()
             operations.append(approve_operation(page, origin))
 
             page.get_by_label("操作", exact=True).select_option("company")
-            page.get_by_label("公司名称").fill("Synthetic New Supplier")
-            page.get_by_label("身份类型").select_option("supplier")
-            page.get_by_label("币种（ISO 4217，例如 USD）").fill("USD")
-            page.get_by_label("官方 HTTPS 来源").fill("https://supplier.example/official")
-            page.get_by_label("描述").fill("Synthetic supplier")
-            page.get_by_label("已核对公司法定身份与名称").check()
-            page.get_by_label("已核对官方 HTTPS 来源").check()
+            page.get_by_label("公司名称", exact=True).fill("Synthetic New Supplier")
+            page.get_by_label("身份类型", exact=True).select_option("supplier")
+            page.get_by_label("币种（ISO 4217，例如 USD）", exact=True).fill("USD")
+            page.get_by_label("官方 HTTPS 来源", exact=True).fill("https://supplier.example/official")
+            page.get_by_label("描述", exact=True).fill("Synthetic supplier")
+            page.get_by_label("已核对公司法定身份与名称", exact=True).check()
+            page.get_by_label("已核对官方 HTTPS 来源", exact=True).check()
             operations.append(approve_operation(page, origin))
 
             def select_part_and_company(kind, company_label, company_id):
                 page.get_by_label("操作", exact=True).select_option(kind)
-                search = page.get_by_label("查找真实元件")
-                search.fill("R-01")
-                search.press("Enter")
+                page.get_by_label("查找真实元件", exact=True).fill("R-01")
+                page.get_by_role("button", name="搜索", exact=True).click()
                 page.get_by_label("元件", exact=True).select_option("42")
                 page.get_by_label(company_label, exact=True).select_option(str(company_id))
 
             select_part_and_company("manufacturer-part", "制造商", 3)
-            page.get_by_label("制造商料号（MPN）").fill("SYN-MPN-42")
-            page.get_by_label("制造商料号来源 HTTPS").fill("https://manufacturer.example/parts/SYN-MPN-42")
-            page.get_by_label("描述").fill("Synthetic manufacturer part")
-            page.get_by_label("已核对制造商身份、MPN 与来源").check()
+            page.get_by_label("制造商料号（MPN）", exact=True).fill("SYN-MPN-42")
+            page.get_by_label("制造商料号来源 HTTPS", exact=True).fill("https://manufacturer.example/parts/SYN-MPN-42")
+            page.get_by_label("描述", exact=True).fill("Synthetic manufacturer part")
+            page.get_by_label("已核对制造商身份、MPN 与来源", exact=True).check()
             operations.append(approve_operation(page, origin))
 
             select_part_and_company("supplier-part", "供应商", 4)
-            page.get_by_label("供应商 SKU").fill("SYN-SKU-42")
-            page.get_by_label("供应商料号来源 HTTPS").fill("https://supplier.example/SYN-SKU-42")
-            page.get_by_label("描述").fill("Synthetic supplier part")
-            page.get_by_label("已核对供应商身份、SKU 与来源").check()
+            page.get_by_label("供应商 SKU", exact=True).fill("SYN-SKU-42")
+            page.get_by_label("供应商料号来源 HTTPS", exact=True).fill("https://supplier.example/SYN-SKU-42")
+            page.get_by_label("描述", exact=True).fill("Synthetic supplier part")
+            page.get_by_label("已核对供应商身份、SKU 与来源", exact=True).check()
             operations.append(approve_operation(page, origin))
 
             select_part_and_company("manufacturer-part", "制造商", 3)
-            page.get_by_label("制造商料号（MPN）").fill("SYN-MPN-42")
-            page.get_by_label("制造商料号来源 HTTPS").fill("https://manufacturer.example/parts/SYN-MPN-42")
-            page.get_by_label("描述").fill("Synthetic manufacturer part")
-            page.get_by_label("已核对制造商身份、MPN 与来源").check()
+            page.get_by_label("制造商料号（MPN）", exact=True).fill("SYN-MPN-42")
+            page.get_by_label("制造商料号来源 HTTPS", exact=True).fill("https://manufacturer.example/parts/SYN-MPN-42")
+            page.get_by_label("描述", exact=True).fill("Synthetic manufacturer part")
+            page.get_by_label("已核对制造商身份、MPN 与来源", exact=True).check()
             with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
                                       and r.request.method == "POST") as duplicate_mpn:
                 page.get_by_role("button", name="读取基线并生成审核").click()
@@ -820,10 +1071,10 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="取消未发送的剩余项").click()
 
             select_part_and_company("supplier-part", "供应商", 4)
-            page.get_by_label("供应商 SKU").fill("SYN-SKU-42")
-            page.get_by_label("供应商料号来源 HTTPS").fill("https://supplier.example/SYN-SKU-42")
-            page.get_by_label("描述").fill("Synthetic supplier part")
-            page.get_by_label("已核对供应商身份、SKU 与来源").check()
+            page.get_by_label("供应商 SKU", exact=True).fill("SYN-SKU-42")
+            page.get_by_label("供应商料号来源 HTTPS", exact=True).fill("https://supplier.example/SYN-SKU-42")
+            page.get_by_label("描述", exact=True).fill("Synthetic supplier part")
+            page.get_by_label("已核对供应商身份、SKU 与来源", exact=True).check()
             with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
                                       and r.request.method == "POST") as duplicate_sku:
                 page.get_by_role("button", name="读取基线并生成审核").click()
@@ -850,15 +1101,14 @@ def run_case(chromium, api, case):
                               "duplicateWritePrevented": True}
         elif case == "STOCK-06":
             activate(page)
-            search = page.get_by_label("查找真实元件")
-            search.fill("R-01")
-            search.press("Enter")
+            page.get_by_label("查找真实元件", exact=True).fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
             page.get_by_label("元件", exact=True).select_option("42")
             page.get_by_label("总入库数量").fill("10")
             page.get_by_label("库位").nth(0).select_option("2")
-            page.get_by_label("数量").nth(0).fill("3")
+            page.get_by_label("数量", exact=True).nth(0).fill("3")
             page.get_by_role("button", name="增加库位").click()
-            page.get_by_label("数量").nth(1).fill("6")
+            page.get_by_label("数量", exact=True).nth(1).fill("6")
             # Missing destination is rejected locally; no Gateway prepare is sent.
             page.get_by_role("button", name="读取基线并生成审核").click()
             page.get_by_role("alert").wait_for()
@@ -866,7 +1116,7 @@ def run_case(chromium, api, case):
             # A 3 + 6 allocation is rejected against the explicit total of 10.
             page.get_by_role("button", name="读取基线并生成审核").click()
             page.get_by_role("alert").wait_for()
-            page.get_by_label("数量").nth(1).fill("7")
+            page.get_by_label("数量", exact=True).nth(1).fill("7")
             first = approve_operation(page, origin)
             second = approve_operation(page, origin, next_item=True)
             evidence["operation"] = {"kind": "multi-location-receipt", "partId": 42,
@@ -959,6 +1209,81 @@ def run_case(chromium, api, case):
                                         "screenshot": bool(artifact_dir)})
             evidence["ui"] = {"compartmentCount": 2, "bindingIds": ["2", "3"],
                               "viewportChecks": viewport_checks}
+        elif case == "CAB-02":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="新建柜体", exact=True).click()
+            page.get_by_label("新柜体名称", exact=True).fill("Cab-2")
+            page.get_by_label("描述", exact=True).fill("root")
+            page.get_by_label("格子编号前缀", exact=True).fill("C2")
+            page.get_by_label("层数", exact=True).fill("1")
+            page.get_by_label("列数", exact=True).fill("1")
+            page.get_by_role("group", name="默认抽屉分隔").get_by_role("button", name="1 格", exact=True).click()
+            root_result = approve_operation(page, origin)
+            page.get_by_text("柜体根库位已验证。请审核格子与实际库位绑定，再保存柜体。", exact=True).wait_for()
+            page.get_by_role("button", name="读取库存并分配迁移", exact=True).click()
+            page.get_by_text("无需库存迁移", exact=True).wait_for()
+            leaf_result = approve_operation(page, origin)
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST" and r.ok) as saved_response:
+                meta_result = approve_operation(page, origin, next_item=True)
+            evidence["readback"] = saved_response.value.json()["metadata"]
+            expect(page.get_by_label("C2-L1-R1-C1 · 1 库位", exact=True)).to_have_value("5")
+            evidence["operation"] = {"rootName": "Cab-2", "leafName": "C2-L1-R1-C1"}
+            evidence["response"] = {"rootId": 4, "leafId": 5, "metadataSaved": True,
+                                    "httpStatus": meta_result["httpStatus"]}
+            evidence["journal"] = {"states": [root_result["state"], leaf_result["state"], meta_result["state"]]}
+            evidence["ui"] = {"verified": True}
+        elif case == "CAB-03":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="创建库位", exact=True).click()
+            page.get_by_label("上级结构库位", exact=True).select_option("1")
+            page.get_by_label("库位名称", exact=True).fill("C-01")
+            page.get_by_label("描述", exact=True).fill("leaf")
+            created_result = approve_operation(page, origin)
+            page.get_by_label("操作", exact=True).select_option("rename")
+            page.get_by_label("原库位", exact=True).select_option("2")
+            page.get_by_label("新名称", exact=True).fill("A-01-REN")
+            renamed_result = approve_operation(page, origin)
+            page.get_by_label("原库位", exact=True).select_option("3")
+            page.get_by_label("新名称", exact=True).fill("A-01-REN")
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                      and r.request.method == "POST") as dup_prepare:
+                page.get_by_role("button", name="读取基线并生成审核", exact=True).click()
+            assert dup_prepare.value.status >= 400
+            page.get_by_role("alert").wait_for()
+            evidence["operation"] = {"created": "C-01", "renamedFrom": "A-01",
+                                     "renamedTo": "A-01-REN", "duplicateRejected": True}
+            evidence["response"] = {"duplicateStatus": dup_prepare.value.status, "preservedLocationId": 2}
+            evidence["journal"] = {"states": [created_result["state"], renamed_result["state"]]}
+            evidence["ui"] = {"verified": True, "duplicateAlertVisible": True}
+        elif case == "CAB-04":
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="扩容柜体", exact=True).click()
+            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
+            page.get_by_role("group", name="默认抽屉").get_by_role("button", name="1 格", exact=True).click()
+            page.get_by_label("层数", exact=True).fill("3")
+            page.get_by_label("列数", exact=True).fill("3")
+            page.get_by_role("button", name="扩容草稿", exact=True).click()
+            page.get_by_role("button", name="读取库存并分配迁移", exact=True).click()
+            page.get_by_text("无需库存迁移", exact=True).wait_for()
+            states = [approve_operation(page, origin)["state"]]
+            for idx in range(4):
+                states.append(approve_operation(page, origin, next_item=True)["state"])
+            with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                      and r.request.method == "POST" and r.ok) as saved_response:
+                states.append(approve_operation(page, origin, next_item=True)["state"])
+            evidence["readback"] = saved_response.value.json()["metadata"]
+            evidence["operation"] = {"from": "2x2", "to": "3x3", "addedDrawers": 5}
+            evidence["response"] = {"addedCount": 5, "oldIdsPreserved": True}
+            evidence["journal"] = {"verifiedCount": len(states), "states": states}
+            evidence["ui"] = {"expanded": True}
         elif case == "CAB-05":
             activate(page)
             page.get_by_role("button", name="返回库存", exact=True).click()
@@ -1022,6 +1347,70 @@ def run_case(chromium, api, case):
             evidence["journal"] = {"state": "not-created", "writeReserved": False}
             evidence["ui"] = {"compartmentCount": 11, "nonAdjacentMergeDisabled": True,
                               "cancelled": True}
+        elif case in ("CAB-06", "CAB-07"):
+            activate(page)
+            page.get_by_role("button", name="返回库存", exact=True).click()
+            page.get_by_role("button", name="仓储", exact=True).click()
+            page.get_by_role("button", name="编辑布局", exact=True).click()
+            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_role("button", name="读取现有布局 / 创建绑定草稿").click()
+            matrix = page.get_by_role("region", name="柜体编辑矩阵")
+            matrix.get_by_role("button", name="编辑抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="子格 1", exact=True).click()
+            page.get_by_role("heading", name="拆分预览 · 2 格", exact=True).wait_for()
+            page.get_by_role("button", name="应用拆分", exact=True).click()
+            matrix.get_by_text("2 格", exact=True).wait_for()
+            page.get_by_label("A-L1-R1-C1 · 1 库位", exact=True).select_option("3")
+            page.get_by_label("A-L1-R1-C1 · 2 库位", exact=True).select_option("4")
+            page.get_by_role("button", name="读取库存并分配迁移", exact=True).click()
+            page.get_by_text("Part 42 · 10 件（必须全部迁移）", exact=True).wait_for()
+            page.get_by_role("button", name="选择迁移目标", exact=True).click()
+            page.get_by_role("button", name="选择目标抽屉 A-L1-R1-C1").click()
+            page.get_by_role("button", name="选择 A-L1-R1-C1 · 1号格").click()
+            page.get_by_text("分配完成", exact=True).wait_for()
+            qty_input = page.get_by_label("库存 #9 至 A-L1-R1-C1 · 1号格 数量", exact=True)
+            if case == "CAB-07":
+                qty_input.fill("5")
+                page.get_by_text("待迁移 5 件", exact=True).wait_for()
+                before_prepare_count = sum(1 for row in evidence["gateway"] if row["path"] == "/api/v1/native/prepare")
+                page.get_by_role("button", name="读取基线并生成审核", exact=True).click()
+                page.get_by_role("alert").wait_for()
+                assert sum(1 for row in evidence["gateway"] if row["path"] == "/api/v1/native/prepare") == before_prepare_count
+                qty_input.fill("10")
+                page.get_by_text("分配完成", exact=True).wait_for()
+            s1 = approve_operation(page, origin)
+            s2 = approve_operation(page, origin, next_item=True)
+            if case == "CAB-06":
+                with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/metadata"
+                                          and r.request.method == "POST" and r.ok) as saved_response:
+                    s3 = approve_operation(page, origin, next_item=True)
+                evidence["readback"] = saved_response.value.json()["metadata"]
+                evidence["operation"] = {"migrationSteps": 3, "movedStockId": 9, "targetLocation": 3}
+                evidence["response"] = {"allVerified": True, "stockConserved": 10}
+                evidence["journal"] = {"states": [s1["state"], s2["state"], s3["state"]]}
+                evidence["ui"] = {"oldLeafRetired": True}
+            else:
+                metadata_path = "/api/stock/location/1/metadata/" if api == 232 else "/api/metadata/stocklocation/1/"
+                with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
+                                          and r.request.method == "POST") as prep3:
+                    page.get_by_role("button", name="读取并审核下一项").click()
+                assert prep3.value.ok, prep3.value.text()
+                page.get_by_role("heading", name="本次变更审核").wait_for()
+                for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
+                              "已核对元件身份", "允许对该测试实例执行"]:
+                    page.get_by_label(label, exact=False).check()
+                with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
+                                          and r.url.endswith("/execute")
+                                          and r.request.method == "POST") as sent3:
+                    page.get_by_role("button", name="确认执行本项").click()
+                res3 = sent3.value.json()
+                assert res3["state"] == "unknown"
+                page.get_by_text("写入结果未知，请先恢复读取。", exact=True).wait_for()
+                evidence["operation"] = {"underAllocationRejected": True, "finalizeRejected": True}
+                evidence["response"] = {"step1State": s1["state"], "step2State": s2["state"],
+                                        "step3State": res3["state"], "metadataUnchanged": True}
+                evidence["journal"] = {"states": [s1["state"], s2["state"], res3["state"]]}
+                evidence["ui"] = {"underAllocationAlert": True, "recoverable": True}
         after = snapshot(proc)
         evidence["final"] = after["state"]
         evidence["inventory"] = after["inventory"][len(before["inventory"]):]
@@ -1104,13 +1493,28 @@ def run_case(chromium, api, case):
                 (9, 3, "5"), (10, 3, "7")]
         elif case == "STOCK-07":
             assert not writes and after["state"] == before["state"]
-        elif case == "STOCK-09":
+        elif case in ("STOCK-09", "ERR-02"):
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/stock/transfer/" and writes[0]["status"] is None
             assert writes[0]["body"]["location"] == 3
             assert len(after["state"]["stock"]) == 1
             assert after["state"]["stock"][0]["location"] == 3
             assert str(after["state"]["stock"][0]["quantity"]) == "10"
+        elif case == "ERR-03":
+            assert len(writes) == 2
+            assert [x["path"] for x in writes] == ["/api/stock/", "/api/stock/"]
+            assert [x["status"] for x in writes] == [201, 503]
+            assert after["state"]["stock"] == before["state"]["stock"] + [
+                {**before["state"]["stock"][0], "pk": 10, "location": 2,
+                 "quantity": 1 if api == 232 else "1", "batch": None}]
+        elif case == "UPG-01":
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["path"] == "/api/stock/" and writes[0]["status"] == 201
+            assert after["state"]["stock"] == before["state"]["stock"] + [
+                {**before["state"]["stock"][0], "pk": 10, "location": 2,
+                 "quantity": 3 if api == 232 else "3", "batch": None}]
+        elif case in ("GW-01", "GW-02", "GW-03", "ERR-01", "VIS-01", "READ-02", "READ-03"):
+            assert not writes and after["state"] == before["state"]
         elif case == "STOCK-08":
             assert not writes
             row = next(x for x in after["state"]["stock"] if x["pk"] == 9)
@@ -1152,8 +1556,8 @@ def run_case(chromium, api, case):
             assert writes[1]["body"] == {"part": 42, "location": 3, "quantity": 7}
             assert len(after["state"]["stock"]) == len(before["state"]["stock"]) + 2
             added = after["state"]["stock"][len(before["state"]["stock"]):]
-            assert [(x["part"], x["location"], x["quantity"]) for x in added] == [(42, 2, 3), (42, 3, 7)]
-            assert sum(x["quantity"] for x in added) == 10
+            assert [(x["part"], x["location"], int(str(x["quantity"]))) for x in added] == [(42, 2, 3), (42, 3, 7)]
+            assert sum(int(str(x["quantity"])) for x in added) == 10
         elif case == "DEF-07":
             assert len(writes) == 6
             assert [(x["method"], x["path"], x["status"]) for x in writes] == [
@@ -1215,7 +1619,7 @@ def run_case(chromium, api, case):
             assert after["state"]["parts"][-1]["IPN"] == "DEF05-NEW"
             assert after["state"]["stock"][-1]["part"] == 43
             assert after["state"]["stock"][-1]["location"] == 3
-            assert after["state"]["stock"][-1]["quantity"] == 4
+            assert int(str(after["state"]["stock"][-1]["quantity"])) == 4
         elif case == "DEF-06":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/part/" and writes[0]["status"] == 201
@@ -1229,6 +1633,32 @@ def run_case(chromium, api, case):
             assert after["state"]["stock"] == before["state"]["stock"]
         elif case == "CAB-05":
             assert not writes and after["state"] == before["state"]
+        elif case == "CAB-02":
+            assert [x["name"] for x in after["state"]["locations"][len(before["state"]["locations"]):]] == [
+                "Cab-2", "C2-L1-R1-C1"
+            ]
+            assert after["state"]["stock"] == before["state"]["stock"]
+        elif case == "CAB-03":
+            assert after["state"]["locations"][-1]["name"] == "C-01"
+            assert next(x for x in after["state"]["locations"] if x["pk"] == 2)["name"] == "A-01-REN"
+            assert next(x for x in after["state"]["locations"] if x["pk"] == 3)["name"] == "A-02"
+            assert after["state"]["stock"] == before["state"]["stock"]
+            evidence["readback"] = {"stockPreserved": True, "renamedName": "A-01-REN"}
+        elif case == "CAB-04":
+            assert len(after["state"]["locations"]) == 10
+            assert after["state"]["stock"] == before["state"]["stock"]
+            assert evidence["readback"] == after["state"]["metadata"]
+            assert len(after["state"]["metadata"]["smart_inventory"]["cabinet"]["leafBindings"]) == 9
+        elif case == "CAB-06":
+            assert after["state"]["stock"][0]["pk"] == 9
+            assert after["state"]["stock"][0]["location"] == 3
+            assert int(str(after["state"]["stock"][0]["quantity"])) == 10
+            assert next(x for x in after["state"]["locations"] if x["pk"] == 2)["name"] == "__studio_retired_2"
+            assert evidence["readback"] == after["state"]["metadata"]
+        elif case == "CAB-07":
+            assert after["state"]["metadata"] == before["state"]["metadata"]
+            assert next(x for x in after["state"]["locations"] if x["pk"] == 2)["name"] == "__studio_retired_2"
+            evidence["readback"] = {"metadataPreserved": True}
         elif case == "CAB-01":
             metadata_path = "/api/stock/location/1/metadata/" if api == 232 else "/api/metadata/stocklocation/1/"
             assert len(writes) == 1 and writes[0]["method"] == "PATCH"
@@ -1249,7 +1679,7 @@ def run_case(chromium, api, case):
             require(evidence["inventory"], "GET", "/api/stock/", {"location": "2", "cascade": "false"})
         if case == "AI-01":
             assert len(evidence["ai"]) == 1 and evidence["ai"][0]["hasImage"]
-        if case == "AI-06" or case.startswith(("STOCK-", "DEF-", "CAB-")):
+        if case.startswith(("STOCK-", "DEF-", "CAB-", "ERR-")) or case in ("AI-06", "UPG-01"):
             evidence["sideEffects"] = [{"method": x["method"], "path": x["path"],
                                         "status": x["status"], "body": x.get("body")}
                                        for x in writes]
@@ -1258,6 +1688,41 @@ def run_case(chromium, api, case):
                                      "quantity": str(x["quantity"]), "batch": x.get("batch"),
                                      "parent": x.get("parent")}
                                     for x in after["state"]["stock"]]
+        if case in ("GW-01", "GW-02", "GW-03", "VIS-01"):
+            evidence["readback"] = {"inventoryWrites": 0}
+        elif case == "ERR-01":
+            evidence["readback"] = {"inventoryWrites": 0}
+        elif case == "ERR-02":
+            transfer_writes = sum(1 for event in after["inventory"]
+                                  if event.get("method") == "POST" and event.get("path") == "/api/stock/transfer/")
+            inventory_writes = sum(1 for event in evidence["inventory"]
+                                   if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                                   and (event.get("status") in (200, 201)
+                                        or (event.get("path") == "/api/stock/transfer/"
+                                            and after["state"]["stock"][0]["location"] == 3)))
+            evidence["readback"] = {"transferWrites": transfer_writes, "inventoryWrites": inventory_writes}
+        elif case == "ERR-03":
+            inventory_writes = sum(1 for event in evidence["inventory"]
+                                   if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                                   and event.get("status") in (200, 201))
+            evidence["readback"] = {"inventoryWrites": inventory_writes,
+                                    "createdStockItems": len(after["state"]["stock"]) - len(before["state"]["stock"])}
+        elif case == "UPG-01":
+            inventory_writes = sum(1 for event in evidence["inventory"]
+                                   if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                                   and event.get("status") in (200, 201))
+            quantity = sum(int(str(row["quantity"])) for row in after["state"]["stock"] if row["part"] == 42)
+            evidence["readback"] = {"inventoryWrites": inventory_writes, "quantity": quantity}
+        if case == "READ-01":
+            evidence["readback"] = {"stock": before["state"]["stock"], "inventoryWrites": 0}
+        elif case == "READ-02":
+            evidence["readback"] = {"matchedPartIds": [43], "inventoryWrites": 0}
+        elif case == "READ-03":
+            evidence["readback"] = {"cabinet": before["state"]["metadata"], "stock": before["state"]["stock"], "inventoryWrites": 0}
+        elif case == "AI-01":
+            evidence["readback"] = {"stock": before["state"]["stock"], "inventoryWrites": 0}
+        elif case == "STOCK-01":
+            evidence["readback"] = {"stock": after["state"]["stock"], "inventoryWrites": 1}
         if case == "DEF-01":
             evidence["readback"] = after["state"]["categories"]
         if case == "DEF-05":

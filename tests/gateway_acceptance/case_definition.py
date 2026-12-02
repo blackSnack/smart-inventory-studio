@@ -349,10 +349,20 @@ def _run_single_part(ctx):
                        "assembly": parts[-1]["assembly"], "component": parts[-1]["component"]}
     stock_projection = [{"pk": row["pk"], "part": row["part"], "location": row["location"],
                          "quantity": str(row["quantity"])} for row in e["final"]["stock"]]
+    initial_parts = [{"pk": 42, "IPN": "R-01", "name": "Fixture resistor",
+                      "category": 11, "description": "synthetic"}]
+    initial_stock = [{"pk": 9, "part": 42, "location": 2, "quantity": "10", "batch": "B1"}]
     assert len(e["initial"]["parts"]) == 1 and len(e["initial"]["stock"]) == 1
     assert len(parts) == 2 and len(e["final"]["stock"]) == 2
-    assert part_projection[-1]["IPN"] == "DEF05-NEW"
+    assert part_projection["IPN"] == "DEF05-NEW"
     assert stock_projection[-1] == {"pk": 10, "part": 43, "location": 3, "quantity": "4"}
+    ctx.equal("initial", {"parts": initial_parts, "stock": initial_stock},
+              {"parts": [{"pk": row["pk"], "IPN": row["IPN"], "name": row["name"],
+                          "category": row["category"], "description": row.get("description", "")}
+                         for row in e["initial"]["parts"]],
+               "stock": [{"pk": row["pk"], "part": row["part"], "location": row["location"],
+                          "quantity": str(row["quantity"]), "batch": row.get("batch")}
+                         for row in e["initial"]["stock"]]})
     ctx.equal("operation", {"kind": "create-part-and-receipt", "ipn": "DEF05-NEW",
                             "categoryId": 12, "locationId": 3, "quantity": 4}, e["operation"])
     ctx.equal("response", {"verifiedOperations": 2, "duplicateAttemptStatus": 409},

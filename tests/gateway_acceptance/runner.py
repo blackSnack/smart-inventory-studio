@@ -14,7 +14,8 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-# Case adapters import `runner`; keep one module identity when invoked as a script.
+# Case adapters import `runner`; when this file is executed as a script they must
+# share this exact module instance so Blocked is caught as BLOCKED, not FAIL.
 if __name__ == "__main__":
     sys.modules.setdefault("runner", sys.modules[__name__])
 

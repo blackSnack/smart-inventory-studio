@@ -29,6 +29,13 @@ try{
   for await(const line of createInterface({input:process.stdin,crlfDelay:Infinity})){
     if(line==='stop')break;
     if(line==='mutate-stock'){inv.mutateStock();console.log(JSON.stringify({mutated:true}));continue;}
+    if(line.startsWith('fail-inventory ')){
+      const [,path,status]=line.split(' ');
+      inv.fail(path,Number(status));
+      console.log(JSON.stringify({faultSet:true}));
+      continue;
+    }
+    if(line==='clear-inventory-fault'){inv.clear();console.log(JSON.stringify({faultCleared:true}));continue;}
     if(line==='restart-gateway'){
       server.closeAllConnections();
       await new Promise(resolve=>server.close(resolve));
