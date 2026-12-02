@@ -15,7 +15,7 @@ if(![232,570].includes(api))throw Error('Explicit API 232 or 570 required');
 const cleanup=[],fixtureScope={after:fn=>cleanup.push(fn)};
 const directory=await mkdtemp(join(tmpdir(),'studio-issue200-browser-'));
 try{
-  const inv=await inventoryFixture(fixtureScope,api,scenario),ai=await aiFixture(fixtureScope);
+  const inv=await inventoryFixture(fixtureScope,api,scenario),ai=await aiFixture(fixtureScope,scenario);
   const configPath=join(directory,'config.json');
   await writeFile(configPath,JSON.stringify({host:'127.0.0.1',port:8443,dataDir:'./data',tls:{mode:'local-ca'}}));
   const config=await loadConfig(configPath);

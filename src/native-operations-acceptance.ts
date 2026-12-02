@@ -6,6 +6,8 @@ import {authorizedNativeBase,assertNativeTarget,assertNativeMode,nativeCatalogHa
 // Explicit local disposable-instance execution; no PWA capability is enabled.
 import {createLocalOperationContext,type LocalOperationContext} from './local-operation-context.js';
 import {IsolatedTemplateSyncTransport} from './isolated-template-sync.js';
+import {NativeCompanyRelationsTransport} from './native-company-relations.js';
+import {NativeCategoryMoveTransport} from './native-category-move.js';
 import {IsolatedCategoryAssociationTransport,planIsolatedAssociation} from './isolated-category-association.js';
 import {IsolatedLocationCreateTransport} from './isolated-location-create.js';
 import {IsolatedLocationTransport} from './isolated-location-transport.js';
@@ -19,11 +21,11 @@ import type {ScalarTypeReview} from './inventree-association-read.js';
 import type {FixtureEvidenceStore} from './fixture-operation-evidence.js';
 import type {Operation,OperationTransport} from './operation-journal.js';
 
-const kinds=['create-category','create-parameter-template','associate-category-template','create-location','rename-location','update-location-metadata','transfer-stock','merge-stock'] as const;
+const kinds=['create-category','move-category','create-parameter-template','associate-category-template','create-company','create-manufacturer-part','create-supplier-part','create-location','rename-location','update-location-metadata','transfer-stock','merge-stock'] as const;
 type Kind=typeof kinds[number];
 type Wire={method:'POST'|'PATCH';path:string;body:unknown};
 type ReadTrace={path:string;sha256:string};
-type Extra={rows?:Record<string,unknown>[];stock?:Record<string,unknown>[]};
+type Extra={rows?:Record<string,unknown>[];parts?:Record<string,unknown>[];stock?:Record<string,unknown>[]};
 type Prepared={kind:'native-operations';base:string;instanceId:string;catalogSha256:string;schemaSha256:string;actorId:string;apiVersion?:232;operation:Operation;wire:Wire;reads:ReadTrace[];extra:Extra;executionAllowed:false};
 export interface NativeOperationEvidence {
  claim(operationKey:string,binding:string):Promise<boolean>;
@@ -50,8 +52,12 @@ function wirePath(op:Operation,legacy=false):{method:'POST'|'PATCH';path:string}
  const p=op.payload;
  switch(op.kind){
  case 'create-category':return {method:'POST',path:'/api/part/category/'};
+ case 'move-category':return {method:'PATCH',path:'/api/part/category/'+id(p.categoryId)+'/'};
  case 'create-parameter-template':return {method:'POST',path:legacy?'/api/part/parameter/template/':'/api/parameter/template/'};
  case 'associate-category-template':return {method:'POST',path:'/api/part/category/parameters/'};
+ case 'create-company':return {method:'POST',path:'/api/company/'};
+ case 'create-manufacturer-part':return {method:'POST',path:'/api/company/part/manufacturer/'};
+ case 'create-supplier-part':return {method:'POST',path:'/api/company/part/'};
  case 'create-location':return {method:'POST',path:'/api/stock/location/'};
  case 'rename-location':return {method:'PATCH',path:'/api/stock/location/'+id(p.locationId)+'/'};
  case 'update-location-metadata':return {method:'PATCH',path:legacy?'/api/stock/location/'+id(p.locationId)+'/metadata/':'/api/metadata/stocklocation/'+id(p.locationId)+'/'};
@@ -62,7 +68,7 @@ function wirePath(op:Operation,legacy=false):{method:'POST'|'PATCH';path:string}
 }
 function allowedRead(path:string,op:Operation){
  if(op.kind==='merge-stock'&&/^\/api\/(?:stock\/(?:test\/|[1-9][0-9]*\/(?:metadata\/)?)|metadata\/stockitem\/[1-9][0-9]*\/|attachment\/|note\/)$/.test(path))return true;
- return /^\/api\/(?:|user\/me\/|schema\/|part\/category\/|part\/category\/parameters\/|(?:part\/)?parameter\/template\/|stock\/|stock\/location\/(?:[1-9][0-9]*\/(?:metadata\/)?)?|metadata\/stocklocation\/[1-9][0-9]*\/)$/.test(path);
+ return /^\/api\/(?:|user\/me\/|schema\/|part\/|part\/category\/|part\/category\/[1-9][0-9]*\/|part\/category\/parameters\/|(?:part\/)?parameter\/template\/|company\/|company\/[1-9][0-9]*\/|company\/part\/(?:manufacturer\/)?|stock\/|stock\/location\/(?:[1-9][0-9]*\/(?:metadata\/)?)?|metadata\/stocklocation\/[1-9][0-9]*\/)$/.test(path);
 }
 async function bounded(r:Response,limit:number){
  if(!r.body)return new Uint8Array();
@@ -83,6 +89,8 @@ class AdapterEvidence implements FixtureEvidenceStore{
 async function adapter(ctx:LocalOperationContext,operation:Operation,evidence:AdapterEvidence):Promise<OperationTransport>{
  switch(operation.kind){
  case 'create-category':case 'create-parameter-template':return IsolatedTemplateSyncTransport.openLocalAcceptance(ctx,evidence);
+ case 'create-company':case 'create-manufacturer-part':case 'create-supplier-part':return NativeCompanyRelationsTransport.openLocalAcceptance(ctx,evidence);
+  case 'move-category':return NativeCategoryMoveTransport.openLocalAcceptance(ctx,evidence);
  case 'fixture-associate-category-template':return IsolatedCategoryAssociationTransport.openLocalAcceptance(ctx,evidence);
  case 'create-location':return IsolatedLocationCreateTransport.openLocalAcceptance(ctx,evidence);
  case 'rename-location':case 'update-location-metadata':return IsolatedLocationTransport.openLocalAcceptance(ctx);
@@ -99,7 +107,20 @@ function stockRecord(raw:unknown,location:string){
 }
 async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>{
  const read=new InvenTreeReadProvider(ctx.base,ctx.token,ctx.request);
- if(op.kind==='create-category'||op.kind==='create-parameter-template'){
+ if(op.kind==='move-category'){
+  const [categories,parts,stock]=await Promise.all([read.list('api/part/category/'),read.list('api/part/'),read.list('api/stock/')]);
+  const rows=categories.map(x=>{const r=obj(x);return {pk:id(r.pk),name:r.name,parent:r.parent===null?null:id(r.parent),structural:r.structural===true,description:r.description??''}});
+  const partRows=parts.map(x=>{const r=obj(x);return {pk:id(r.pk),IPN:r.IPN??'',category:r.category===null?null:id(r.category)}});
+  const stockRows=stock.map(x=>{const r=obj(x);return {pk:id(r.pk),part:id(r.part),location:r.location===null?null:id(r.location),quantity:String(r.quantity)}});
+  return {rows:sortRows(rows),parts:sortRows(partRows),stock:sortRows(stockRows)};
+ }
+ if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
+   const path=op.kind==='create-company'?'api/company/':op.kind==='create-manufacturer-part'?'api/company/part/manufacturer/':'api/company/part/';
+   const keys=op.kind==='create-company'?['pk','name','currency','is_manufacturer','is_supplier','website']:op.kind==='create-manufacturer-part'?['pk','part','manufacturer','MPN','link','description']:['pk','part','supplier','SKU','link','description','manufacturer_part','packaging','pack_quantity'];
+   const rows=await read.list(path);
+   return {rows:sortRows(rows.map(x=>{const r=obj(x);if(keys.some(k=>!Object.hasOwn(r,k)))throw Error('incomplete company relation evidence');return Object.fromEntries(keys.map(k=>[k,r[k]]))}))};
+  }
+  if(op.kind==='create-category'||op.kind==='create-parameter-template'){
   const rows=op.kind==='create-category'?await read.list('api/part/category/'):await read.list(ctx.apiVersion===232?'api/part/parameter/template/':'api/parameter/template/',ctx.apiVersion===232?{}:{for_model:'part.part'});
   const keys=op.kind==='create-category'?['pk','name','description','parent','structural']:ctx.apiVersion===232?['pk','name','description','units','checkbox','choices']:['pk','name','description','units','model_type','enabled','checkbox','choices','selectionlist'];
   return {rows:sortRows(rows.map(x=>{const r=obj(x);if(keys.some(k=>!Object.hasOwn(r,k)))throw Error('incomplete definition evidence');return Object.fromEntries(keys.map(k=>[k,r[k]]))}))};
@@ -127,7 +148,22 @@ async function extraState(ctx:LocalOperationContext,op:Operation):Promise<Extra>
 }
 function extraVerified(op:Operation,before:Extra,after:Extra,ack:unknown){
  const a=before.rows,b=after.rows;
- if(op.kind==='create-category'||op.kind==='create-parameter-template'||op.kind==='create-location'){
+ if(op.kind==='move-category'){
+  if(!a||!b)return false;const p=op.payload,categoryId=id(p.categoryId),newParentId=id(p.newParentId),expectedParentId=p.expectedParentId===null?null:id(p.expectedParentId);
+  const beforeCategories=a,afterCategories=b,beforeParts=before.parts??[],afterParts=after.parts??[];
+  const oldCategory=beforeCategories.find(r=>id(r.pk)===categoryId),newCategory=afterCategories.find(r=>id(r.pk)===categoryId);
+  if(!oldCategory||!newCategory||oldCategory.parent!==expectedParentId||newCategory.parent!==newParentId||newCategory.name!==p.expectedName)return false;
+  const oldRest={...oldCategory},newRest={...newCategory};delete oldRest.parent;delete newRest.parent;
+  return eq(oldRest,newRest)&&eq(beforeCategories.filter(r=>id(r.pk)!==categoryId),afterCategories.filter(r=>id(r.pk)!==categoryId))&&eq(beforeParts,afterParts)&&eq(before.stock??[],after.stock??[]);
+ }
+ if(['create-company','create-manufacturer-part','create-supplier-part'].includes(op.kind)){
+   if(!a||!b)return false;const pk=id(obj(ack).id),created=b.find(r=>id(r.pk??r.id)===pk);
+   if(!created||!eq(a,b.filter(r=>id(r.pk??r.id)!==pk)))return false;
+   if(op.kind==='create-company')return created.name===op.payload.name&&String(created.currency).toUpperCase()===op.payload.currency&&created.is_manufacturer===(op.payload.role!=='supplier')&&created.is_supplier===(op.payload.role!=='manufacturer')&&created.website===op.payload.website;
+   if(op.kind==='create-manufacturer-part')return id(created.part)===id(op.payload.partId)&&id(created.manufacturer)===id(op.payload.manufacturerId)&&created.MPN===op.payload.mpn&&created.link===op.payload.link;
+   return id(created.part)===id(op.payload.partId)&&id(created.supplier)===id(op.payload.supplierId)&&created.SKU===op.payload.sku&&created.link===op.payload.link&&(op.payload.manufacturerPartId===undefined||id(created.manufacturer_part)===id(op.payload.manufacturerPartId));
+  }
+  if(op.kind==='create-category'||op.kind==='create-parameter-template'||op.kind==='create-location'){
   if(!a||!b)return false;const pk=id(obj(ack).id);
   return b.some(r=>id(r.pk??r.id)===pk)&&eq(a,b.filter(r=>id(r.pk??r.id)!==pk));
  }

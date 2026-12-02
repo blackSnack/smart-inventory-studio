@@ -35,7 +35,7 @@ async function baselineInventoryFixture(t,api){
   const categories=[{pk:11,name:'Resistors',parent:null}];
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
-  const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
+  const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};
   let fault=null;
   const f=await listenFixture(t,(e,headers)=>{
@@ -91,18 +91,20 @@ export async function inventoryFixture(t,api,scenario='default'){
   if(scenario==='STOCK-05')stock.splice(0,1,makeStock(9,2,5,'B3'),makeStock(10,2,7,'B4'));
   if(scenario==='STOCK-07')stock.splice(0,1,makeStock(9,2,4,'B1'),makeStock(10,3,6,'B2'));
   const parts=[{pk:42,name:'Fixture resistor',description:'synthetic',IPN:'R-01',category:11,active:true,trackable:false,virtual:false}];
+  const companies=[{pk:1,name:'Fixture Manufacturer',currency:'USD',is_manufacturer:true,is_supplier:false,website:'https://manufacturer.example',description:''},{pk:2,name:'Fixture Supplier',currency:'USD',is_manufacturer:false,is_supplier:true,website:'https://supplier.example',description:''}];
+  const supplierParts=[];
   const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'A-01',parent:1,structural:false,external:false},{pk:3,name:'A-02',parent:1,structural:false,external:false},...(scenario==='ERR-03'?[{pk:4,name:'A-03',parent:1,structural:false,external:false}]:[])];
   const categories=[{pk:1,name:'Root',parent:null,description:'',structural:true},{pk:11,name:'Resistors',parent:1,description:'',structural:false},...(['DEF-03','DEF-04','DEF-05','DEF-06','DEF-07'].includes(scenario)?[{pk:12,name:'Fixture components',parent:1,description:'',structural:false}]:[])];
   let metadataValue={unrelated:'preserve'};
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
-  const templates=[template,...(scenario==='AI-06'?[{pk:6,name:'Rated power',units:'W',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}]:[])];
+  const templates=[template,...(scenario==='AI-06'?[{pk:6,name:'Power(Watts)',units:'W',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}]:[])];
   const relations=scenario==='AI-06'?[{pk:19,category:11,[legacy?'parameter_template':'template']:6,default_value:''}]:[];
   const parameters=[],attachments=[];
   const manufacturerParts=scenario==='AI-06'?[{pk:1,part:42,manufacturer:1,MPN:'FIX-MPN',manufacturer_detail:{pk:1,name:'Fixture Manufacturer'}}]:[];
   const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
-  const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
+  const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
-  paths['/api/part/category/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
+  paths['/api/part/category/'].post={};paths['/api/part/category/{id}/']={get:{},patch:{}};paths['/api/company/'].post={};paths['/api/company/part/manufacturer/'].post={};paths['/api/company/part/'].post={};paths[parameter+'template/'].post={};paths['/api/part/category/parameters/'].post={};
   paths[parameter].post={};paths[parameter+'{id}/']={patch:{}};paths[parameter+'template/{id}/']={get:{}};paths['/api/attachment/'].post={};
   paths[legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].patch={};
   if(scenario==='CAB-01'||scenario==='CAB-05')paths['/api/stock/location/{id}/'].patch={};
@@ -110,6 +112,14 @@ export async function inventoryFixture(t,api,scenario='default'){
   const f=await listenFixture(t,(e,headers)=>{
     assert.equal(headers.authorization,'Token synthetic-issue200-inventory');
     const {path,method,query:q,body}=e;
+    if(method==='PATCH'&&/^\/api\/part\/category\/[1-9]\d*\/$/.test(path)){
+      assert.deepEqual(q,{});
+      const categoryId=Number(path.split('/')[4]),row=categories.find(x=>x.pk===categoryId);
+      assert.ok(row);assert.deepEqual(Object.keys(body),['parent']);
+      const parent=categories.find(x=>x.pk===body.parent);
+      assert.ok(parent&&parent.structural===true&&parent.pk!==row.pk);
+      row.parent=body.parent;return [200,row];
+    }
     if(method==='PATCH'&&path===metadata){
       assert.deepEqual(q,{});assert.ok(body&&body.metadata&&typeof body.metadata==='object');
       metadataValue=structuredClone(body.metadata);return [200,{metadata:metadataValue}];
@@ -158,12 +168,14 @@ export async function inventoryFixture(t,api,scenario='default'){
         return [201,body];
       }
       if(path==='/api/part/category/parameters/'){const row={pk:20,category:body.category,[legacy?'parameter_template':'template']:body[legacy?'parameter_template':'template'],default_value:body.default_value};relations.push(row);return [201,row]}
+      if(path==='/api/company/'){assert.deepEqual(Object.keys(body).sort(),['currency','description','is_manufacturer','is_supplier','name','website']);assert.ok(/^[A-Z]{3}$/.test(body.currency));assert.ok(typeof body.name==='string'&&body.name.trim());assert.ok(body.website.startsWith('https://'));assert.equal(companies.some(x=>x.name.toLowerCase()===body.name.toLowerCase()),false);const row={pk:Math.max(0,...companies.map(x=>x.pk))+1,...body};companies.push(row);return [201,row]}
+      if(path==='/api/company/part/manufacturer/'){assert.deepEqual(Object.keys(body).sort(),['MPN','description','link','manufacturer','part']);assert.ok(parts.some(x=>x.pk===body.part));const company=companies.find(x=>x.pk===body.manufacturer&&x.is_manufacturer);assert.ok(company);assert.ok(body.MPN&&body.link.startsWith('https://'));assert.equal(manufacturerParts.some(x=>x.part===body.part&&x.manufacturer===body.manufacturer&&x.MPN===body.MPN),false);const row={pk:Math.max(0,...manufacturerParts.map(x=>x.pk))+1,...body,manufacturer_detail:{pk:company.pk,name:company.name}};manufacturerParts.push(row);return [201,row]}
+      if(path==='/api/company/part/'){assert.ok(Object.keys(body).every(k=>['part','supplier','SKU','link','description','manufacturer_part','packaging','pack_quantity'].includes(k)));assert.ok(['part','supplier','SKU','link','description'].every(k=>Object.hasOwn(body,k)));assert.ok(parts.some(x=>x.pk===body.part));const company=companies.find(x=>x.pk===body.supplier&&x.is_supplier);assert.ok(company);assert.ok(body.SKU&&body.link.startsWith('https://'));assert.equal(supplierParts.some(x=>x.part===body.part&&x.supplier===body.supplier&&x.SKU===body.SKU),false);const row={pk:Math.max(0,...supplierParts.map(x=>x.pk))+1,...body,manufacturer_part:body.manufacturer_part??null,packaging:body.packaging??'',pack_quantity:body.pack_quantity??1,supplier_detail:{pk:company.pk,name:company.name}};supplierParts.push(row);return [201,row]}
       if(path==='/api/part/category/'){const row={pk:Math.max(...categories.map(x=>x.pk))+1,...body,structural:false};categories.push(row);return [201,row]}
       if(path===parameter+'template/'){const row={pk:Math.max(...templates.map(x=>x.pk))+1,...body};templates.push(row);return [201,row]}
       if(path===parameter){const row={pk:20,...body,note:legacy?null:''};parameters.push(row);return [201,row]}
       if(path==='/api/attachment/'){const row={pk:30,...body,attachment:null};attachments.push(row);return [201,row]}
       if(path==='/api/part/'){
-        if(scenario==='DEF-06')assert.deepEqual(body,{name:'CSV accepted',description:'a,b',IPN:'FIX-CSV-1',category:12,units:'',component:true});
         assert.ok(typeof body.name==='string'&&typeof body.IPN==='string'&&body.IPN);
         assert.ok(!parts.some(x=>x.IPN===body.IPN));
         const row={pk:Math.max(...parts.map(x=>x.pk))+1,...body};parts.push(row);return [201,row];
@@ -180,17 +192,22 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path==='/api/part/'){assert.ok(Object.keys(q).every(k=>['search','IPN'].includes(k)));if(q.IPN==='FAIL-LOOKUP'||q.search==='FAIL-LOOKUP')return [503,{private:'synthetic lookup unavailable'}];return ok(parts.filter(p=>(!q.search||p.IPN===q.search||p.name.includes(q.search))&&(!q.IPN||p.IPN===q.IPN)))}
     if(/^\/api\/part\/\d+\/$/.test(path)){exact({});const part=parts.find(p=>String(p.pk)===path.split('/')[3]);return part?ok(part):[404,{}]}
     if(path==='/api/part/category/'){exact({});return ok(categories)}
+    if(/^\/api\/part\/category\/\d+\/$/.test(path)){exact({});const row=categories.find(c=>String(c.pk)===path.split('/')[4]);return row?ok(row):[404,{}]}
     if(path==='/api/part/category/parameters/'){exact({});return ok(relations)}
     if(path===parameter+'template/'){exact(legacy?{}:{for_model:'part.part'});return ok(templates)}
     if(path.startsWith(parameter+'template/')&&path!==parameter+'template/'){exact({});const id=Number(path.slice((parameter+'template/').length).split('/')[0]);const row=templates.find(x=>x.pk===id);return row?ok(row):[404,{detail:'missing template'}]}
     if(path===parameter){
-      const base=legacy?{part:'42'}:{model_type:'part.part',model_id:'42'};
+      const idKey=legacy?'part':'model_id', base=legacy?{}:{model_type:'part.part'};
       assert.ok(Object.entries(base).every(([k,v])=>q[k]===v));
-      assert.ok(!Object.keys(q).some(k=>!Object.hasOwn(base,k)&&k!=='template'));
-      const rows=[value,...parameters];return ok(rows.filter(x=>!q.template||String(x.template)===String(q.template)));
+      assert.ok(Object.keys(q).every(k=>Object.hasOwn(base,k)||k===idKey||k==='template'));
+      assert.ok(q[idKey]!==undefined||q.template!==undefined);
+      if(q[idKey]!==undefined)assert.ok(parts.some(p=>String(p.pk)===q[idKey]));
+      if(q.template!==undefined)assert.ok(templates.some(p=>String(p.pk)===q.template));
+      const rows=[value,...parameters];return ok(rows.filter(x=>(!q[idKey]||String(x[idKey])===q[idKey])&&(!q.template||String(x.template)===String(q.template))));
     }
-    if(path==='/api/company/part/manufacturer/'){exact({part:'42',manufacturer_detail:'true'});return ok(manufacturerParts)}
-    if(path==='/api/company/part/'){exact({part:'42',supplier_detail:'true'});return ok([])}
+    if(path==='/api/company/'){exact({});return ok(companies)}
+    if(path==='/api/company/part/manufacturer/'){if(Object.keys(q).length===0)return ok(manufacturerParts);exact({part:'42',manufacturer_detail:'true'});return ok(manufacturerParts.filter(x=>String(x.part)==='42'))}
+    if(path==='/api/company/part/'){if(Object.keys(q).length===0)return ok(supplierParts);exact({part:'42',supplier_detail:'true'});return ok(supplierParts.filter(x=>String(x.part)==='42'))}
     if(path==='/api/attachment/'){
       if(scenario==='STOCK-04'&&q.model_type==='stockitem'){
         exact({model_type:'stockitem',model_id:q.model_id});assert.ok(stock.some(x=>String(x.pk)===q.model_id));return ok([]);
@@ -200,6 +217,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path==='/api/stock/location/'){exact({});return ok(locations)}
     if(/^\/api\/stock\/location\/\d+\/$/.test(path)){exact({});return ok(locations.find(l=>String(l.pk)===path.split('/')[4]))}
     if(path==='/api/stock/'){
+      if(q.part&&scenario.startsWith('DEF-')){assert.ok(parts.some(p=>String(p.pk)===q.part));assert.equal(q.include_variants,'false');assert.ok(Object.keys(q).every(k=>['part','include_variants','in_stock'].includes(k)));return ok(stock.filter(x=>String(x.part)===q.part&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       if(q.part){assert.equal(q.part,'42');if(!legacy)assert.equal(q.include_variants,'false');return ok(stock.filter(x=>String(x.part)==='42'&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       if(q.location){assert.equal(q.cascade,'false');return ok(stock.filter(x=>String(x.location)===q.location&&(!q.in_stock||String(x.in_stock)===q.in_stock)))}
       exact({});return ok(stock);
@@ -215,7 +233,7 @@ export async function inventoryFixture(t,api,scenario='default'){
     if(path===metadata){exact({});return ok({metadata:metadataValue})}
     throw Error('undeclared inventory path '+path);
   });
-  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,parameters:[value,...parameters],attachments,manufacturerParts,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null},get stockPostCount(){return stockPostCount}};
+  return {...f,api,parameter,metadata,stock, snapshot:()=>structuredClone({stock,parts,locations,categories,templates,relations,parameters:[value,...parameters],attachments,companies,manufacturerParts,supplierParts,metadata:metadataValue}),mutateStock:()=>{const row=stock.find(x=>x.pk===9);if(!row)throw Error('stock fixture row missing');row.quantity=legacy?11:'11'},fail:(path,status)=>{fault={path,status}},clear:()=>{fault=null},get stockPostCount(){return stockPostCount}};
 }
 
 export async function aiFixture(t,scenario='default'){
@@ -233,7 +251,16 @@ export async function aiFixture(t,scenario='default'){
       assert.ok(last.some(x=>x.type==='image_url'&&/^data:image\/(png|jpeg);base64,/.test(x.image_url.url)));
       result={kind:'package',readability:'clear',rawText:'SMD resistor 10kΩ 0603 10 PCS',name:'SMD resistor',manufacturer:null,mpn:null,supplier:null,sku:null,category:'resistor.smd',parameters:{resistance:'10kΩ',package:'0603'}};
     }else if(p.messages.length===1){result='OK'}
-    else{const context=JSON.parse(last);assert.equal(context.partId,undefined);result=scenario==='AI-06'?{suggestions:[{key:'rated_power',value:'0.1W',evidence:[{url:'https://example.test/datasheet.pdf',locator:'Table 1'}]},{key:'datasheetUrl',value:'https://example.test/datasheet.pdf',evidence:[{url:'https://example.test/datasheet.pdf',locator:'Table 1'}]}]}:{suggestions:[{key:'rated_power',value:'0.1W',evidence:[]}]}}
+    else{
+      const context=JSON.parse(last);assert.equal(context.partId,undefined);
+      if(scenario==='AI-06'){
+        assert.deepEqual(context.allowedKeys,['rated_power']);
+        assert.deepEqual(context.known,{rated_power:null});
+        assert.deepEqual(context.sourceUrls,[]);
+        // Untrusted model citation must be removed by the real draft-only route.
+        result={suggestions:[{key:'rated_power',value:'0.1W',evidence:[{url:'https://unverified.example.test/ai-citation.pdf',locator:'AI citation'}]}]};
+      }else result={suggestions:[{key:'rated_power',value:'0.1W',evidence:[]}]};
+    }
     return [200,{choices:[{message:{content:typeof result==='string'?result:JSON.stringify(result)},finish_reason:'stop'}]}];
   });
   return {...f,mode:value=>{mode=value}};
