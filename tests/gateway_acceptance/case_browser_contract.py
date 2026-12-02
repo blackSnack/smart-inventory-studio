@@ -14,17 +14,73 @@ from copy import deepcopy
 
 from runner import ROOT, VERSIONS
 
-CASES = ("READ-01", "AI-01", "STOCK-01", "DEF-06")
+CASES = ("READ-01", "AI-01", "STOCK-01")
 
 
 def initial_state(api, case):
     legacy = api == 232
-    if case in ("GW-01", "GW-02", "GW-03", "ERR-01", "ERR-02", "ERR-03", "UPG-01", "VIS-01"):
+    if case in ("GW-01", "GW-02", "GW-03", "ERR-01", "ERR-02", "ERR-03", "UPG-01", "VIS-01", "READ-02", "READ-03"):
         state = initial_state(api, "DEF-06")
         state["categories"] = state["categories"][:2]
         if case == "ERR-03":
             state["locations"].append({"pk": 4, "name": "A-03", "parent": 1,
                                        "structural": False, "external": False})
+        elif case == "READ-02":
+            lifecycle = {
+                "supplier_part": None, "purchase_order": None, "sales_order": None,
+                "owner": None, "customer": None, "parent": None, "belongs_to": None,
+                "consumed_by": None, "packaging": "", "expiry_date": None,
+                "allocated": 0 if legacy else "0", "in_stock": True, "is_building": False,
+                "child_items": 0 if legacy else "0", "installed_items": 0 if legacy else "0",
+            }
+            state["parts"].extend([
+                {"pk": 43, "name": "Fixture resistor 47k", "description": "synthetic 47k",
+                 "IPN": "R-02", "category": 11, "active": True,
+                 "trackable": False, "virtual": False},
+                {"pk": 44, "name": "Fixture resistor unknown", "description": "synthetic unmeasured",
+                 "IPN": "R-03", "category": 11, "active": True,
+                 "trackable": False, "virtual": False},
+            ])
+            state["stock"].extend([
+                {"pk": 10, "part": 43, "location": 2,
+                 "quantity": 5 if legacy else "5", "batch": "B1",
+                 "serial": None, "status": 10, **lifecycle, "build": None},
+                {"pk": 11, "part": 44, "location": 3,
+                 "quantity": 2 if legacy else "2", "batch": "B1",
+                 "serial": None, "status": 10, **lifecycle, "build": None},
+            ])
+            state["parameters"].append(
+                {"pk": 8, "template": 5, "data": "47k",
+                 **({"part": 43} if legacy else {"model_type": "part.part", "model_id": 43, "note": ""})}
+            )
+        elif case == "READ-03":
+            state["metadata"] = {
+                "unrelated": "preserve",
+                "smart_inventory": {
+                    "cabinet": {
+                        "schemaVersion": 1, "revision": 0,
+                        "layout": {
+                            "schemaVersion": 1, "id": "cab-read", "name": "Cab-Read",
+                            "revision": 0, "dimensions": {"layers": 1, "rows": 1, "cols": 1},
+                            "cells": [{
+                                "id": "cab-read:0/0/0", "layer": 0, "row": 0, "col": 0,
+                                "name": "A-L1-R1-C1", "locationId": None,
+                                "drawer": {
+                                    "id": "cab-read:0/0/0", "width": 12, "height": 12, "revision": 0,
+                                    "compartments": [
+                                        {"id": "cab-read:0/0/0:initial:0", "x": 0, "y": 0, "width": 6, "height": 12},
+                                        {"id": "cab-read:0/0/0:initial:1", "x": 6, "y": 0, "width": 6, "height": 12},
+                                    ],
+                                },
+                            }],
+                        },
+                        "leafBindings": [
+                            {"compartmentId": "cab-read:0/0/0:initial:0", "locationId": "2"},
+                            {"compartmentId": "cab-read:0/0/0:initial:1", "locationId": "3"},
+                        ],
+                    }
+                },
+            }
         return state
     if case == "DEF-06":
         lifecycle = {
@@ -59,7 +115,16 @@ def initial_state(api, case):
             "relations": [],
             "parameters": [value],
             "attachments": [],
+            "companies": [
+                {"pk": 1, "name": "Fixture Manufacturer", "currency": "USD",
+                 "is_manufacturer": True, "is_supplier": False,
+                 "website": "https://manufacturer.example", "description": ""},
+                {"pk": 2, "name": "Fixture Supplier", "currency": "USD",
+                 "is_manufacturer": False, "is_supplier": True,
+                 "website": "https://supplier.example", "description": ""},
+            ],
             "manufacturerParts": [],
+            "supplierParts": [],
             "metadata": {"unrelated": "preserve"},
         }
     return {
@@ -135,8 +200,11 @@ def run_browser_case(ctx, case, api):
 
     gateway = http_rows(evidence.get("gateway", []))
     for event in gateway:
-        if re.fullmatch(r"/api/v1/native/[^/]+/execute", event.get("path", "")):
-            event["path"] = "/api/v1/native/:redacted/execute"
+        event["path"] = re.sub(
+            r"^(/api/v1/native/)[^/]+(/(?:execute|recover))$",
+            r"\1:redacted\2",
+            event.get("path", ""),
+        )
     upstream = http_rows(evidence.get("inventory", []))
     for event in gateway:
         ctx.observe("gateway", event["method"], event["path"], event["status"],
@@ -158,7 +226,7 @@ def run_browser_case(ctx, case, api):
             ("GET", r"/api/v1/health", 200, "/api/v1/health"),
             ("GET", r"/api/v1/setup/status", 200, "/api/v1/setup/status"),
         ]
-        expected_upstream = [("GET", r"/api/", 200, "/api/")]
+        expected_upstream = []
         operation = {"setupCompleted": True, "tlsVerified": True}
         response = {"healthStatus": 200, "setupStatus": 200}
         ui = {"setupFormCompleted": True, "providersVisible": True}
@@ -176,7 +244,8 @@ def run_browser_case(ctx, case, api):
         ]
         expected_upstream = [
             ("GET", r"/api/", 200, "/api/"),
-            ("GET", r"/api/user/me/", 200, "/api/user/me/"),
+            ("GET", r"/api/schema/", 200, "/api/schema/"),
+            ("GET", r"/api/stock/location/", 200, "/api/stock/location/"),
         ]
         operation = {"configuredProviders": ["inventree", "ai"]}
         response = {"inventreeVerified": True, "aiVerified": True}
@@ -305,6 +374,48 @@ def run_browser_case(ctx, case, api):
         side_effects = 0
         if evidence.get("final") != initial:
             raise AssertionError("read-only browser case changed fixture state")
+    elif case == "READ-02":
+        parameter_path = r"/api/part/parameter/" if api == 232 else r"/api/parameter/"
+        parameter_template_path = r"/api/part/parameter/template/" if api == 232 else r"/api/parameter/template/"
+        expected_gateway = [
+            ("GET", r"/api/v1/parameters", 200, "/api/v1/parameters"),
+            ("GET", r"/api/v1/parts", 200, "/api/v1/parts"),
+            ("GET", r"/api/v1/stock", 200, "/api/v1/stock"),
+        ]
+        expected_upstream = [
+            ("GET", parameter_template_path, 200, parameter_template_path),
+            ("GET", r"/api/part/", 200, "/api/part/"),
+            ("GET", parameter_path, 200, parameter_path),
+            ("GET", r"/api/stock/", 200, "/api/stock/"),
+        ]
+        operation = {"templateId": 5, "operator": "gte", "value": "20k", "numeric": True}
+        response = {"matchedPartIds": [43], "unknownCount": 1}
+        ui = {"matchedOnlyVisible": True, "unknownNoticeVisible": True}
+        journal = None
+        readback = {"matchedPartIds": [43], "inventoryWrites": 0}
+        side_effects = 0
+        if evidence.get("final") != initial:
+            raise AssertionError("parameter filter changed fixture state")
+    elif case == "READ-03":
+        metadata_path = r"/api/stock/location/1/metadata/" if api == 232 else r"/api/metadata/stocklocation/1/"
+        expected_gateway = [
+            ("GET", r"/api/v1/metadata", 200, "/api/v1/metadata"),
+            ("GET", r"/api/v1/stock", 502, "/api/v1/stock"),
+            ("GET", r"/api/v1/stock", 200, "/api/v1/stock"),
+        ]
+        expected_upstream = [
+            ("GET", metadata_path, 200, metadata_path),
+            ("GET", r"/api/stock/", 503, "/api/stock/"),
+            ("GET", r"/api/stock/", 200, "/api/stock/"),
+        ]
+        operation = {"rootId": 1, "degradedStockRead": True, "recoveredStockRead": True}
+        response = {"cabinetName": "Cab-Read", "leafCount": 2, "stockId": 9, "quantity": 10}
+        ui = {"layoutPreservedOnFailure": True, "unknownAlertVisible": True, "writeDisabled": True}
+        journal = None
+        readback = {"cabinet": initial["metadata"], "stock": initial["stock"], "inventoryWrites": 0}
+        side_effects = 0
+        if evidence.get("final") != initial:
+            raise AssertionError("cabinet layout/stock read changed fixture state")
     elif case == "AI-01":
         expected_gateway = [
             ("POST", r"/api/v1/photo-intake/recognize", 200, "/api/v1/photo-intake/recognize"),
@@ -381,6 +492,7 @@ def run_browser_case(ctx, case, api):
     ctx.equal("readback", readback, evidence.get("readback"))
     ctx.equal("ui", ui, evidence.get("ui"))
     ctx.equal("side_effects", side_effects, inventory_writes)
+    return evidence
 
 
 def register(registry):

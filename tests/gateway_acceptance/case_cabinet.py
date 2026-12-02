@@ -187,8 +187,212 @@ def _run_recursive(ctx):
     ctx.expect_http("upstream", expected_upstream)
 
 
+def _metadata_path(api, location_id=1):
+    return (f"/api/stock/location/{location_id}/metadata/" if api == 232
+            else f"/api/metadata/stocklocation/{location_id}/")
+
+
+def _run_case_subprocess(ctx, case):
+    env = dict(os.environ)
+    env["STUDIO_CASE_ARTIFACT_DIR"] = str(ctx.artifacts)
+    command = [sys.executable, str(ROOT / "tests/issue200-browser-contract.py"),
+               "--api", str(ctx.version), "--case", case]
+    try:
+        proc = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
+                              text=True, encoding="utf-8", timeout=360)
+    except subprocess.TimeoutExpired:
+        raise AssertionError(f"independent {case} cabinet browser case timed out") from None
+    lines = [line.removeprefix("ISSUE200_BROWSER ")
+             for line in proc.stdout.splitlines() if line.startswith("ISSUE200_BROWSER ")]
+    if not lines:
+        raise AssertionError(f"independent {case} cabinet browser evidence missing")
+    evidence = json.loads(lines[-1])
+    if proc.returncode != 0 or evidence.get("status") != "PASS":
+        ctx.browser_diagnostic(evidence)
+        raise AssertionError(f"independent {case} cabinet browser case failed")
+    return evidence
+
+
+def _gateway_native_rows(evidence):
+    rows = []
+    for row in evidence["gateway"]:
+        path = row["path"]
+        if row["method"] == "POST" and (
+            path == "/api/v1/native/prepare" or
+            re.fullmatch(r"/api/v1/native/[^/]+/execute", path)
+        ):
+            norm = "/api/v1/native/:redacted/execute" if path.endswith("/execute") else path
+            rows.append({"method": row["method"], "path": norm, "status": row["status"]})
+    return rows
+
+
+def _run_cab_workflow(ctx, case):
+    evidence = _run_case_subprocess(ctx, case)
+    metadata_path = _metadata_path(ctx.version, 4 if case == "CAB-02" else 1)
+    initial_stock = _stock_projection(evidence["initial"]["stock"])
+    final_stock = _stock_projection(evidence["final"]["stock"])
+    writes = evidence["sideEffects"]
+
+    if case == "CAB-02":
+        actual_gateway = _gateway_native_rows(evidence)
+        expected_gateway = [
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        ]
+        expected_upstream = [
+            {"method": "POST", "path": "/api/stock/location/", "status": 201},
+            {"method": "POST", "path": "/api/stock/location/", "status": 201},
+            {"method": "PATCH", "path": metadata_path, "status": 200},
+        ]
+        actual_upstream = [{"method": w["method"], "path": w["path"], "status": w["status"]} for w in writes]
+        cab = evidence["readback"]["smart_inventory"]["cabinet"]
+        ctx.equal("initial", {"stock": initial_stock, "locations": 3},
+                  {"stock": initial_stock, "locations": len(evidence["initial"]["locations"])})
+        ctx.equal("operation", {"rootName": "Cab-2", "leafName": "C2-L1-R1-C1"}, evidence["operation"])
+        ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_upstream},
+                  {"gateway": actual_gateway, "upstream": actual_upstream})
+        ctx.equal("response", {"rootId": 4, "leafId": 5, "metadataSaved": True, "httpStatus": 200},
+                  evidence["response"])
+        ctx.equal("state", {"locations": 5, "newLocationsStockFree": True},
+                  {"locations": len(evidence["final"]["locations"]),
+                   "newLocationsStockFree": not any(s["location"] in (4, 5) for s in final_stock)})
+        ctx.equal("journal", {"states": ["verified", "verified", "verified"]}, evidence["journal"])
+        ctx.equal("readback", {"name": "Cab-2", "bindings": ["5"]},
+                  {"name": cab["layout"]["name"], "bindings": [b["locationId"] for b in cab["leafBindings"]]})
+        ctx.equal("ui", {"verified": True}, evidence["ui"])
+        ctx.equal("side_effects", expected_upstream, actual_upstream)
+    elif case == "CAB-03":
+        actual_gateway = _gateway_native_rows(evidence)
+        dup_prepares = [{"method": r["method"], "path": r["path"], "status": r["status"]}
+                        for r in evidence["gateway"] if r["path"] == "/api/v1/native/prepare" and r["status"] >= 400]
+        assert len(dup_prepares) == 1
+        expected_gateway = [
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": dup_prepares[0]["status"]},
+        ]
+        expected_upstream = [
+            {"method": "POST", "path": "/api/stock/location/", "status": 201},
+            {"method": "PATCH", "path": "/api/stock/location/2/", "status": 200},
+        ]
+        actual_upstream = [{"method": w["method"], "path": w["path"], "status": w["status"]} for w in writes]
+        ctx.equal("initial", {"stock": initial_stock, "locations": 3},
+                  {"stock": initial_stock, "locations": len(evidence["initial"]["locations"])})
+        ctx.equal("operation", {"created": "C-01", "renamedFrom": "A-01",
+                                "renamedTo": "A-01-REN", "duplicateRejected": True}, evidence["operation"])
+        ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_upstream},
+                  {"gateway": actual_gateway, "upstream": actual_upstream})
+        ctx.equal("response", {"duplicateStatus": dup_prepares[0]["status"], "preservedLocationId": 2},
+                  evidence["response"])
+        ctx.equal("state", {"loc2": "A-01-REN", "loc3": "A-02", "stock": initial_stock},
+                  {"loc2": next(x for x in evidence["final"]["locations"] if x["pk"] == 2)["name"],
+                   "loc3": next(x for x in evidence["final"]["locations"] if x["pk"] == 3)["name"],
+                   "stock": final_stock})
+        ctx.equal("journal", {"states": ["verified", "verified"]}, evidence["journal"])
+        ctx.equal("readback", {"stockPreserved": True, "renamedName": "A-01-REN"}, evidence["readback"])
+        ctx.equal("ui", {"verified": True, "duplicateAlertVisible": True}, evidence["ui"])
+        ctx.equal("side_effects", expected_upstream, actual_upstream)
+    elif case == "CAB-04":
+        actual_gateway = _gateway_native_rows(evidence)
+        expected_gateway = [
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        ] * 6
+        expected_upstream = [{"method": "POST", "path": "/api/stock/location/", "status": 201}] * 5 + [
+            {"method": "PATCH", "path": metadata_path, "status": 200}
+        ]
+        actual_upstream = [{"method": w["method"], "path": w["path"], "status": w["status"]} for w in writes]
+        cab = evidence["readback"]["smart_inventory"]["cabinet"]
+        ctx.equal("initial", {"locations": 5, "stock": initial_stock},
+                  {"locations": len(evidence["initial"]["locations"]), "stock": initial_stock})
+        ctx.equal("operation", {"from": "2x2", "to": "3x3", "addedDrawers": 5}, evidence["operation"])
+        ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_upstream},
+                  {"gateway": actual_gateway, "upstream": actual_upstream})
+        ctx.equal("response", {"addedCount": 5, "oldIdsPreserved": True}, evidence["response"])
+        ctx.equal("state", {"locations": 10, "stock": initial_stock},
+                  {"locations": len(evidence["final"]["locations"]), "stock": final_stock})
+        ctx.equal("journal", {"verifiedCount": 6, "states": ["verified"] * 6}, evidence["journal"])
+        ctx.equal("readback", {"rows": 3, "cols": 3, "preservedBindings": ["2", "3", "4", "5"]},
+                  {"rows": cab["layout"]["dimensions"]["rows"],
+                   "cols": cab["layout"]["dimensions"]["cols"],
+                   "preservedBindings": [b["locationId"] for b in cab["leafBindings"][:4]]})
+        ctx.equal("ui", {"expanded": True}, evidence["ui"])
+        ctx.equal("side_effects", expected_upstream, actual_upstream)
+    elif case == "CAB-06":
+        actual_gateway = _gateway_native_rows(evidence)
+        expected_gateway = [
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        ] * 3
+        expected_upstream = [
+            {"method": "POST", "path": "/api/stock/transfer/", "status": 201},
+            {"method": "PATCH", "path": "/api/stock/location/2/", "status": 200},
+            {"method": "PATCH", "path": metadata_path, "status": 200},
+        ]
+        actual_upstream = [{"method": w["method"], "path": w["path"], "status": w["status"]} for w in writes]
+        cab = evidence["readback"]["smart_inventory"]["cabinet"]
+        expected_stock = [{"pk": 9, "part": 42, "location": 3, "quantity": "10", "batch": "B1", "parent": None}]
+        ctx.equal("initial", {"stock": initial_stock, "locations": 4},
+                  {"stock": initial_stock, "locations": len(evidence["initial"]["locations"])})
+        ctx.equal("operation", {"migrationSteps": 3, "movedStockId": 9, "targetLocation": 3}, evidence["operation"])
+        ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_upstream},
+                  {"gateway": actual_gateway, "upstream": actual_upstream})
+        ctx.equal("response", {"allVerified": True, "stockConserved": 10}, evidence["response"])
+        ctx.equal("state", {"stock": expected_stock, "retiredName": "__studio_retired_2"},
+                  {"stock": final_stock,
+                   "retiredName": next(x for x in evidence["final"]["locations"] if x["pk"] == 2)["name"]})
+        ctx.equal("journal", {"states": ["verified", "verified", "verified"]}, evidence["journal"])
+        ctx.equal("readback", {"unrelated": "preserve", "bindings": ["3", "4"]},
+                  {"unrelated": evidence["readback"].get("unrelated"),
+                   "bindings": [b["locationId"] for b in cab["leafBindings"]]})
+        ctx.equal("ui", {"oldLeafRetired": True}, evidence["ui"])
+        ctx.equal("side_effects", expected_upstream, actual_upstream)
+    elif case == "CAB-07":
+        actual_gateway = _gateway_native_rows(evidence)
+        expected_gateway = [
+            {"method": "POST", "path": "/api/v1/native/prepare", "status": 201},
+            {"method": "POST", "path": "/api/v1/native/:redacted/execute", "status": 200},
+        ] * 3
+        expected_upstream = [
+            {"method": "POST", "path": "/api/stock/transfer/", "status": 201},
+            {"method": "PATCH", "path": "/api/stock/location/2/", "status": 200},
+            {"method": "PATCH", "path": metadata_path, "status": 500},
+        ]
+        actual_upstream = [{"method": w["method"], "path": w["path"], "status": w["status"]} for w in writes]
+        ctx.equal("initial", {"stock": initial_stock, "metadata": evidence["initial"]["metadata"]},
+                  {"stock": initial_stock, "metadata": evidence["initial"]["metadata"]})
+        ctx.equal("operation", {"underAllocationRejected": True, "finalizeRejected": True}, evidence["operation"])
+        ctx.equal("requests", {"gateway": expected_gateway, "upstream": expected_upstream},
+                  {"gateway": actual_gateway, "upstream": actual_upstream})
+        ctx.equal("response", {"step1State": "verified", "step2State": "verified",
+                               "step3State": "unknown", "metadataUnchanged": True}, evidence["response"])
+        ctx.equal("state", {"metadata": evidence["initial"]["metadata"]},
+                  {"metadata": evidence["final"]["metadata"]})
+        ctx.equal("journal", {"states": ["verified", "verified", "unknown"]}, evidence["journal"])
+        ctx.equal("readback", {"metadataPreserved": True}, evidence["readback"])
+        ctx.equal("ui", {"underAllocationAlert": True, "recoverable": True}, evidence["ui"])
+        ctx.equal("side_effects", expected_upstream, actual_upstream)
+
+    for row in actual_gateway:
+        ctx.observe("gateway", row["method"], row["path"], row["status"])
+    for row in actual_upstream:
+        ctx.observe("upstream", row["method"], row["path"], row["status"])
+    ctx.expect_http("gateway", expected_gateway)
+    ctx.expect_http("upstream", expected_upstream)
+
+
 def register(registry):
-    registry.add("CAB-01", 232, _run)
-    registry.add("CAB-01", 570, _run)
-    registry.add("CAB-05", 232, _run_recursive)
-    registry.add("CAB-05", 570, _run_recursive)
+    for api in (232, 570):
+        registry.add("CAB-01", api, _run)
+        registry.add("CAB-02", api, lambda ctx, case="CAB-02": _run_cab_workflow(ctx, case))
+        registry.add("CAB-03", api, lambda ctx, case="CAB-03": _run_cab_workflow(ctx, case))
+        registry.add("CAB-04", api, lambda ctx, case="CAB-04": _run_cab_workflow(ctx, case))
+        registry.add("CAB-05", api, _run_recursive)
+        registry.add("CAB-06", api, lambda ctx, case="CAB-06": _run_cab_workflow(ctx, case))
+        registry.add("CAB-07", api, lambda ctx, case="CAB-07": _run_cab_workflow(ctx, case))
