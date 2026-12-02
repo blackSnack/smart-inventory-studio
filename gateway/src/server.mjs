@@ -10,6 +10,7 @@ import {handleInventoryReadRequest,handleAssociationBaseline} from './inventory-
 import {handleAiDraftRequest} from './ai-draft-routes.mjs';
 import {handleNativeOperationRequest} from './native-operation-routes.mjs';
 import {handleConnectionTest} from './connection-test.mjs';
+import {handleLcscRequest} from './lcsc-routes.mjs';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const SESSION_COOKIE='gateway_session';
@@ -145,7 +146,7 @@ function mapError(error) {
   return new HttpError(500,'INTERNAL_ERROR','Gateway request failed');
 }
 
-async function handleRequest(req,res,store,webRoot) {
+async function handleRequest(req,res,store,webRoot,lcscProviderFactory) {
   const requestId=randomUUID();
   try {
     const host=req.headers.host;
@@ -155,6 +156,7 @@ async function handleRequest(req,res,store,webRoot) {
     if(await handleAssociationBaseline(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}))return;
+    if(await handleLcscRequest(req,res,{url,store,requireSession,readJson,send,requestId,providerFactory:lcscProviderFactory}))return;
     if(await handleConnectionTest(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await serveStatic(req,res,url,webRoot))return;
     if(url.search||url.hash)throw new HttpError(404,'NOT_FOUND','Not found');
@@ -224,7 +226,7 @@ async function handleRequest(req,res,store,webRoot) {
   }
 }
 
-export async function createGateway(config,{webRoot=DEFAULT_WEB_ROOT}={}) {
+export async function createGateway(config,{webRoot=DEFAULT_WEB_ROOT,lcscProviderFactory}={}) {
   if (!isPrivateOrLoopbackAddress(config.host)) throw new Error('Gateway bind address must be a private or loopback IP address');
   const material = config.tls.mode === 'local-ca'
     ? await ensureLocalCertificates(config)
@@ -254,7 +256,7 @@ export async function createGateway(config,{webRoot=DEFAULT_WEB_ROOT}={}) {
   const store=await GatewayStore.open(config.dataDir);
   let staticRoot=null;if(typeof webRoot==='string'){try{staticRoot=await realpath(resolve(webRoot))}catch{staticRoot=null}}
   const server=createServer({cert,key,minVersion:'TLSv1.2',requestTimeout:15000,headersTimeout:5000,maxHeaderSize:8192}, (req,res)=>{
-    void handleRequest(req,res,store,staticRoot).catch(()=>{
+    void handleRequest(req,res,store,staticRoot,lcscProviderFactory).catch(()=>{
       if(!res.headersSent)send(res,500,{code:'INTERNAL_ERROR',message:'Gateway request failed',requestId:randomUUID()});
       else res.destroy();
     });

@@ -466,7 +466,11 @@ test('local connection CLI uses authenticated HTTPS, consent policy and redacted
   assert.equal(saved.inventree.transportMode,'private-http');assert.match(saved.inventree.risk,/unencrypted/);assert.ok(!JSON.stringify(saved).includes(inv.token));
   const ai=await run('set','ai',{baseUrl:'https://agent.example/v1',apiKey:'synthetic-ai-key',model:'fixture-model'});
   assert.equal(ai.ai.configured,true);assert.equal(ai.ai.model,'fixture-model');assert.ok(!JSON.stringify(ai).includes('synthetic-ai-key'));
-  const gone=await run('remove','inventree');assert.equal(gone.inventree.configured,false);assert.equal(gone.ai.configured,true);
+  const lcsc=await run('set','lcsc',{apiKey:'synthetic-lcsc-key',apiSecret:'synthetic-lcsc-secret'});
+  assert.equal(lcsc.lcsc.configured,true);assert.equal(lcsc.lcsc.apiKeyConfigured,true);assert.equal(lcsc.lcsc.apiSecretConfigured,true);
+  assert.ok(!JSON.stringify(lcsc).includes('synthetic-lcsc-key'));assert.ok(!JSON.stringify(lcsc).includes('synthetic-lcsc-secret'));
+  const gone=await run('remove','inventree');assert.equal(gone.inventree.configured,false);assert.equal(gone.ai.configured,true);assert.equal(gone.lcsc.configured,true);
+  const lcscGone=await run('remove','lcsc');assert.equal(lcscGone.lcsc.configured,false);
   await assert.rejects(administerConnections(config,{action:'status',caPath:join(f.directory,'server.crt'),input:{password}}),/HTTPS request failed/);
 });
 
@@ -494,4 +498,48 @@ test('connection tests use saved configuration, require CSRF and never return up
   assert.equal(tested.status,200);assert.deepEqual(tested.body,{provider:'ai',verified:'ai-text',photoVerified:false,retrievalVerified:false,writeEnabled:false});assert.equal(calls,1);
   const cli=await administerConnections({...f.config,port},{action:'test',provider:'ai',caPath:join(f.directory,'ca.crt'),input:{password}});
   assert.deepEqual(cli,{provider:'ai',verified:'ai-text',writeEnabled:false});assert.equal(calls,2);
+});
+
+
+test('LCSC official search and details require Gateway HTTPS authentication and use only saved encrypted credentials',async t=>{
+  const f=await fixture(t),providerCalls=[];
+  const server=await createGateway(f.config,{lcscProviderFactory:connection=>{
+    providerCalls.push({configured:connection.baseUrl==='https://ips.lcsc.com/rest/wmsc2agent/',apiKey:connection.apiKey,apiSecret:connection.apiSecret});
+    return {
+      async search(keyword){return [{productNumber:'C123456',name:'Synthetic capacitor',mpn:keyword,manufacturer:'Fixture Maker',package:'0603',description:null,productUrl:'https://www.lcsc.com/product-detail/C123456.html',imageUrl:'https://assets.lcsc.com/images/lcsc/900x900/fixture.jpg',datasheetUrl:'https://datasheet.lcsc.com/fixture.pdf'}]},
+      async product(code){return {productNumber:code,name:'Synthetic capacitor',mpn:'ABC-123',manufacturer:'Fixture Maker',package:'0603',description:null,productUrl:'https://www.lcsc.com/product-detail/'+code+'.html',imageUrl:null,datasheetUrl:'https://datasheet.lcsc.com/fixture.pdf'}},
+      async test(){return {provider:'lcsc',verified:'lcsc-api',writeEnabled:false}}
+    };
+  }});
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(f.directory,{recursive:true,force:true})});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,f.config.host,resolve)});
+  const port=server.address().port,origin='https://127.0.0.1:'+port,password='synthetic-admin-password';
+  const unauth=await call(port,'/api/v1/suppliers/lcsc/search',{method:'POST',body:{keyword:'ABC-123'},ca:f.ca});
+  assert.equal(unauth.status,401);assert.equal(providerCalls.length,0);
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  const noCsrf=await call(port,'/api/v1/admin/connections/lcsc',{method:'PUT',body:{apiKey:'key',apiSecret:'secret'},headers:{Origin:origin,Cookie:headers.Cookie},ca:f.ca});
+  assert.equal(noCsrf.status,403);
+  const bad=await call(port,'/api/v1/admin/connections/lcsc',{method:'PUT',body:{apiKey:'key'},headers,ca:f.ca});
+  assert.equal(bad.status,400);
+  const saved=await call(port,'/api/v1/admin/connections/lcsc',{method:'PUT',body:{apiKey:'synthetic-lcsc-key',apiSecret:'synthetic-lcsc-secret'},headers,ca:f.ca});
+  assert.equal(saved.status,200);assert.equal(saved.body.connection.configured,true);
+  const status=await call(port,'/api/v1/admin/connections',{headers:{Cookie:headers.Cookie},ca:f.ca});
+  assert.equal(status.body.lcsc.apiKeyConfigured,true);assert.equal(status.body.lcsc.apiSecretConfigured,true);
+  assert.equal(JSON.stringify(status.body).includes('synthetic-lcsc-key'),false);
+  assert.equal(JSON.stringify(status.body).includes('synthetic-lcsc-secret'),false);
+  const search=await call(port,'/api/v1/suppliers/lcsc/search',{method:'POST',body:{keyword:'ABC-123'},headers,ca:f.ca});
+  assert.equal(search.status,200);assert.equal(search.body.source,'LCSC');assert.equal(search.body.products[0].productNumber,'C123456');
+  assert.equal(providerCalls.at(-1).apiSecret,'synthetic-lcsc-secret');
+  const detail=await call(port,'/api/v1/suppliers/lcsc/products/C123456',{headers:{Cookie:headers.Cookie},ca:f.ca});
+  assert.equal(detail.status,200);assert.equal(detail.body.product.package,'0603');
+  const tested=await call(port,'/api/v1/admin/connections/lcsc/test',{method:'POST',body:{},headers,ca:f.ca});
+  assert.equal(tested.status,200);assert.deepEqual(tested.body,{provider:'lcsc',verified:'lcsc-api',writeEnabled:false});
+  assert.equal((await call(port,'/api/v1/suppliers/lcsc/search',{method:'POST',body:{keyword:'ABC-123'},headers:{Cookie:headers.Cookie,Origin:origin},ca:f.ca})).status,403);
+  assert.equal((await call(port,'/api/v1/suppliers/lcsc/products/not-a-code',{headers:{Cookie:headers.Cookie},ca:f.ca})).status,404);
+  assert.ok(providerCalls.length>=3);
+  const removed=await call(port,'/api/v1/admin/connections/lcsc',{method:'DELETE',headers,ca:f.ca});
+  assert.equal(removed.status,200);assert.equal(removed.body.connection.configured,false);
+  assert.equal((await call(port,'/api/v1/suppliers/lcsc/search',{method:'POST',body:{keyword:'ABC-123'},headers,ca:f.ca})).status,503);
+  assert.equal(providerCalls.length,3);
 });

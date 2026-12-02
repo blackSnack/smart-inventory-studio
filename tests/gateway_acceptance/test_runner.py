@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from runner import (BASELINE, CHECKS, REQUIRED, Blocked, Registry, baseline_evidence,
-                    report, verify_matrix)
+                    discover, report, safe_path, verify_matrix)
 
 
 def valid(ctx):
@@ -232,6 +232,61 @@ class RunnerTests(unittest.TestCase):
         result = self.run_report(Registry(), baseline=baseline_evidence("\n".join(lines), 0))
         self.assertFalse(result["softwareAccepted"])
         self.assertEqual(result["counts"]["NOT RUN"], 84)
+
+    def test_safe_path_and_ai07_lcsc_baseline_evidence(self):
+        self.assertEqual(safe_path("/api/v1/suppliers/lcsc/products/C123456"),
+                         "/api/v1/suppliers/lcsc/products/:redacted")
+        self.assertEqual(safe_path("/rest/wmsc2agent/search/product"),
+                         "/rest/wmsc2agent/search/product")
+        self.assertEqual(safe_path("/rest/wmsc2agent/product/info/C123456"),
+                         "/rest/wmsc2agent/product/info/:redacted")
+        for bad in ("/etc/passwd", "/rest/wmsc2agent/search/product?secret=x", "/../api/parts", "/api/v1/parts "):
+            with self.assertRaises(ValueError):
+                safe_path(bad)
+        lines = []
+        for case in BASELINE:
+            lines.append("CASE BEGIN " + case)
+            if case == "AI-07":
+                lines.append("CASE PASS " + json.dumps({
+                    "case": "AI-07", "apiVersion": 570,
+                    "gateway": [
+                        {"method": "POST", "path": "/api/v1/photo-intake/recognize", "status": 200, "count": 1},
+                        {"method": "POST", "path": "/api/v1/admin/connections/lcsc/test", "status": 200, "count": 1},
+                        {"method": "POST", "path": "/api/v1/suppliers/lcsc/search", "status": 200, "count": 1},
+                        {"method": "GET", "path": "/api/v1/suppliers/lcsc/products/C123456", "status": 200, "count": 1},
+                    ],
+                    "upstream": [
+                        {"method": "POST", "path": "/v1/chat/completions", "status": 200, "count": 1},
+                        {"method": "GET", "path": "/rest/wmsc2agent/search/product", "status": 200, "count": 2},
+                        {"method": "GET", "path": "/rest/wmsc2agent/product/info/C123456", "status": 200, "count": 1},
+                    ],
+                    "inventoryWrites": 0,
+                }))
+            else:
+                lines.append("CASE PASS " + json.dumps({
+                    "case": case, "apiVersion": 570,
+                    "gateway": [{"method": "GET", "path": "/api/v1/parts", "status": 200, "count": 1}],
+                    "upstream": [{"method": "GET", "path": "/api/part/", "status": 200, "count": 1}],
+                    "inventoryWrites": 0,
+                }))
+        lines.append("CASE SUMMARY " + json.dumps({"suitePassed": True, "passed": list(BASELINE),
+                                                   "notPassed": [], "activeAtFailure": None}))
+        parsed = baseline_evidence("\n".join(lines), 0)
+        self.assertTrue(parsed["suitePassed"])
+        ai07 = next(row for row in parsed["cases"] if row["case"] == "AI-07")
+        self.assertEqual(ai07["status"], "PASS")
+        self.assertEqual([e["path"] for e in ai07["upstream"]], [
+            "/v1/chat/completions",
+            "/rest/wmsc2agent/search/product",
+            "/rest/wmsc2agent/product/info/:redacted",
+        ])
+
+    def test_discover_registers_dual_version_ai_intake_cases(self):
+        registry = Registry()
+        discover(registry, Path(__file__).resolve().parent)
+        for case in ("AI-02", "AI-03", "AI-04", "AI-05", "AI-07", "AI-08"):
+            for api in (232, 570):
+                self.assertIn((case, api), registry.cases)
 
 
 if __name__ == "__main__":

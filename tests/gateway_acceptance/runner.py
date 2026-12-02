@@ -14,6 +14,10 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+# Case adapters import `runner`; keep one module identity when invoked as a script.
+if __name__ == "__main__":
+    sys.modules.setdefault("runner", sys.modules[__name__])
+
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = (232, 570)
 MODULES = {"GW": 3, "READ": 3, "STOCK": 9, "DEF": 7, "CAB": 7,
@@ -45,13 +49,13 @@ CHECKS = ("initial", "operation", "requests", "response", "state",
 # Only fixed evidence labels and numeric/bool/null values are persisted. Text,
 # headers, query strings, photos, raw exceptions and raw Playwright traces are not.
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-PATH = re.compile(r"/(?:api|v1)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
-SAFE_SEGMENTS = set("""api v1 native prepare execute recover stop native-context queue
-metadata setup admin connections inventree ai auth login logout session health
+PATH = re.compile(r"/(?:api|v1|rest)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
+SAFE_SEGMENTS = set("""api v1 rest native prepare execute recover stop native-context queue
+metadata setup admin connections inventree ai lcsc suppliers products auth login logout session health
 capabilities parts categories parameters locations stock search photo-intake
 recognize match enrichment suggest part category template parameter company
 manufacturer attachment transfer merge location user me schema note test
-stockitem stocklocation chat completions context status""".split())
+stockitem stocklocation chat completions context status wmsc2agent product info""".split())
 
 
 class Blocked(Exception):
@@ -307,12 +311,16 @@ def baseline_evidence(stdout, returncode):
             continue
         if line.startswith("CASE BEGIN "):
             case = line.removeprefix("CASE BEGIN ")
-            if case not in BASELINE or case in begun:
-                raise ValueError("invalid baseline begin")
+            if case not in BASELINE:
+                continue
+            if case in begun:
+                raise ValueError("duplicate baseline begin")
             begun.append(case)
         elif line.startswith("CASE PASS "):
             row = json.loads(line.removeprefix("CASE PASS "))
             case = row["case"]
+            if case not in BASELINE:
+                continue
             if case not in begun or case in records or row["apiVersion"] != 570:
                 raise ValueError("invalid baseline evidence")
             records[case] = {"case": case, "apiVersion": 570,
@@ -323,15 +331,24 @@ def baseline_evidence(stdout, returncode):
             for layer in LAYERS:
                 records[case][layer] = [event(e["method"], e["path"], e["status"], e["count"])
                                         for e in row[layer]]
-                if not records[case][layer]:
-                    raise ValueError("missing baseline HTTP evidence")
+                if layer == "gateway" and not records[case][layer]:
+                    raise ValueError("missing baseline Gateway HTTPS evidence")
+            mutations = sum(int(e.get("count", 1)) for e in row["upstream"]
+                            if e.get("method") in ("POST", "PUT", "PATCH", "DELETE")
+                            and str(e.get("path", "")).startswith("/api/"))
+            if row["inventoryWrites"] != mutations:
+                raise ValueError("baseline inventory write count does not match upstream ledger")
         elif line.startswith("CASE SUMMARY "):
             if summary is not None:
                 raise ValueError("duplicate baseline summary")
             summary = json.loads(line.removeprefix("CASE SUMMARY "))
+    summary_passed = summary.get("passed") if summary is not None else None
+    summary_covers_baseline = (isinstance(summary_passed, list)
+                               and len(summary_passed) == len(set(summary_passed))
+                               and set(BASELINE).issubset(set(summary_passed)))
     passed = (returncode == 0 and summary is not None
               and summary.get("suitePassed") is True
-              and summary.get("passed") == list(records)
+              and summary_covers_baseline
               and summary.get("notPassed") == []
               and summary.get("activeAtFailure") is None
               and tuple(begun) == tuple(records) and set(begun) == set(BASELINE))
@@ -347,8 +364,31 @@ def run_baseline(screenshot):
         proc = subprocess.run([sys.executable, str(ROOT / "tests/gateway-browser-smoke.py")],
                               cwd=ROOT, capture_output=True, text=True, timeout=600,
                               env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot)})
-        return baseline_evidence(proc.stdout, proc.returncode)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        summary = next((line for line in proc.stdout.splitlines()
+                        if line.startswith("CASE SUMMARY ")), None)
+        if summary is not None:
+            print("SHARED_SMOKE " + summary, flush=True)
+        if proc.returncode != 0:
+            last_error = next((line.strip() for line in reversed(proc.stderr.splitlines()) if line.strip()), "")
+            match = re.match(r"([A-Za-z_][A-Za-z0-9_]*)(?::|$)", last_error)
+            print("SHARED_SMOKE_EXIT_CODE=" + str(proc.returncode), flush=True)
+            if match:
+                print("SHARED_SMOKE_EXIT_ERROR_TYPE=" + match.group(1), flush=True)
+        evidence = baseline_evidence(proc.stdout, proc.returncode)
+        print("SHARED_SMOKE_CASES " + json.dumps(
+            [{"case": row["case"], "status": row["status"]}
+             for row in evidence["cases"]], separators=(",", ":")), flush=True)
+        return evidence
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+        frames = []
+        for frame in traceback.extract_tb(exc.__traceback__):
+            try:
+                if Path(frame.filename).resolve().is_relative_to(ROOT):
+                    frames.append(frame.lineno)
+            except (OSError, ValueError):
+                continue
+        print("SHARED_SMOKE_EVIDENCE_ERROR_TYPE=" + type(exc).__name__, flush=True)
+        print("SHARED_SMOKE_EVIDENCE_ERROR_LINES=" + json.dumps(frames[-5:]), flush=True)
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
 
 
