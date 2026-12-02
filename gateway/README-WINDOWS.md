@@ -67,9 +67,11 @@ Open the Gateway HTTPS endpoint in the browser after trusting the exported publi
 & 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action set -Provider ai
 & 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action test -Provider inventree
 & 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action test -Provider ai
+& 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action set -Provider lcsc
+& 'C:\Program Files\SmartInventoryGateway\Configure-Gateway.ps1' -DataDirectory 'C:\ProgramData\SmartInventoryGateway\data' -Action test -Provider lcsc
 ```
 
-The prompts do not put credentials in command arguments. Configuration is saved in Gateway, not in the production browser profile. HTTPS is the default; explicitly consent per upstream if using a trusted private-network HTTP endpoint. This never authorizes production stock mutations over HTTP.
+LCSC setup prompts separately for the official API Key and API Secret; the Gateway stores both encrypted and uses only signed, fixed-host HTTPS search/detail requests. LCSC does not accept a custom base URL or HTTP override. The live LCSC account/API authorization must be obtained by the operator; CI uses only a synthetic provider. Product images and Datasheets are linked from the official response and are not downloaded or cached. The prompts do not put credentials in command arguments. Configuration is saved in Gateway, not in the production browser profile. HTTPS is the default; explicitly consent per supported upstream if using a trusted private-network HTTP endpoint. This never authorizes production stock mutations over HTTP.
 
 ## Local acceptance
 

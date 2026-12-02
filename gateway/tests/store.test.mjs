@@ -66,6 +66,42 @@ test('upstream secrets are encrypted at rest and never returned by status',async
   store.close();
 });
 
+test('LCSC official API key and secret are encrypted, redacted and quota is durable',async t=>{
+  const f=await fixture(t);
+  let store=await GatewayStore.open(f.directory);
+  const apiKey='synthetic-lcsc-api-key',apiSecret='synthetic-lcsc-api-secret';
+  store.setLcscConnection(apiKey,apiSecret);
+  const status=store.connectionStatus().lcsc;
+  assert.equal(status.configured,true);
+  assert.equal(status.apiKeyConfigured,true);
+  assert.equal(status.apiSecretConfigured,true);
+  assert.equal(status.allowInsecureHttpOnPrivateNetwork,false);
+  assert.equal(status.transportMode,'https');
+  assert.equal(status.apiKey,undefined);
+  assert.equal(status.apiSecret,undefined);
+  assert.deepEqual(store.connection('lcsc'),{
+    baseUrl:'https://ips.lcsc.com/rest/wmsc2agent/',apiKey,apiSecret,
+    allowInsecureHttpOnPrivateNetwork:false
+  });
+  const database=Buffer.concat([await readFile(join(f.directory,'gateway.sqlite')),await readFile(join(f.directory,'gateway.sqlite-wal')).catch(()=>Buffer.alloc(0))]);
+  assert.equal(database.includes(Buffer.from(apiKey)),false);
+  assert.equal(database.includes(Buffer.from(apiSecret)),false);
+  const start=Date.UTC(2026,11,1,1,0,0);
+  for(let i=0;i<180;i++)assert.equal(store.reserveLcscRequest(start+i),true);
+  assert.equal(store.reserveLcscRequest(start+181),false);
+  store.close();
+
+  store=await GatewayStore.open(f.directory);
+  try{
+    assert.equal(store.connection('lcsc').apiSecret,apiSecret);
+    assert.equal(store.reserveLcscRequest(start+30000),false);
+    assert.equal(store.reserveLcscRequest(start+60000),true);
+    store.deleteConnection('lcsc');
+    assert.equal(store.connection('lcsc'),null);
+    assert.equal(store.connectionStatus().lcsc.configured,false);
+  }finally{store.close()}
+});
+
 test('missing first-run setup token fails closed instead of silently issuing a replacement',async t=>{
   const f=await fixture(t);
   const store=await GatewayStore.open(f.directory);

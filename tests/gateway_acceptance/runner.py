@@ -50,13 +50,13 @@ CHECKS = ("initial", "operation", "requests", "response", "state",
 # Only fixed evidence labels and numeric/bool/null values are persisted. Text,
 # headers, query strings, photos, raw exceptions and raw Playwright traces are not.
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-PATH = re.compile(r"/(?:api|v1)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
-SAFE_SEGMENTS = set("""api v1 native prepare execute recover stop native-context queue
-metadata setup admin connections inventree ai auth login logout session health
+PATH = re.compile(r"/(?:api|v1|rest)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
+SAFE_SEGMENTS = set("""api v1 rest native prepare execute recover stop native-context queue
+metadata setup admin connections inventree ai lcsc suppliers products auth login logout session health
 capabilities parts categories parameters locations stock search photo-intake
 recognize match enrichment suggest part category template parameter company
 manufacturer attachment transfer merge location user me schema note test
-stockitem stocklocation chat completions context status""".split())
+stockitem stocklocation chat completions context status wmsc2agent product info""".split())
 
 
 class Blocked(Exception):
@@ -365,7 +365,8 @@ def run_baseline(screenshot):
         proc = subprocess.run([sys.executable, str(ROOT / "tests/gateway-browser-smoke.py")],
                               cwd=ROOT, capture_output=True, text=True, timeout=600,
                               env={**os.environ, "STUDIO_CASE_FAILURE_SCREENSHOT": str(screenshot)})
-        summary = next((line for line in proc.stdout.splitlines() if line.startswith("CASE SUMMARY ")), None)
+        summary = next((line for line in proc.stdout.splitlines()
+                        if line.startswith("CASE SUMMARY ")), None)
         if summary is not None:
             print("SHARED_SMOKE " + summary, flush=True)
         if proc.returncode != 0:
@@ -374,8 +375,21 @@ def run_baseline(screenshot):
             print("SHARED_SMOKE_EXIT_CODE=" + str(proc.returncode), flush=True)
             if match:
                 print("SHARED_SMOKE_EXIT_ERROR_TYPE=" + match.group(1), flush=True)
-        return baseline_evidence(proc.stdout, proc.returncode)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        evidence = baseline_evidence(proc.stdout, proc.returncode)
+        print("SHARED_SMOKE_CASES " + json.dumps(
+            [{"case": row["case"], "status": row["status"]}
+             for row in evidence["cases"]], separators=(",", ":")), flush=True)
+        return evidence
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+        frames = []
+        for frame in traceback.extract_tb(exc.__traceback__):
+            try:
+                if Path(frame.filename).resolve().is_relative_to(ROOT):
+                    frames.append(frame.lineno)
+            except (OSError, ValueError):
+                continue
+        print("SHARED_SMOKE_EVIDENCE_ERROR_TYPE=" + type(exc).__name__, flush=True)
+        print("SHARED_SMOKE_EVIDENCE_ERROR_LINES=" + json.dumps(frames[-5:]), flush=True)
         return {"suitePassed": False, "reason": "baseline-execution-or-evidence-error", "cases": []}
 
 

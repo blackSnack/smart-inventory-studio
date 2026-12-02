@@ -34,15 +34,15 @@ function call(origin,ca,path,method,body,session){
   });
 }
 function validate(action,provider,input){
-  if(!['status','set','remove','test'].includes(action)||action==='status'&&provider!==undefined||action!=='status'&&!['inventree','ai'].includes(provider))throw Error('Invalid connection command');
+  if(!['status','set','remove','test'].includes(action)||action==='status'&&provider!==undefined||action!=='status'&&!['inventree','ai','lcsc'].includes(provider))throw Error('Invalid connection command');
   if(!own(input,['password','connection'],['password'])||typeof input.password!=='string'||!input.password||input.password.length>8192)throw Error('Administrator password required on stdin');
   if(action!=='set'){if(Object.hasOwn(input,'connection'))throw Error('Unexpected connection input');return}
-  const keys=provider==='ai'?['baseUrl','apiKey','model','allowInsecureHttpOnPrivateNetwork']:['baseUrl','token','allowInsecureHttpOnPrivateNetwork'];
+  const keys=provider==='lcsc'?['apiKey','apiSecret']:provider==='ai'?['baseUrl','apiKey','model','allowInsecureHttpOnPrivateNetwork']:['baseUrl','token','allowInsecureHttpOnPrivateNetwork'];
   if(!own(input.connection,keys,keys.filter(k=>k!=='allowInsecureHttpOnPrivateNetwork'))||Object.entries(input.connection).some(([k,v])=>k==='allowInsecureHttpOnPrivateNetwork'?typeof v!=='boolean':typeof v!=='string'||!v.trim()))throw Error('Invalid connection input');
 }
 function redacted(status){
   const project=(row,ai)=>({configured:row?.configured===true,baseUrl:typeof row?.baseUrl==='string'?row.baseUrl:'',...(ai?{model:row?.model??'',apiKeyConfigured:row?.apiKeyConfigured===true}:{tokenConfigured:row?.tokenConfigured===true}),transportMode:row?.transportMode??'unconfigured',allowInsecureHttpOnPrivateNetwork:row?.allowInsecureHttpOnPrivateNetwork===true,risk:row?.risk??null});
-  return {inventree:project(status.inventree,false),ai:project(status.ai,true)};
+  return {inventree:project(status.inventree,false),ai:project(status.ai,true),lcsc:{configured:status.lcsc?.configured===true,baseUrl:status.lcsc?.baseUrl??'https://ips.lcsc.com/rest/wmsc2agent/',apiKeyConfigured:status.lcsc?.apiKeyConfigured===true,apiSecretConfigured:status.lcsc?.apiSecretConfigured===true,transportMode:status.lcsc?.transportMode??'unconfigured',allowInsecureHttpOnPrivateNetwork:false,risk:null}};
 }
 /** Uses the same session, CSRF, TLS and connection policy as the settings UI.
  * No direct database access, upstream probe, or secret in argv/stdout. */
