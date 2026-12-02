@@ -20,7 +20,7 @@ locations=[{'pk':1,'name':'Cabinet','parent':None,'structural':True,'external':F
 categories=[{'pk':1,'name':'Root','parent':None,'description':'','structural':True},{'pk':11,'name':'Resistors','parent':1,'description':'','structural':False}]
 templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','model_type':'part.part','enabled':True,'checkbox':False,'choices':'','selectionlist':None}]
 part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','category':11,'active':True,'trackable':False,'virtual':False}
-schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/','/api/parameter/','/api/parameter/template/','/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']}}
+schema={'openapi':'3.0.3','paths':{p:{'get':{}} for p in ['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/','/api/parameter/','/api/parameter/template/','/api/stock/location/','/api/stock/','/api/company/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']}}
 for path in ('/api/part/','/api/part/category/','/api/parameter/template/'):
     schema['paths'][path]['post']={}
 parts=[part]; definition_writes=[]
@@ -60,7 +60,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path.startswith('/api/stock/') and path.split('/')[-2].isdigit():data={**next(x for x in stocks if str(x['pk'])==path.split('/')[-2]),'build':None,'purchase_price':None,'link':'','barcode_hash':'','tags':[],'notes':'','status_custom_key':10,'delete_on_deplete':True}
             elif path=='/api/stock/':data=[x for x in stocks if ('location' not in q or str(x['location'])==q['location'][0]) and ('part' not in q or str(x['part'])==q['part'][0])]
             elif path=='/api/company/part/manufacturer/':data=[{'pk':21,'part':42,'manufacturer':3,'manufacturer_detail':{'pk':3,'name':'Fixture Maker'},'MPN':'FIX-10K'}]
-            elif path in ('/api/parameter/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
+            elif path in ('/api/parameter/','/api/company/','/api/company/part/','/api/attachment/','/api/part/category/parameters/'):data=[]
             else:raise AssertionError(path)
             self.reply(data)
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)
