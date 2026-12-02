@@ -49,13 +49,13 @@ CHECKS = ("initial", "operation", "requests", "response", "state",
 # Only fixed evidence labels and numeric/bool/null values are persisted. Text,
 # headers, query strings, photos, raw exceptions and raw Playwright traces are not.
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-PATH = re.compile(r"/(?:api|v1)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
-SAFE_SEGMENTS = set("""api v1 native prepare execute recover stop native-context queue
-metadata setup admin connections inventree ai auth login logout session health
+PATH = re.compile(r"/(?:api|v1|rest)(?:/(?:[a-zA-Z0-9_-]+|:redacted))*/?")
+SAFE_SEGMENTS = set("""api v1 rest native prepare execute recover stop native-context queue
+metadata setup admin connections inventree ai lcsc suppliers products auth login logout session health
 capabilities parts categories parameters locations stock search photo-intake
 recognize match enrichment suggest part category template parameter company
 manufacturer attachment transfer merge location user me schema note test
-stockitem stocklocation chat completions context status""".split())
+stockitem stocklocation chat completions context status wmsc2agent product info""".split())
 
 
 class Blocked(Exception):
