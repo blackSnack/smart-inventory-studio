@@ -368,7 +368,7 @@ def run_case(chromium, api, case):
             filter_dialog.get_by_label("参数模板").select_option("5")
             filter_dialog.get_by_label("数值比较", exact=True).check()
             filter_dialog.get_by_label("比较方式").select_option("gte")
-            filter_dialog.get_by_label("参数值").fill("20k")
+            filter_dialog.get_by_label("参数值").fill("20kΩ")
             filter_dialog.get_by_role("button", name="应用参数筛选", exact=True).click()
             page.get_by_text("找到 1 种元件", exact=True).wait_for()
             page.get_by_text("另有 1 种参数未知，未计入严格匹配。", exact=True).wait_for()
@@ -379,7 +379,7 @@ def run_case(chromium, api, case):
             require(evidence["gateway"], "GET", "/api/v1/parameters")
             require(evidence["gateway"], "GET", "/api/v1/parts")
             require(evidence["gateway"], "GET", "/api/v1/stock")
-            evidence["operation"] = {"templateId": 5, "operator": "gte", "value": "20k", "numeric": True}
+            evidence["operation"] = {"templateId": 5, "operator": "gte", "value": "20kΩ", "numeric": True}
             evidence["response"] = {"matchedPartIds": [43], "unknownCount": 1}
             evidence["ui"] = {"matchedOnlyVisible": True, "unknownNoticeVisible": True}
             evidence["journal"] = None

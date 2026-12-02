@@ -132,9 +132,9 @@ export async function inventoryFixture(t,api,scenario='default'){
   const template={pk:5,name:'Resistance',units:'Ω',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})};
   const templates=[template,...(scenario==='AI-06'?[{pk:6,name:'Power(Watts)',units:'W',description:'',checkbox:false,choices:'',...(legacy?{}:{model_type:'part.part',enabled:true,selectionlist:null})}]:[])];
   const relations=scenario==='AI-06'?[{pk:19,category:11,[legacy?'parameter_template':'template']:6,default_value:''}]:[];
-  const parameters=scenario==='READ-02'?[{pk:8,template:5,data:'47k',...(legacy?{part:43}:{model_type:'part.part',model_id:43,note:''})}]:[],attachments=[];
+  const parameters=scenario==='READ-02'?[{pk:8,template:5,data:'47kΩ',...(legacy?{part:43}:{model_type:'part.part',model_id:43,note:''})}]:[],attachments=[];
   const manufacturerParts=scenario==='AI-06'?[{pk:1,part:42,manufacturer:1,MPN:'FIX-MPN',manufacturer_detail:{pk:1,name:'Fixture Manufacturer'}}]:[];
-  const value={pk:7,template:5,data:'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
+  const value={pk:7,template:5,data:scenario==='READ-02'?'10kΩ':'10k',...(legacy?{part:42}:{model_type:'part.part',model_id:42,note:''})};
   const paths=Object.fromEntries(['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/company/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/','/api/stock/location/','/api/stock/location/{id}/','/api/stock/','/api/stock/transfer/','/api/stock/merge/',parameter,parameter+'template/',legacy?'/api/stock/location/{id}/metadata/':'/api/metadata/{model}/{id}/'].map(p=>[p,{get:{}}]));
   paths['/api/stock/'].post={};paths['/api/stock/transfer/'].post={};paths['/api/stock/merge/'].post={};paths['/api/part/'].post={};
   paths['/api/stock/location/'].post={};paths['/api/stock/location/{id}/'].patch={};
@@ -224,7 +224,7 @@ export async function inventoryFixture(t,api,scenario='default'){
         const row={pk:Math.max(0,...locations.map(x=>x.pk))+1,name:body.name.trim(),description:String(body.description??''),parent:body.parent??null,structural:Boolean(body.structural),external:false};
         locations.push(row);return [201,row];
       }
-      if(path==='/api/part/category/'){const row={pk:Math.max(...categories.map(x=>x.pk))+1,...body,structural:false};categories.push(row);return [201,row]}
+      if(path==='/api/part/category/'){const row={pk:Math.max(...categories.map(x=>x.pk))+1,structural:false,...body};categories.push(row);return [201,row]}
       if(path===parameter+'template/'){const row={pk:Math.max(...templates.map(x=>x.pk))+1,...body};templates.push(row);return [201,row]}
       if(path===parameter){const row={pk:20,...body,note:legacy?null:''};parameters.push(row);return [201,row]}
       if(path==='/api/attachment/'){const row={pk:30,...body,attachment:null};attachments.push(row);return [201,row]}

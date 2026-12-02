@@ -351,7 +351,7 @@ def _run_single_part(ctx):
                          "quantity": str(row["quantity"])} for row in e["final"]["stock"]]
     assert len(e["initial"]["parts"]) == 1 and len(e["initial"]["stock"]) == 1
     assert len(parts) == 2 and len(e["final"]["stock"]) == 2
-    assert part_projection[-1]["IPN"] == "DEF05-NEW"
+    assert part_projection["IPN"] == "DEF05-NEW"
     assert stock_projection[-1] == {"pk": 10, "part": 43, "location": 3, "quantity": "4"}
     ctx.equal("operation", {"kind": "create-part-and-receipt", "ipn": "DEF05-NEW",
                             "categoryId": 12, "locationId": 3, "quantity": 4}, e["operation"])

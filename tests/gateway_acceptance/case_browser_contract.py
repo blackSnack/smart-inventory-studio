@@ -49,8 +49,9 @@ def initial_state(api, case):
                  "quantity": 2 if legacy else "2", "batch": "B1",
                  "serial": None, "status": 10, **lifecycle, "build": None},
             ])
+            state["parameters"][0]["data"] = "10kΩ"
             state["parameters"].append(
-                {"pk": 8, "template": 5, "data": "47k",
+                {"pk": 8, "template": 5, "data": "47kΩ",
                  **({"part": 43} if legacy else {"model_type": "part.part", "model_id": 43, "note": ""})}
             )
         elif case == "READ-03":
@@ -388,7 +389,7 @@ def run_browser_case(ctx, case, api):
             ("GET", parameter_path, 200, parameter_path),
             ("GET", r"/api/stock/", 200, "/api/stock/"),
         ]
-        operation = {"templateId": 5, "operator": "gte", "value": "20k", "numeric": True}
+        operation = {"templateId": 5, "operator": "gte", "value": "20kΩ", "numeric": True}
         response = {"matchedPartIds": [43], "unknownCount": 1}
         ui = {"matchedOnlyVisible": True, "unknownNoticeVisible": True}
         journal = None

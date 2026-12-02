@@ -322,6 +322,7 @@ def run_case(api: int, case: str):
         data = tmp / "data"
         config = tmp / "config.json"
         fixture = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+        fixture.daemon_threads = True
         Thread(target=fixture.serve_forever, daemon=True).start()
         upstream = f"http://127.0.0.1:{fixture.server_port}"
         with socket.socket() as sock:
@@ -357,459 +358,476 @@ def run_case(api: int, case: str):
             pin = spki_pin(data / "tls/server.crt")
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(args=["--ignore-certificate-errors-spki-list=" + pin])
-                page = browser.new_page(viewport={"width": 390, "height": 844})
-                page.set_default_timeout(25000)
-                errors = []
-                off_origin = []
-                page.on("pageerror", lambda e: errors.append(str(e)))
-                page.on("request", lambda req: off_origin.append(urlsplit(req.url).netloc)
-                        if req.url.startswith(("http://", "https://")) and not req.url.startswith(origin + "/") else None)
+                try:
+                    page = browser.new_page(viewport={"width": 390, "height": 844})
+                    page.set_default_timeout(25000)
+                    errors = []
+                    off_origin = []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.on("request", lambda req: off_origin.append(urlsplit(req.url).netloc)
+                            if req.url.startswith(("http://", "https://")) and not req.url.startswith(origin + "/") else None)
 
-                def on_gateway_response(res):
-                    if not res.url.startswith(origin + "/api/v1/"):
-                        return
-                    u = urlsplit(res.url)
-                    row = {"method": res.request.method, "path": u.path, "status": res.status,
-                           "query": {k: v[0] for k, v in parse_qs(u.query).items()}}
-                    if res.request.method == "POST" and u.path.startswith("/api/v1/native"):
-                        row["body"] = res.request.post_data_json
-                    evidence["gateway"].append(row)
+                    def on_gateway_response(res):
+                        if not res.url.startswith(origin + "/api/v1/"):
+                            return
+                        u = urlsplit(res.url)
+                        row = {"method": res.request.method, "path": u.path, "status": res.status,
+                               "query": {k: v[0] for k, v in parse_qs(u.query).items()}}
+                        if res.request.method == "POST" and u.path.startswith("/api/v1/native"):
+                            row["body"] = res.request.post_data_json
+                        evidence["gateway"].append(row)
 
-                page.on("response", on_gateway_response)
-                page.goto(origin + "/")
-                page.get_by_label("首次配置令牌").fill((data / "setup-token.txt").read_text(encoding="utf-8").strip())
-                page.get_by_label("设置管理员密码").fill("synthetic-admin-password")
-                page.get_by_role("button", name="完成初始化").click()
+                    page.on("response", on_gateway_response)
+                    page.goto(origin + "/")
+                    page.get_by_label("首次配置令牌").fill((data / "setup-token.txt").read_text(encoding="utf-8").strip())
+                    page.get_by_label("设置管理员密码").fill("synthetic-admin-password")
+                    page.get_by_role("button", name="完成初始化").click()
 
-                def configure(provider, url, secret):
-                    panel = page.get_by_role("heading", name=provider, exact=True).locator("..").locator("..")
-                    panel.get_by_role("button", name="配置连接").click()
-                    dialog = page.get_by_role("dialog", name="配置 " + provider)
-                    dialog.get_by_label("服务地址").fill(url)
-                    dialog.get_by_label("API Token" if provider == "InvenTree" else "API Key").fill(secret)
-                    if provider == "AI Agent":
-                        dialog.get_by_label("模型或 Agent ID").fill("fixture-model")
-                    dialog.get_by_label("我确认此上游位于可信局域网", exact=False).check()
-                    dialog.get_by_role("button", name="保存", exact=True).click()
-                    dialog.wait_for(state="hidden")
-                    panel.get_by_role("button", name="测试连接").click()
-                    panel.get_by_text("只读连接通过" if provider == "InvenTree" else "文本连接通过", exact=True).wait_for()
+                    def configure(provider, url, secret):
+                        panel = page.get_by_role("heading", name=provider, exact=True).locator("..").locator("..")
+                        panel.get_by_role("button", name="配置连接").click()
+                        dialog = page.get_by_role("dialog", name="配置 " + provider)
+                        dialog.get_by_label("服务地址").fill(url)
+                        dialog.get_by_label("API Token" if provider == "InvenTree" else "API Key").fill(secret)
+                        if provider == "AI Agent":
+                            dialog.get_by_label("模型或 Agent ID").fill("fixture-model")
+                        dialog.get_by_label("我确认此上游位于可信局域网", exact=False).check()
+                        dialog.get_by_role("button", name="保存", exact=True).click()
+                        dialog.wait_for(state="hidden")
+                        panel.get_by_role("button", name="测试连接").click()
+                        panel.get_by_text("只读连接通过" if provider == "InvenTree" else "文本连接通过", exact=True).wait_for()
 
-                configure("InvenTree", upstream + "/", "synthetic-native")
-                configure("AI Agent", upstream + "/v1", "synthetic-agent")
-                if case in ("AI-05", "AI-07"):
-                    lcsc_panel = page.get_by_role("heading", name="LCSC 官方 API", exact=True).locator("..").locator("..")
-                    lcsc_panel.get_by_role("button", name="配置连接").click()
-                    lcsc_dialog = page.get_by_role("dialog", name="配置 LCSC 官方 API")
-                    lcsc_dialog.get_by_label("LCSC API Key").fill("synthetic-lcsc-key")
-                    lcsc_dialog.get_by_label("LCSC API Secret").fill("synthetic-lcsc-secret")
-                    lcsc_dialog.get_by_role("button", name="保存", exact=True).click()
-                    lcsc_dialog.wait_for(state="hidden")
+                    configure("InvenTree", upstream + "/", "synthetic-native")
+                    configure("AI Agent", upstream + "/v1", "synthetic-agent")
+                    if case in ("AI-05", "AI-07"):
+                        lcsc_panel = page.get_by_role("heading", name="LCSC 官方 API", exact=True).locator("..").locator("..")
+                        lcsc_panel.get_by_role("button", name="配置连接").click()
+                        lcsc_dialog = page.get_by_role("dialog", name="配置 LCSC 官方 API")
+                        lcsc_dialog.get_by_label("LCSC API Key").fill("synthetic-lcsc-key")
+                        lcsc_dialog.get_by_label("LCSC API Secret").fill("synthetic-lcsc-secret")
+                        lcsc_dialog.get_by_role("button", name="保存", exact=True).click()
+                        lcsc_dialog.wait_for(state="hidden")
 
-                def activate_write():
-                    page.get_by_role("button", name="设置", exact=True).click()
-                    page.get_by_text("已连接 · 只读", exact=True).wait_for()
-                    page.get_by_label("确认当前配置是独立、可丢弃的回环测试实例").check()
-                    page.get_by_role("button", name="验证写入验收权限").click()
-                    page.get_by_text("已连接 · 隔离验收", exact=True).wait_for()
-                    page.get_by_role("button", name="首页", exact=True).click()
+                    def activate_write():
+                        page.get_by_role("button", name="设置", exact=True).click()
+                        page.get_by_text("已连接 · 只读", exact=True).wait_for()
+                        page.get_by_label("确认当前配置是独立、可丢弃的回环测试实例").check()
+                        page.get_by_role("button", name="验证写入验收权限").click()
+                        page.get_by_text("已连接 · 隔离验收", exact=True).wait_for()
+                        page.get_by_role("button", name="首页", exact=True).click()
 
-                def clear_recorded():
-                    evidence["gateway"].clear()
-                    upstream_events.clear()
-                    ai_calls.clear()
-                    lcsc_evidence.write_text("", encoding="utf-8")
+                    def clear_recorded():
+                        evidence["gateway"].clear()
+                        upstream_events.clear()
+                        ai_calls.clear()
+                        lcsc_evidence.write_text("", encoding="utf-8")
 
-                def recognize(payload):
-                    ai_overrides.append(("reply", completion(payload), 200, None, None))
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/recognize") as ev:
-                        page.get_by_role("button", name="发送照片并获取草稿").click()
-                    assert ev.value.ok, ev.value.text()
-                    return ev.value.json()
-
-                match_requests = []
-                native_prepare_requests = []
-                page.on("request", lambda req: match_requests.append(req)
-                        if req.method == "POST" and req.url.split("?", 1)[0].endswith("/api/v1/photo-intake/match") else None)
-                page.on("request", lambda req: native_prepare_requests.append(req)
-                        if req.method == "POST" and req.url == origin + "/api/v1/native/prepare" else None)
-
-                def match(expected, mpn, duplicate=False):
-                    page.get_by_role("button", name="全部确认", exact=True).click()
-                    if duplicate:
-                        identity_fixture["entered"] = Event()
-                        identity_fixture["release"] = Event()
-                        identity_fixture["mode"] = "delay"
-                        before_m = len(match_requests)
-                        with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/match") as ev:
-                            page.evaluate("""()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('核对已有库存'));if(!b)throw Error('match button missing');b.click();b.click()}""")
-                            assert identity_fixture["entered"].wait(5)
-                            page.wait_for_timeout(100)
-                            identity_fixture["release"].set()
-                        res = ev.value
-                        page.wait_for_timeout(200)
-                        assert len(match_requests) - before_m == 1
-                        identity_fixture["mode"] = "normal"
-                    else:
-                        with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/match") as ev:
-                            page.get_by_role("button", name="核对已有库存", exact=True).click()
-                        res = ev.value
-                    assert res.ok, res.text()
-                    assert res.request.post_data_json["mpn"] == mpn
-                    data_json = res.json()
-                    assert data_json["result"]["decision"] == expected and data_json["writeEnabled"] is False
-                    return data_json
-
-                def approve(label="读取基线并生成审核", kind=None, expected_payload=None):
-                    partial = page.get_by_label("我已确认缺少完整身份匹配，接受独立 Partial Part 可能造成重复料号", exact=True)
-                    if partial.count():
-                        before_p = len(native_prepare_requests)
-                        page.get_by_role("button", name=label, exact=True).click()
-                        page.get_by_text("操作未完成。请检查连接、接口权限、当前记录与审核基线。若已发送，请先读回恢复，不要重复提交。", exact=True).wait_for()
-                        assert len(native_prepare_requests) == before_p
-                        partial.check()
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare" and r.request.method == "POST") as ev:
-                        page.get_by_role("button", name=label, exact=True).click()
-                    r = ev.value
-                    assert r.ok, r.text()
-                    assert r.json()["executionAllowed"] is False
-                    prepared = r.json()["preparation"]
-                    if kind:
-                        wrapped = prepared["input"]
-                        actual_kind = wrapped.get("kind")
-                        if actual_kind != kind and isinstance(wrapped.get("payload"), dict):
-                            actual_kind = wrapped["payload"].get("kind")
-                        assert actual_kind == kind
-                    if expected_payload is not None:
-                        assert prepared["input"]["payload"] == expected_payload
-                    page.get_by_role("heading", name="本次变更审核").wait_for()
-                    assert page.get_by_role("button", name="确认执行本项").is_disabled()
-                    for lbl in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限", "已核对元件身份", "允许对该测试实例执行"]:
-                        page.get_by_label(lbl, exact=False).check()
-                    with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/") and r.url.endswith("/execute") and r.request.method == "POST") as ex:
-                        page.get_by_role("button", name="确认执行本项").click()
-                    ex_res = ex.value
-                    assert ex_res.ok, ex_res.text()
-                    assert ex_res.json()["result"]["status"] == "verified"
-                    page.get_by_text("本项已读回验证。", exact=True).wait_for()
-                    return prepared
-
-                page.get_by_role("button", name="首页", exact=True).click()
-
-                if case == "AI-02":
-                    activate_write()
-                    evidence["initial"] = snapshot_state()
-                    clear_recorded()
-                    page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
-                    recognize({"kind": "multiple", "readability": "clear", "rawText": "two separate synthetic labels", "parameters": {},
-                               "packages": [package("FIX-10K", 7), package("FIX-OTHER", 13)]})
-                    journal_rows = []
-                    for i, mpn, qty, part_id, loc_id in [(1, "FIX-10K", 7, 42, 2), (2, "FIX-OTHER", 13, 43, 5)]:
-                        page.get_by_role("button", name="选择包装 " + str(i), exact=True).click()
-                        page.get_by_text("包装标记数量：" + str(qty) + " 件 · 待确认", exact=True).wait_for()
-                        mdata = match("reuse", mpn, duplicate=(i == 1))
-                        assert mdata["result"]["ids"] == [str(part_id)]
-                        page.get_by_role("heading", name="已找到相同身份").wait_for()
-                        page.get_by_role("button", name="使用该元件入库", exact=True).click()
-                        expect(page.get_by_label("总入库数量")).to_have_value(str(qty))
-                        page.get_by_label("库位", exact=True).select_option(str(loc_id))
-                        page.get_by_role("button", name="读取基线并生成审核").click()
-                        page.get_by_role("alert").filter(has_text="操作未完成").wait_for()
-                        page.get_by_role("button", name="确认实际数量", exact=True).click()
-                        approve(kind="receive-existing-part", expected_payload={"partId": str(part_id), "locationId": str(loc_id), "quantity": qty})
-                        journal_rows.append({"state": "verified", "result": "verified"})
-                        page.get_by_role("button", name="返回库存", exact=True).click()
-                        page.get_by_role("button", name="选择其他包装", exact=True).click()
-                        page.get_by_role("button", name="放弃当前草稿并返回包装列表", exact=True).click()
-                    evidence["operation"] = {"kind": "ai-existing-match-and-receipt", "packages": 2,
-                                             "matchedPartIds": [42, 43], "quantities": [7, 13], "duplicateMatchGuarded": True}
-                    evidence["response"] = {"writeEnabledDuringMatch": False, "verifiedReceipts": 2}
-                    evidence["journal"] = journal_rows
-                    evidence["readback"] = {"stock": [{"part": 42, "location": 2, "quantity": 7},
-                                                      {"part": 43, "location": 5, "quantity": 13}]}
-                    evidence["ui"] = {"duplicateMatchRequests": 1, "unconfirmedQuantityBlocked": True, "verifiedReadback": 2}
-
-                elif case == "AI-03":
-                    activate_write()
-                    evidence["initial"] = snapshot_state()
-                    clear_recorded()
-                    page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
-                    identity_fixture["extra"].append({"pk": 23, "part": 43, "manufacturer": 3,
-                                                      "manufacturer_detail": {"pk": 3, "name": "Fixture Maker"}, "MPN": "FIX-10K"})
-                    recognize(package("FIX-10K", 3))
-                    conflict_data = match("conflict", "FIX-10K")
-                    assert set(conflict_data["result"]["ids"]) == {"42", "43"}
-                    page.get_by_role("heading", name="存在身份冲突").wait_for()
-                    assert page.get_by_role("button", name="使用该元件入库").count() == 0
-                    assert page.get_by_role("button", name="新建元件并入库").count() == 0
-                    identity_fixture["mode"] = "fail"
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/match") as ev:
-                        page.get_by_role("button", name="核对已有库存", exact=True).click()
-                    assert not ev.value.ok
-                    page.get_by_text("库存身份查询失败或接口不完整，不能判定为新元件。请重试。", exact=True).wait_for()
-                    identity_fixture["mode"] = "normal"
-                    identity_fixture["extra"].pop()
-
-                    new_label = package("FIX-NEW-AI", 11, "New SMD resistor fixture")
-                    new_label["rawText"] = "FIX-NEW-AI\nNew SMD resistor fixture\nQTY: 11\n10kΩ\n0603"
-                    new_label["manufacturer"] = None
-                    new_label["supplier"] = None
-                    new_label["parameters"] = {"resistance": "10kΩ", "package": "0603"}
-                    recognize(new_label)
-                    sheet = "https://example.test/fixture-datasheet"
-                    image = "https://example.test/fixture-image"
-                    page.get_by_label("Datasheet 链接", exact=True).fill(sheet)
-                    page.get_by_label("产品图片链接", exact=True).fill(image)
-                    page.get_by_label("来源链接（每行一个）", exact=True).fill(sheet)
-                    mdata = match("insufficient", "FIX-NEW-AI")
-                    assert mdata["result"]["ids"] == []
-                    page.get_by_role("heading", name="身份信息不足").wait_for()
-
-                    page.get_by_role("button", name="创建缺失分类", exact=True).click()
-                    page.get_by_label("分类名称", exact=True).fill("贴片电阻")
-                    page.get_by_label("描述", exact=True).fill("Synthetic unmapped category fixture")
-                    approve(kind="create-category")
-                    created_cat = categories[-1]
-
-                    page.get_by_role("button", name="返回库存", exact=True).click()
-                    page.get_by_role("button", name="创建缺失参数模板", exact=True).click()
-                    page.get_by_label("模板名称", exact=True).fill("Package")
-                    page.get_by_label("单位", exact=True).fill("")
-                    page.get_by_label("描述", exact=True).fill("Synthetic package parameter")
-                    approve(kind="create-parameter-template")
-                    created_tpl = templates[-1]
-
-                    page.get_by_role("button", name="返回库存", exact=True).click()
-                    page.get_by_role("button", name="关联分类与参数模板", exact=True).click()
-                    page.get_by_label("真实分类", exact=True).select_option(str(created_cat["pk"]))
-                    page.get_by_label("真实参数模板", exact=True).select_option(str(created_tpl["pk"]))
-                    page.get_by_label("标准分类", exact=True).select_option("resistor.smd")
-                    page.get_by_label("标准字段", exact=True).select_option("package")
-                    approve(kind="associate-category-template")
-
-                    page.get_by_role("button", name="返回库存", exact=True).click()
-                    page.get_by_role("button", name="按 Partial 元件独立建档", exact=True).click()
-                    page.get_by_label("分类", exact=True).select_option(str(created_cat["pk"]))
-                    page.get_by_label("新 IPN", exact=True).fill("FIX-NEW-AI")
-                    page.get_by_label("库位", exact=True).select_option("6")
-                    page.get_by_role("button", name="确认实际数量", exact=True).click()
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/photo-fields" and r.request.method == "POST"):
-                        page.get_by_role("button", name="读取分类参数映射", exact=True).click()
-                    page.get_by_label("package 继承决定", exact=True).select_option("include")
-                    page.get_by_label("直接参数模板").select_option(str(created_tpl["pk"]))
-                    page.get_by_label("已核验来源 HTTPS", exact=True).fill(sheet)
-                    page.get_by_label("来源章节 / 表格", exact=True).fill("Synthetic package label line")
-                    page.get_by_label("resistance 继承决定", exact=True).select_option("omit")
-                    page.get_by_label("datasheetUrl 继承决定", exact=True).select_option("include")
-                    page.get_by_label("imageUrl 继承决定", exact=True).select_option("include")
-
-                    approve(kind="create-part")
-                    created_part = parts[-1]
-                    pid = created_part["pk"]
-                    approve("读取并审核下一项", kind="enrichment")
-                    approve("读取并审核下一项", kind="enrichment")
-                    approve("读取并审核下一项", kind="enrichment")
-                    prepared_receipt = approve("读取并审核下一项", kind="receive-existing-part")
-                    assert prepared_receipt["input"]["payload"]["partId"] == str(pid)
-
-                    evidence["operation"] = {"kind": "ai-partial-part-and-receipt", "createdCategoryId": created_cat["pk"],
-                                             "createdTemplateId": created_tpl["pk"], "createdPartId": pid,
-                                             "inheritedPackage": "0603", "skippedResistance": True, "quantity": 11}
-                    evidence["response"] = {"conflictBlocked": True, "lookupFailBlocked": True,
-                                            "partialAckRequired": True, "verifiedExecutions": 8}
-                    evidence["journal"] = [{"state": "verified", "result": "verified"}] * 8
-                    evidence["readback"] = {"part": {"pk": pid, "IPN": "FIX-NEW-AI", "category": created_cat["pk"]},
-                                            "parameter": {"template": created_tpl["pk"], "data": "0603"},
-                                            "attachments": 2,
-                                            "stock": {"part": pid, "location": 6, "quantity": 11}}
-                    evidence["ui"] = {"partialAckEnforced": True, "unmappedResistanceSkipped": True, "receiptBoundToCreatedPart": True}
-
-                elif case == "AI-04":
-                    evidence["initial"] = snapshot_state()
-                    clear_recorded()
-                    page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
-                    rec = recognize({"kind": "multiple", "readability": "clear", "rawText": "Two synthetic packages", "parameters": {},
-                                     "packages": [package("FIX-A", 7), package("FIX-B", 13)]})
-                    assert rec["writeEnabled"] is False and rec["evidence"]["kind"] == "multiple"
-                    page.get_by_role("button", name="选择包装 1", exact=True).click()
-                    page.get_by_text("当前选择：包装 1", exact=True).wait_for()
-                    page.get_by_text("包装标记数量：7 件 · 待确认", exact=True).wait_for()
-                    assert page.get_by_label("MPN", exact=True).input_value() == "FIX-A"
-                    page.get_by_label("MPN", exact=True).fill("FIX-EDITED")
-                    page.get_by_role("button", name="选择其他包装", exact=True).click()
-                    page.get_by_role("button", name="放弃当前草稿并返回包装列表", exact=True).click()
-                    page.get_by_role("button", name="选择包装 2", exact=True).click()
-                    page.get_by_text("当前选择：包装 2", exact=True).wait_for()
-                    page.get_by_text("包装标记数量：13 件 · 待确认", exact=True).wait_for()
-                    assert page.get_by_label("MPN", exact=True).input_value() == "FIX-B"
-                    assert page.get_by_text("包装标记数量：7 件 · 待确认", exact=True).count() == 0
-                    evidence["operation"] = {"kind": "ai-multi-package-isolation", "packageCount": 2,
-                                             "editedPackage1": "FIX-EDITED", "selectedPackage2": "FIX-B"}
-                    evidence["response"] = {"writeEnabled": False, "quantities": [7, 13]}
-                    evidence["journal"] = None
-                    evidence["readback"] = {"inventoryWrites": 0}
-                    evidence["ui"] = {"package2Mpn": "FIX-B", "package2Quantity": 13, "package1Leaked": False}
-
-                elif case == "AI-05":
-                    evidence["initial"] = snapshot_state()
-                    clear_recorded()
-                    page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
-                    recognize(package("FIX-B", 13))
-                    page.get_by_role("button", name="全部确认", exact=True).click()
-                    ai_overrides.append(("reply", completion({"suggestions": [
-                        {"key": "resistance", "value": "10 kΩ",
-                         "evidence": [{"url": "https://fabricated.example/a", "locator": "page 1"}]}
-                    ]}), 200, None, None))
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/enrichment/suggest") as ev:
-                        page.get_by_role("button", name="请求 AI 参数建议", exact=True).click()
-                    sres = ev.value
-                    assert sres.ok, sres.text()
-                    sdata = sres.json()
-                    assert sdata["retrievalSupported"] is False and sdata["retrievalVerified"] is False and sdata["writeEnabled"] is False
-                    assert sdata["suggestions"] == [{"key": "resistance", "value": "10 kΩ", "evidence": [], "sourceStatus": "unverified"}]
-                    assert "fabricated.example" not in json.dumps(sdata)
-                    page.get_by_text("未验证 · 无来源证据 · 不自动采用", exact=True).wait_for()
-                    assert page.get_by_text("https://fabricated.example/a", exact=True).count() == 0
-                    approval = page.get_by_label("已核对草稿和来源，不代表确认库存身份", exact=True)
-                    approval.check()
-                    assert page.get_by_role("button", name="核对已有库存", exact=True).is_enabled()
-                    page.get_by_label("MPN", exact=True).fill("FIX-EDITED")
-                    assert not approval.is_checked()
-                    assert page.get_by_role("button", name="核对已有库存", exact=True).is_disabled()
-                    page.get_by_label("MPN", exact=True).fill("FIX-B")
-                    assert page.get_by_role("button", name="核对已有库存", exact=True).is_disabled()
-                    page.get_by_role("button", name="全部确认", exact=True).click()
-                    assert approval.is_checked() and page.get_by_role("button", name="核对已有库存", exact=True).is_enabled()
-                    evidence["operation"] = {"kind": "ai-suggestion-and-confirmation-revocation", "mpn": "FIX-B"}
-                    evidence["response"] = {"retrievalSupported": False, "retrievalVerified": False,
-                                            "writeEnabled": False, "fabricatedUrlStripped": True}
-                    evidence["journal"] = None
-                    evidence["readback"] = {"inventoryWrites": 0}
-                    evidence["ui"] = {"unverifiedNoticeVisible": True, "confirmationRevokedOnEdit": True,
-                                      "reconfirmationRequired": True}
-
-                elif case == "AI-07":
-                    evidence["initial"] = snapshot_state()
-                    clear_recorded()
-                    page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/recognize" and r.request.method == "POST") as rec:
-                        page.get_by_role("button", name="发送照片并获取草稿").click()
-                    assert rec.value.ok
-                    page.get_by_role("button", name="设置", exact=True).click()
-                    lcsc_panel = page.get_by_role("heading", name="LCSC 官方 API", exact=True).locator("..").locator("..")
-                    lcsc_panel.get_by_role("button", name="测试连接").click()
-                    lcsc_panel.get_by_text("官方 API 连接通过", exact=True).wait_for()
-                    page.get_by_role("button", name="首页", exact=True).click()
-                    for lbl in ["元件名称", "制造商", "MPN", "供应商", "SKU", "元件分类"]:
-                        page.get_by_role("button", name="确认 " + lbl, exact=True).click()
-                    page.get_by_label("LCSC 或制造商型号", exact=True).fill("FIX-10K")
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/suppliers/lcsc/search" and r.request.method == "POST") as s_ev:
-                        page.get_by_role("button", name="搜索 LCSC", exact=True).click()
-                    assert s_ev.value.ok
-                    page.get_by_text("C123456 · FIX-10K", exact=True).wait_for()
-                    with page.expect_response(lambda r: r.url == origin + "/api/v1/suppliers/lcsc/products/C123456" and r.request.method == "GET") as d_ev:
-                        page.get_by_role("button", name="读取详情并核对", exact=True).click()
-                    assert d_ev.value.ok
-                    detail_panel = page.get_by_text("已读取：C123456", exact=True).locator("..")
-                    detail_panel.get_by_text("Synthetic LCSC capacitor", exact=False).wait_for()
-                    page.get_by_role("button", name="只填入草稿空白字段", exact=True).click()
-                    assert page.get_by_label("供应商", exact=True).input_value() == "Fixture Supplier"
-                    assert page.get_by_label("SKU", exact=True).input_value() == "SKU-10K"
-                    assert page.get_by_label("制造商", exact=True).input_value() == "Fixture Maker"
-                    assert page.get_by_label("MPN", exact=True).input_value() == "FIX-10K"
-                    assert page.get_by_label("Datasheet 链接", exact=True).input_value() == "https://datasheet.lcsc.com/synthetic-fixture.pdf"
-                    assert page.get_by_label("产品图片链接", exact=True).input_value() == "https://assets.lcsc.com/images/lcsc/900x900/synthetic-fixture.jpg"
-                    assert page.get_by_role("button", name="核对已有库存", exact=True).is_disabled()
-                    lcsc_rows = [json.loads(line) for line in lcsc_evidence.read_text(encoding="utf-8").splitlines() if line.strip()]
-                    assert [x["path"] for x in lcsc_rows] == [
-                        "/rest/wmsc2agent/search/product",
-                        "/rest/wmsc2agent/search/product",
-                        "/rest/wmsc2agent/product/info/C123456",
-                    ], lcsc_rows
-                    assert all(x["signatureValid"] and not x["secretInQuery"] and x["status"] == 200 for x in lcsc_rows)
-                    evidence["lcsc"] = [{"method": x["method"], "path": x["path"], "status": x["status"],
-                                         "signatureValid": x["signatureValid"], "secretInQuery": x["secretInQuery"]}
-                                        for x in lcsc_rows]
-                    evidence["operation"] = {"kind": "lcsc-synthetic-retrieval", "query": "FIX-10K", "productCode": "C123456"}
-                    evidence["response"] = {"searchCount": 1, "detailLoaded": True, "signaturesValid": True, "secretInQuery": False}
-                    evidence["journal"] = None
-                    evidence["readback"] = {"inventoryWrites": 0}
-                    evidence["ui"] = {"existingFieldsPreserved": True, "appliedEmptyFields": True,
-                                      "matchRequiresLinkConfirmation": True}
-
-                elif case == "AI-08":
-                    evidence["initial"] = snapshot_state()
-                    page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
-                    clear_recorded()
-
-                    def req_resp(payload, status_code, expected_status, expected_code):
-                        ai_overrides.append(("reply", payload, status_code, None, None))
-                        before_c = len(ai_calls)
+                    def recognize(payload):
+                        ai_overrides.append(("reply", completion(payload), 200, None, None))
                         with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/recognize") as ev:
                             page.get_by_role("button", name="发送照片并获取草稿").click()
-                        res = ev.value
-                        assert res.status == expected_status and res.json()["code"] == expected_code
-                        page.get_by_text("识别失败：请检查图片格式、网关连接、模型及 JSON 返回能力。", exact=True).wait_for()
-                        assert len(ai_calls) == before_c + 1 and page.get_by_role("heading", name="元件资料审核").count() == 0
-                        return {"status": res.status, "code": expected_code}
+                        assert ev.value.ok, ev.value.text()
+                        return ev.value.json()
 
-                    outcomes = [
-                        req_resp({"choices": [{"message": {"content": "not JSON"}}]}, 200, 502, "AI_INVALID_RESPONSE"),
-                        req_resp({"choices": []}, 200, 502, "AI_INVALID_RESPONSE"),
-                        req_resp({"private": "synthetic"}, 401, 403, "AI_PERMISSION_DENIED"),
-                        req_resp({"private": "synthetic"}, 429, 503, "AI_RATE_LIMITED"),
-                    ]
-                    before_unauth = len(ai_calls)
-                    unauth = page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',credentials:'omit',body:new FormData()});return {status:r.status,code:(await r.json()).code}}""")
-                    csrf = page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',credentials:'same-origin',body:new FormData()});return {status:r.status,code:(await r.json()).code}}""")
-                    assert unauth == {"status": 401, "code": "AUTH_REQUIRED"}
-                    assert csrf == {"status": 403, "code": "CSRF_REJECTED"}
-                    assert len(ai_calls) == before_unauth
+                    match_requests = []
+                    native_prepare_requests = []
+                    page.on("request", lambda req: match_requests.append(req)
+                            if req.method == "POST" and req.url.split("?", 1)[0].endswith("/api/v1/photo-intake/match") else None)
+                    page.on("request", lambda req: native_prepare_requests.append(req)
+                            if req.method == "POST" and req.url == origin + "/api/v1/native/prepare" else None)
 
-                    entered, release, late_sent = Event(), Event(), Event()
-                    ai_overrides.append(("delay", completion(response_label()), 200, entered, release, late_sent))
-                    try:
-                        page.get_by_role("button", name="发送照片并获取草稿").click()
-                        assert entered.wait(10)
-                        page.get_by_role("button", name="取消当前 AI 请求").click()
-                        page.get_by_text("已取消当前请求；未生成新的审核结果。", exact=True).wait_for()
-                    finally:
-                        release.set()
-                    assert late_sent.wait(10)
-                    page.wait_for_timeout(100)
-                    assert page.get_by_role("heading", name="元件资料审核").count() == 0
+                    def match(expected, mpn, duplicate=False):
+                        page.get_by_role("button", name="全部确认", exact=True).click()
+                        if duplicate:
+                            identity_fixture["entered"] = Event()
+                            identity_fixture["release"] = Event()
+                            identity_fixture["mode"] = "delay"
+                            before_m = len(match_requests)
+                            with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/match") as ev:
+                                page.evaluate("""()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('核对已有库存'));if(!b)throw Error('match button missing');b.click();b.click()}""")
+                                assert identity_fixture["entered"].wait(5)
+                                page.wait_for_timeout(100)
+                                identity_fixture["release"].set()
+                            res = ev.value
+                            page.wait_for_timeout(200)
+                            assert len(match_requests) - before_m == 1
+                            identity_fixture["mode"] = "normal"
+                        else:
+                            with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/match") as ev:
+                                page.get_by_role("button", name="核对已有库存", exact=True).click()
+                            res = ev.value
+                        assert res.ok, res.text()
+                        assert res.request.post_data_json["mpn"] == mpn
+                        data_json = res.json()
+                        assert data_json["result"]["decision"] == expected and data_json["writeEnabled"] is False
+                        return data_json
 
-                    entered, release = Event(), Event()
-                    ai_overrides.append(("timeout", completion(response_label()), 200, entered, release))
-                    try:
-                        with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/recognize", timeout=75000) as ev:
+                    def approve(label="读取基线并生成审核", kind=None, expected_payload=None):
+                        partial = page.get_by_label("我已确认缺少完整身份匹配，接受独立 Partial Part 可能造成重复料号", exact=True)
+                        if partial.count():
+                            before_p = len(native_prepare_requests)
+                            page.get_by_role("button", name=label, exact=True).click()
+                            page.get_by_text("操作未完成。请检查连接、接口权限、当前记录与审核基线。若已发送，请先读回恢复，不要重复提交。", exact=True).wait_for()
+                            assert len(native_prepare_requests) == before_p
+                            partial.check()
+                        with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare" and r.request.method == "POST") as ev:
+                            page.get_by_role("button", name=label, exact=True).click()
+                        r = ev.value
+                        assert r.ok, r.text()
+                        assert r.json()["executionAllowed"] is False
+                        prepared = r.json()["preparation"]
+                        if kind:
+                            wrapped = prepared["input"]
+                            actual_kind = wrapped.get("kind")
+                            if actual_kind != kind and isinstance(wrapped.get("payload"), dict):
+                                actual_kind = wrapped["payload"].get("kind")
+                            assert actual_kind == kind
+                        if expected_payload is not None:
+                            assert prepared["input"]["payload"] == expected_payload
+                        page.get_by_role("heading", name="本次变更审核").wait_for()
+                        assert page.get_by_role("button", name="确认执行本项").is_disabled()
+                        for lbl in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限", "已核对元件身份", "允许对该测试实例执行"]:
+                            page.get_by_label(lbl, exact=False).check()
+                        with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/") and r.url.endswith("/execute") and r.request.method == "POST") as ex:
+                            page.get_by_role("button", name="确认执行本项").click()
+                        ex_res = ex.value
+                        assert ex_res.ok, ex_res.text()
+                        assert ex_res.json()["result"]["status"] == "verified"
+                        page.get_by_text("本项已读回验证。", exact=True).wait_for()
+                        return prepared
+
+                    page.get_by_role("button", name="首页", exact=True).click()
+
+                    if case == "AI-02":
+                        activate_write()
+                        evidence["initial"] = snapshot_state()
+                        clear_recorded()
+                        page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
+                        recognize({"kind": "multiple", "readability": "clear", "rawText": "two separate synthetic labels", "parameters": {},
+                                   "packages": [package("FIX-10K", 7), package("FIX-OTHER", 13)]})
+                        journal_rows = []
+                        for i, mpn, qty, part_id, loc_id in [(1, "FIX-10K", 7, 42, 2), (2, "FIX-OTHER", 13, 43, 5)]:
+                            page.get_by_role("button", name="选择包装 " + str(i), exact=True).click()
+                            page.get_by_text("包装标记数量：" + str(qty) + " 件 · 待确认", exact=True).wait_for()
+                            mdata = match("reuse", mpn, duplicate=(i == 1))
+                            assert mdata["result"]["ids"] == [str(part_id)]
+                            page.get_by_role("heading", name="已找到相同身份").wait_for()
+                            page.get_by_role("button", name="使用该元件入库", exact=True).click()
+                            expect(page.get_by_label("总入库数量")).to_have_value(str(qty))
+                            page.get_by_label("库位", exact=True).select_option(str(loc_id))
+                            page.get_by_role("button", name="读取基线并生成审核").click()
+                            page.get_by_role("alert").filter(has_text="操作未完成").wait_for()
+                            page.get_by_role("button", name="确认实际数量", exact=True).click()
+                            approve(kind="receive-existing-part", expected_payload={"partId": str(part_id), "locationId": str(loc_id), "quantity": qty})
+                            journal_rows.append({"state": "verified", "result": "verified"})
+                            page.get_by_role("button", name="返回库存", exact=True).click()
+                            page.get_by_role("button", name="选择其他包装", exact=True).click()
+                            page.get_by_role("button", name="放弃当前草稿并返回包装列表", exact=True).click()
+                        evidence["operation"] = {"kind": "ai-existing-match-and-receipt", "packages": 2,
+                                                 "matchedPartIds": [42, 43], "quantities": [7, 13], "duplicateMatchGuarded": True}
+                        evidence["response"] = {"writeEnabledDuringMatch": False, "verifiedReceipts": 2}
+                        evidence["journal"] = journal_rows
+                        evidence["readback"] = {"stock": [{"part": 42, "location": 2, "quantity": 7},
+                                                          {"part": 43, "location": 5, "quantity": 13}]}
+                        evidence["ui"] = {"duplicateMatchRequests": 1, "unconfirmedQuantityBlocked": True, "verifiedReadback": 2}
+
+                    elif case == "AI-03":
+                        activate_write()
+                        evidence["initial"] = snapshot_state()
+                        clear_recorded()
+                        page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
+                        identity_fixture["extra"].append({"pk": 23, "part": 43, "manufacturer": 3,
+                                                          "manufacturer_detail": {"pk": 3, "name": "Fixture Maker"}, "MPN": "FIX-10K"})
+                        recognize(package("FIX-10K", 3))
+                        conflict_data = match("conflict", "FIX-10K")
+                        assert set(conflict_data["result"]["ids"]) == {"42", "43"}
+                        page.get_by_role("heading", name="存在身份冲突").wait_for()
+                        assert page.get_by_role("button", name="使用该元件入库").count() == 0
+                        assert page.get_by_role("button", name="新建元件并入库").count() == 0
+                        identity_fixture["mode"] = "fail"
+                        with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/match") as ev:
+                            page.get_by_role("button", name="核对已有库存", exact=True).click()
+                        assert not ev.value.ok
+                        page.get_by_text("库存身份查询失败或接口不完整，不能判定为新元件。请重试。", exact=True).wait_for()
+                        identity_fixture["mode"] = "normal"
+                        identity_fixture["extra"].pop()
+
+                        new_label = package("FIX-NEW-AI", 11, "New SMD resistor fixture")
+                        new_label["rawText"] = "FIX-NEW-AI\nNew SMD resistor fixture\nQTY: 11\n10kΩ\n0603"
+                        new_label["manufacturer"] = None
+                        new_label["supplier"] = None
+                        new_label["parameters"] = {"resistance": "10kΩ", "package": "0603"}
+                        recognize(new_label)
+                        sheet = "https://example.test/fixture-datasheet"
+                        image = "https://example.test/fixture-image"
+                        page.get_by_label("Datasheet 链接", exact=True).fill(sheet)
+                        page.get_by_label("产品图片链接", exact=True).fill(image)
+                        page.get_by_label("来源链接（每行一个）", exact=True).fill(sheet)
+                        mdata = match("insufficient", "FIX-NEW-AI")
+                        assert mdata["result"]["ids"] == []
+                        page.get_by_role("heading", name="身份信息不足").wait_for()
+
+                        page.get_by_role("button", name="创建缺失分类", exact=True).click()
+                        page.get_by_label("分类名称", exact=True).fill("贴片电阻")
+                        page.get_by_label("描述", exact=True).fill("Synthetic unmapped category fixture")
+                        approve(kind="create-category")
+                        created_cat = categories[-1]
+
+                        page.get_by_role("button", name="返回库存", exact=True).click()
+                        page.get_by_role("button", name="创建缺失参数模板", exact=True).click()
+                        page.get_by_label("模板名称", exact=True).fill("Package")
+                        page.get_by_label("单位", exact=True).fill("")
+                        page.get_by_label("描述", exact=True).fill("Synthetic package parameter")
+                        approve(kind="create-parameter-template")
+                        created_tpl = templates[-1]
+
+                        page.get_by_role("button", name="返回库存", exact=True).click()
+                        page.get_by_role("button", name="关联分类与参数模板", exact=True).click()
+                        page.get_by_label("真实分类", exact=True).select_option(str(created_cat["pk"]))
+                        page.get_by_label("真实参数模板", exact=True).select_option(str(created_tpl["pk"]))
+                        page.get_by_label("标准分类", exact=True).select_option("resistor.smd")
+                        page.get_by_label("标准字段", exact=True).select_option("package")
+                        approve(kind="associate-category-template")
+
+                        page.get_by_role("button", name="返回库存", exact=True).click()
+                        page.get_by_role("button", name="按 Partial 元件独立建档", exact=True).click()
+                        page.get_by_label("分类", exact=True).select_option(str(created_cat["pk"]))
+                        page.get_by_label("新 IPN", exact=True).fill("FIX-NEW-AI")
+                        page.get_by_label("库位", exact=True).select_option("6")
+                        page.get_by_role("button", name="确认实际数量", exact=True).click()
+                        with page.expect_response(lambda r: r.url == origin + "/api/v1/native-context/photo-fields" and r.request.method == "POST"):
+                            page.get_by_role("button", name="读取分类参数映射", exact=True).click()
+                        page.get_by_label("package 继承决定", exact=True).select_option("include")
+                        page.get_by_label("直接参数模板").select_option(str(created_tpl["pk"]))
+                        page.get_by_label("已核验来源 HTTPS", exact=True).fill(sheet)
+                        page.get_by_label("来源章节 / 表格", exact=True).fill("Synthetic package label line")
+                        page.get_by_label("resistance 继承决定", exact=True).select_option("omit")
+                        page.get_by_label("datasheetUrl 继承决定", exact=True).select_option("include")
+                        page.get_by_label("imageUrl 继承决定", exact=True).select_option("include")
+
+                        approve(kind="create-part")
+                        created_part = parts[-1]
+                        pid = created_part["pk"]
+                        approve("读取并审核下一项", kind="enrichment")
+                        approve("读取并审核下一项", kind="enrichment")
+                        approve("读取并审核下一项", kind="enrichment")
+                        prepared_receipt = approve("读取并审核下一项", kind="receive-existing-part")
+                        assert prepared_receipt["input"]["payload"]["partId"] == str(pid)
+
+                        evidence["operation"] = {"kind": "ai-partial-part-and-receipt", "createdCategoryId": created_cat["pk"],
+                                                 "createdTemplateId": created_tpl["pk"], "createdPartId": pid,
+                                                 "inheritedPackage": "0603", "skippedResistance": True, "quantity": 11}
+                        evidence["response"] = {"conflictBlocked": True, "lookupFailBlocked": True,
+                                                "partialAckRequired": True, "verifiedExecutions": 8}
+                        evidence["journal"] = [{"state": "verified", "result": "verified"}] * 8
+                        evidence["readback"] = {"part": {"pk": pid, "IPN": "FIX-NEW-AI", "category": created_cat["pk"]},
+                                                "parameter": {"template": created_tpl["pk"], "data": "0603"},
+                                                "attachments": 2,
+                                                "stock": {"part": pid, "location": 6, "quantity": 11}}
+                        evidence["ui"] = {"partialAckEnforced": True, "unmappedResistanceSkipped": True, "receiptBoundToCreatedPart": True}
+
+                    elif case == "AI-04":
+                        evidence["initial"] = snapshot_state()
+                        clear_recorded()
+                        page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
+                        rec = recognize({"kind": "multiple", "readability": "clear", "rawText": "Two synthetic packages", "parameters": {},
+                                         "packages": [package("FIX-A", 7), package("FIX-B", 13)]})
+                        assert rec["writeEnabled"] is False and rec["evidence"]["kind"] == "multiple"
+                        page.get_by_role("button", name="选择包装 1", exact=True).click()
+                        page.get_by_text("当前选择：包装 1", exact=True).wait_for()
+                        page.get_by_text("包装标记数量：7 件 · 待确认", exact=True).wait_for()
+                        assert page.get_by_label("MPN", exact=True).input_value() == "FIX-A"
+                        page.get_by_label("MPN", exact=True).fill("FIX-EDITED")
+                        page.get_by_role("button", name="选择其他包装", exact=True).click()
+                        page.get_by_role("button", name="放弃当前草稿并返回包装列表", exact=True).click()
+                        page.get_by_role("button", name="选择包装 2", exact=True).click()
+                        page.get_by_text("当前选择：包装 2", exact=True).wait_for()
+                        page.get_by_text("包装标记数量：13 件 · 待确认", exact=True).wait_for()
+                        assert page.get_by_label("MPN", exact=True).input_value() == "FIX-B"
+                        assert page.get_by_text("包装标记数量：7 件 · 待确认", exact=True).count() == 0
+                        evidence["operation"] = {"kind": "ai-multi-package-isolation", "packageCount": 2,
+                                                 "editedPackage1": "FIX-EDITED", "selectedPackage2": "FIX-B"}
+                        evidence["response"] = {"writeEnabled": False, "quantities": [7, 13]}
+                        evidence["journal"] = None
+                        evidence["readback"] = {"inventoryWrites": 0}
+                        evidence["ui"] = {"package2Mpn": "FIX-B", "package2Quantity": 13, "package1Leaked": False}
+
+                    elif case == "AI-05":
+                        evidence["initial"] = snapshot_state()
+                        clear_recorded()
+                        page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
+                        recognize(package("FIX-B", 13))
+                        page.get_by_role("button", name="全部确认", exact=True).click()
+                        ai_overrides.append(("reply", completion({"suggestions": [
+                            {"key": "resistance", "value": "10 kΩ",
+                             "evidence": [{"url": "https://fabricated.example/a", "locator": "page 1"}]}
+                        ]}), 200, None, None))
+                        with page.expect_response(lambda r: r.url == origin + "/api/v1/enrichment/suggest") as ev:
+                            page.get_by_role("button", name="请求 AI 参数建议", exact=True).click()
+                        sres = ev.value
+                        assert sres.ok, sres.text()
+                        sdata = sres.json()
+                        assert sdata["retrievalSupported"] is False and sdata["retrievalVerified"] is False and sdata["writeEnabled"] is False
+                        assert sdata["suggestions"] == [{"key": "resistance", "value": "10 kΩ", "evidence": [], "sourceStatus": "unverified"}]
+                        assert "fabricated.example" not in json.dumps(sdata)
+                        page.get_by_text("未验证 · 无来源证据 · 不自动采用", exact=True).wait_for()
+                        assert page.get_by_text("https://fabricated.example/a", exact=True).count() == 0
+                        approval = page.get_by_label("已核对草稿和来源，不代表确认库存身份", exact=True)
+                        approval.check()
+                        assert page.get_by_role("button", name="核对已有库存", exact=True).is_enabled()
+                        page.get_by_label("MPN", exact=True).fill("FIX-EDITED")
+                        assert not approval.is_checked()
+                        assert page.get_by_role("button", name="核对已有库存", exact=True).is_disabled()
+                        page.get_by_label("MPN", exact=True).fill("FIX-B")
+                        assert page.get_by_role("button", name="核对已有库存", exact=True).is_disabled()
+                        page.get_by_role("button", name="全部确认", exact=True).click()
+                        assert approval.is_checked() and page.get_by_role("button", name="核对已有库存", exact=True).is_enabled()
+                        evidence["operation"] = {"kind": "ai-suggestion-and-confirmation-revocation", "mpn": "FIX-B"}
+                        evidence["response"] = {"retrievalSupported": False, "retrievalVerified": False,
+                                                "writeEnabled": False, "fabricatedUrlStripped": True}
+                        evidence["journal"] = None
+                        evidence["readback"] = {"inventoryWrites": 0}
+                        evidence["ui"] = {"unverifiedNoticeVisible": True, "confirmationRevokedOnEdit": True,
+                                          "reconfirmationRequired": True}
+
+                    elif case == "AI-07":
+                        evidence["initial"] = snapshot_state()
+                        clear_recorded()
+                        page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
+                        with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/recognize" and r.request.method == "POST") as rec:
+                            page.get_by_role("button", name="发送照片并获取草稿").click()
+                        assert rec.value.ok
+                        page.get_by_role("button", name="设置", exact=True).click()
+                        lcsc_panel = page.get_by_role("heading", name="LCSC 官方 API", exact=True).locator("..").locator("..")
+                        lcsc_panel.get_by_role("button", name="测试连接").click()
+                        lcsc_panel.get_by_text("官方 API 连接通过", exact=True).wait_for()
+                        page.get_by_role("button", name="首页", exact=True).click()
+                        for lbl in ["元件名称", "制造商", "MPN", "供应商", "SKU", "元件分类"]:
+                            page.get_by_role("button", name="确认 " + lbl, exact=True).click()
+                        page.get_by_label("LCSC 或制造商型号", exact=True).fill("FIX-10K")
+                        with page.expect_response(lambda r: r.url == origin + "/api/v1/suppliers/lcsc/search" and r.request.method == "POST") as s_ev:
+                            page.get_by_role("button", name="搜索 LCSC", exact=True).click()
+                        assert s_ev.value.ok
+                        page.get_by_text("C123456 · FIX-10K", exact=True).wait_for()
+                        with page.expect_response(lambda r: r.url == origin + "/api/v1/suppliers/lcsc/products/C123456" and r.request.method == "GET") as d_ev:
+                            page.get_by_role("button", name="读取详情并核对", exact=True).click()
+                        assert d_ev.value.ok
+                        detail_panel = page.get_by_text("已读取：C123456", exact=True).locator("..")
+                        detail_panel.get_by_text("Synthetic LCSC capacitor", exact=False).wait_for()
+                        page.get_by_role("button", name="只填入草稿空白字段", exact=True).click()
+                        assert page.get_by_label("供应商", exact=True).input_value() == "Fixture Supplier"
+                        assert page.get_by_label("SKU", exact=True).input_value() == "SKU-10K"
+                        assert page.get_by_label("制造商", exact=True).input_value() == "Fixture Maker"
+                        assert page.get_by_label("MPN", exact=True).input_value() == "FIX-10K"
+                        assert page.get_by_label("Datasheet 链接", exact=True).input_value() == "https://datasheet.lcsc.com/synthetic-fixture.pdf"
+                        assert page.get_by_label("产品图片链接", exact=True).input_value() == "https://assets.lcsc.com/images/lcsc/900x900/synthetic-fixture.jpg"
+                        assert page.get_by_role("button", name="核对已有库存", exact=True).is_disabled()
+                        lcsc_rows = [json.loads(line) for line in lcsc_evidence.read_text(encoding="utf-8").splitlines() if line.strip()]
+                        assert [x["path"] for x in lcsc_rows] == [
+                            "/rest/wmsc2agent/search/product",
+                            "/rest/wmsc2agent/search/product",
+                            "/rest/wmsc2agent/product/info/C123456",
+                        ], lcsc_rows
+                        assert all(x["signatureValid"] and not x["secretInQuery"] and x["status"] == 200 for x in lcsc_rows)
+                        evidence["lcsc"] = [{"method": x["method"], "path": x["path"], "status": x["status"],
+                                             "signatureValid": x["signatureValid"], "secretInQuery": x["secretInQuery"]}
+                                            for x in lcsc_rows]
+                        evidence["operation"] = {"kind": "lcsc-synthetic-retrieval", "query": "FIX-10K", "productCode": "C123456"}
+                        evidence["response"] = {"searchCount": 1, "detailLoaded": True, "signaturesValid": True, "secretInQuery": False}
+                        evidence["journal"] = None
+                        evidence["readback"] = {"inventoryWrites": 0}
+                        evidence["ui"] = {"existingFieldsPreserved": True, "appliedEmptyFields": True,
+                                          "matchRequiresLinkConfirmation": True}
+
+                    elif case == "AI-08":
+                        evidence["initial"] = snapshot_state()
+                        page.get_by_test_id("receipt-file").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": label_png()})
+                        clear_recorded()
+
+                        def req_resp(payload, status_code, expected_status, expected_code):
+                            ai_overrides.append(("reply", payload, status_code, None, None))
+                            before_c = len(ai_calls)
+                            with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/recognize") as ev:
+                                page.get_by_role("button", name="发送照片并获取草稿").click()
+                            res = ev.value
+                            assert res.status == expected_status and res.json()["code"] == expected_code
+                            page.get_by_text("识别失败：请检查图片格式、网关连接、模型及 JSON 返回能力。", exact=True).wait_for()
+                            assert len(ai_calls) == before_c + 1 and page.get_by_role("heading", name="元件资料审核").count() == 0
+                            return {"status": res.status, "code": expected_code}
+
+                        outcomes = [
+                            req_resp({"choices": [{"message": {"content": "not JSON"}}]}, 200, 502, "AI_INVALID_RESPONSE"),
+                            req_resp({"choices": []}, 200, 502, "AI_INVALID_RESPONSE"),
+                            req_resp({"private": "synthetic"}, 401, 403, "AI_PERMISSION_DENIED"),
+                            req_resp({"private": "synthetic"}, 429, 503, "AI_RATE_LIMITED"),
+                        ]
+                        before_unauth = len(ai_calls)
+                        unauth = page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',credentials:'omit',body:new FormData()});return {status:r.status,code:(await r.json()).code}}""")
+                        csrf = page.evaluate("""async()=>{const r=await fetch('/api/v1/photo-intake/recognize',{method:'POST',credentials:'same-origin',body:new FormData()});return {status:r.status,code:(await r.json()).code}}""")
+                        assert unauth == {"status": 401, "code": "AUTH_REQUIRED"}
+                        assert csrf == {"status": 403, "code": "CSRF_REJECTED"}
+                        assert len(ai_calls) == before_unauth
+
+                        entered, release, late_sent = Event(), Event(), Event()
+                        ai_overrides.append(("delay", completion(response_label()), 200, entered, release, late_sent))
+                        try:
                             page.get_by_role("button", name="发送照片并获取草稿").click()
                             assert entered.wait(10)
-                        assert ev.value.status == 504 and ev.value.json()["code"] == "AI_TIMEOUT"
-                        page.get_by_text("识别超时：未生成审核草稿，请重试。", exact=True).wait_for()
-                        outcomes.append({"status": 504, "code": "AI_TIMEOUT"})
-                    finally:
-                        release.set()
+                            page.get_by_role("button", name="取消当前 AI 请求").click()
+                            page.get_by_text("已取消当前请求；未生成新的审核结果。", exact=True).wait_for()
+                        finally:
+                            release.set()
+                        assert late_sent.wait(10)
+                        page.wait_for_timeout(100)
+                        assert page.get_by_role("heading", name="元件资料审核").count() == 0
 
-                    recognize(package("FIX-RECOVERED", 5))
-                    page.get_by_role("heading", name="元件资料审核").wait_for()
-                    evidence["operation"] = {"kind": "ai-errors-cancel-timeout-recovery",
-                                             "unauthStatus": 401, "csrfStatus": 403, "cancelled": True, "recovered": True}
-                    evidence["response"] = {"failures": outcomes, "recoveredStatus": 200}
-                    evidence["journal"] = None
-                    evidence["readback"] = {"inventoryWrites": 0}
-                    evidence["ui"] = {"cancelDiscardedLateResponse": True, "timeoutMessageVisible": True, "retryRecovered": True}
+                        entered, release = Event(), Event()
+                        ai_overrides.append(("timeout", completion(response_label()), 200, entered, release))
+                        try:
+                            with page.expect_response(lambda r: r.url == origin + "/api/v1/photo-intake/recognize", timeout=75000) as ev:
+                                page.get_by_role("button", name="发送照片并获取草稿").click()
+                                assert entered.wait(10)
+                            assert ev.value.status == 504 and ev.value.json()["code"] == "AI_TIMEOUT"
+                            page.get_by_text("识别超时：未生成审核草稿，请重试。", exact=True).wait_for()
+                            outcomes.append({"status": 504, "code": "AI_TIMEOUT"})
+                        finally:
+                            release.set()
 
-                assert not off_origin, off_origin
-                assert not errors, errors
-                assert not upstream_errors, upstream_errors
+                        recognize(package("FIX-RECOVERED", 5))
+                        page.get_by_role("heading", name="元件资料审核").wait_for()
+                        evidence["operation"] = {"kind": "ai-errors-cancel-timeout-recovery",
+                                                 "unauthStatus": 401, "csrfStatus": 403, "cancelled": True, "recovered": True}
+                        evidence["response"] = {"failures": outcomes, "recoveredStatus": 200}
+                        evidence["journal"] = None
+                        evidence["readback"] = {"inventoryWrites": 0}
+                        evidence["ui"] = {"cancelDiscardedLateResponse": True, "timeoutMessageVisible": True, "retryRecovered": True}
 
-                evidence["final"] = snapshot_state()
-                evidence["upstream"] = upstream_events
-                evidence["ai"] = [{"method": c["method"], "path": c["path"], "status": 200,
-                                   "model": c["model"], "hasImage": c["hasImage"]} for c in ai_calls]
-                evidence["sideEffects"] = [e for e in upstream_events if e["method"] != "GET" and e["path"].startswith("/api/")]
-                evidence["status"] = "PASS"
+                    assert not off_origin, off_origin
+                    assert not errors, errors
+                    assert not upstream_errors, upstream_errors
+
+                    evidence["final"] = snapshot_state()
+                    evidence["upstream"] = upstream_events
+                    evidence["ai"] = [{"method": c["method"], "path": c["path"], "status": 200,
+                                       "model": c["model"], "hasImage": c["hasImage"]} for c in ai_calls]
+                    evidence["sideEffects"] = [e for e in upstream_events if e["method"] != "GET" and e["path"].startswith("/api/")]
+                    evidence["status"] = "PASS"
+                except Exception:
+                    screenshot = os.environ.get("STUDIO_CASE_FAILURE_SCREENSHOT")
+                    if screenshot and page is not None:
+                        try:
+                            page.screenshot(path=screenshot, full_page=True,
+                                            mask=[page.locator("input, textarea, img, canvas, video, [contenteditable=true]")])
+                        except Exception:
+                            pass
+                    raise
+                finally:
+                    page = None
+                    if browser:
+                        try:
+                            browser.close()
+                        finally:
+                            browser = None
         except Exception as exc:
             frames = []
             root_res = ROOT.resolve()
@@ -820,18 +838,9 @@ def run_case(api: int, case: str):
                 except (OSError, ValueError):
                     continue
             evidence["failure"] = {"type": type(exc).__name__, "lines": frames[-5:]}
-            screenshot = os.environ.get("STUDIO_CASE_FAILURE_SCREENSHOT")
-            if screenshot and page is not None:
-                try:
-                    page.screenshot(path=screenshot, full_page=True,
-                                    mask=[page.locator("input, textarea, img, canvas, video, [contenteditable=true]")])
-                except Exception:
-                    pass
             raise
         finally:
             print("AI_INTAKE_CASE " + json.dumps(evidence, ensure_ascii=False), flush=True)
-            if browser:
-                browser.close()
             proc.terminate()
             try:
                 proc.wait(timeout=10)
