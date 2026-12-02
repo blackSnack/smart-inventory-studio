@@ -156,6 +156,7 @@ export async function inventoryFixture(t,api,scenario='default'){
       row.parent=body.parent;return [200,row];
     }
     if(method==='PATCH'&&metaPattern.test(path)){
+      if(scenario==='CAB-07')return [500,{private:'synthetic rejected metadata write'}];
       const locId=path.match(metaPattern)[1];
       assert.deepEqual(q,{});assert.ok(body&&body.metadata&&typeof body.metadata==='object');
       metadataByLoc[locId]=structuredClone(body.metadata);return [200,{metadata:metadataByLoc[locId]}];
@@ -178,7 +179,7 @@ export async function inventoryFixture(t,api,scenario='default'){
         stockPostCount++;
         assert.deepEqual(Object.keys(body).sort(),['location','part','quantity']);
         if(rejectStockPostAt&&stockPostCount===rejectStockPostAt)return [503,{private:'synthetic rejected stock write'}];
-        const row={...makeStock(Math.max(0,...stock.map(x=>x.pk))+1,Number(body.location),Number(body.quantity)),
+        const row={...makeStock(Math.max(0,...stock.map(x=>x.pk))+1,Number(body.location),Number(body.quantity),null,Number(body.part)),
                    part:Number(body.part),location:Number(body.location)};
         stock.push(row);
         if(dropStockAck&&stockPostCount===1)return [500,{private:'synthetic lost stock acknowledgement'}];

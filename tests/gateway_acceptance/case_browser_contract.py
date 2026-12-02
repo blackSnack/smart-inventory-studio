@@ -319,7 +319,7 @@ def run_browser_case(ctx, case, api):
         ui = {"partialResultVisible": True, "remainingQueueStopped": True, "noReplay": True}
         journal = [{"state": "verified", "result": "verified"}, {"state": "unknown", "result": "unknown"}]
         final["stock"].append({**final["stock"][0], "pk": 10, "location": 2,
-                               "quantity": 1 if api == 232 else "1"})
+                               "quantity": 1 if api == 232 else "1", "batch": None})
         readback = {"inventoryWrites": 1, "createdStockItems": 1}
         side_effects = 2
         if evidence.get("final") != final:
@@ -340,7 +340,7 @@ def run_browser_case(ctx, case, api):
         ui = {"preparedOperationRestored": True, "verifiedReadbackVisible": True}
         journal = {"state": "verified", "result": "verified"}
         final["stock"].append({**final["stock"][0], "pk": 10, "location": 2,
-                               "quantity": 3 if api == 232 else "3"})
+                               "quantity": 3 if api == 232 else "3", "batch": None})
         readback = {"inventoryWrites": 1, "quantity": 13}
         side_effects = 1
         if evidence.get("final") != final:

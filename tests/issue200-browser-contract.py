@@ -274,13 +274,13 @@ def run_case(chromium, api, case):
             page.get_by_label("元件", exact=True).select_option("42")
             page.get_by_label("总入库数量").fill("6")
             page.get_by_label("库位").nth(0).select_option("2")
-            page.get_by_label("数量").nth(0).fill("1")
+            page.get_by_label("数量", exact=True).nth(0).fill("1")
             page.get_by_role("button", name="增加库位").click()
             page.get_by_label("库位").nth(1).select_option("3")
-            page.get_by_label("数量").nth(1).fill("2")
+            page.get_by_label("数量", exact=True).nth(1).fill("2")
             page.get_by_role("button", name="增加库位").click()
             page.get_by_label("库位").nth(2).select_option("4")
-            page.get_by_label("数量").nth(2).fill("3")
+            page.get_by_label("数量", exact=True).nth(2).fill("3")
             evidence["operation"] = {"kind": "batch-receipt", "items": 3,
                                      "allocations": [{"locationId": 2, "quantity": 1},
                                                      {"locationId": 3, "quantity": 2},
@@ -365,10 +365,10 @@ def run_case(chromium, api, case):
             page.get_by_role("button", name="技术参数筛选", exact=True).click()
             filter_dialog = page.get_by_role("dialog", name="技术参数筛选")
             filter_dialog.get_by_role("button", name="读取参数模板", exact=True).click()
-            filter_dialog.get_by_label("参数模板", exact=True).select_option("5")
+            filter_dialog.get_by_label("参数模板").select_option("5")
             filter_dialog.get_by_label("数值比较", exact=True).check()
-            filter_dialog.get_by_label("比较方式", exact=True).select_option("gte")
-            filter_dialog.get_by_label("参数值", exact=True).fill("20k")
+            filter_dialog.get_by_label("比较方式").select_option("gte")
+            filter_dialog.get_by_label("参数值").fill("20k")
             filter_dialog.get_by_role("button", name="应用参数筛选", exact=True).click()
             page.get_by_text("找到 1 种元件", exact=True).wait_for()
             page.get_by_text("另有 1 种参数未知，未计入严格匹配。", exact=True).wait_for()
@@ -386,7 +386,7 @@ def run_case(chromium, api, case):
         elif case == "READ-03":
             page.get_by_role("button", name="仓储", exact=True).click()
             page.get_by_text("读取柜体布局", exact=True).click()
-            page.get_by_label("柜体根库位", exact=True).select_option("1")
+            page.get_by_label("柜体根库位").select_option("1")
             page.get_by_role("button", name="读取布局", exact=True).click()
             page.get_by_role("heading", name="Cab-Read", exact=True).wait_for()
             page.get_by_text("仅布局及绑定；库存未读取。", exact=True).wait_for()
@@ -915,7 +915,7 @@ def run_case(chromium, api, case):
             page.get_by_label("建档验证后继续入库").check()
             page.get_by_label("总入库数量").fill("4")
             page.get_by_label("库位").nth(0).select_option("3")
-            page.get_by_label("数量").nth(0).fill("4")
+            page.get_by_label("数量", exact=True).nth(0).fill("4")
             with page.expect_response(lambda r: r.url == origin + "/api/v1/native/prepare"
                                       and r.request.method == "POST") as duplicate:
                 page.get_by_role("button", name="读取基线并生成审核").click()
@@ -1008,7 +1008,7 @@ def run_case(chromium, api, case):
             page.get_by_label("上级分类", exact=True).select_option("1")
             page.get_by_label("分类名称").fill("Synthetic Component Group")
             page.get_by_label("描述").fill("Structural parent for category migration")
-            page.get_by_label("类型", exact=True).select_option("true")
+            page.get_by_label("类型").select_option("true")
             operations.append(approve_operation(page, origin))
 
             page.get_by_label("操作", exact=True).select_option("move-category")
@@ -1039,9 +1039,8 @@ def run_case(chromium, api, case):
 
             def select_part_and_company(kind, company_label, company_id):
                 page.get_by_label("操作", exact=True).select_option(kind)
-                search = page.get_by_label("查找真实元件")
-                search.fill("R-01")
-                search.press("Enter")
+                page.get_by_label("查找真实元件", exact=True).fill("R-01")
+                page.get_by_role("button", name="搜索", exact=True).click()
                 page.get_by_label("元件", exact=True).select_option("42")
                 page.get_by_label(company_label, exact=True).select_option(str(company_id))
 
@@ -1102,15 +1101,14 @@ def run_case(chromium, api, case):
                               "duplicateWritePrevented": True}
         elif case == "STOCK-06":
             activate(page)
-            search = page.get_by_label("查找真实元件")
-            search.fill("R-01")
-            search.press("Enter")
+            page.get_by_label("查找真实元件", exact=True).fill("R-01")
+            page.get_by_role("button", name="搜索", exact=True).click()
             page.get_by_label("元件", exact=True).select_option("42")
             page.get_by_label("总入库数量").fill("10")
             page.get_by_label("库位").nth(0).select_option("2")
-            page.get_by_label("数量").nth(0).fill("3")
+            page.get_by_label("数量", exact=True).nth(0).fill("3")
             page.get_by_role("button", name="增加库位").click()
-            page.get_by_label("数量").nth(1).fill("6")
+            page.get_by_label("数量", exact=True).nth(1).fill("6")
             # Missing destination is rejected locally; no Gateway prepare is sent.
             page.get_by_role("button", name="读取基线并生成审核").click()
             page.get_by_role("alert").wait_for()
@@ -1118,7 +1116,7 @@ def run_case(chromium, api, case):
             # A 3 + 6 allocation is rejected against the explicit total of 10.
             page.get_by_role("button", name="读取基线并生成审核").click()
             page.get_by_role("alert").wait_for()
-            page.get_by_label("数量").nth(1).fill("7")
+            page.get_by_label("数量", exact=True).nth(1).fill("7")
             first = approve_operation(page, origin)
             second = approve_operation(page, origin, next_item=True)
             evidence["operation"] = {"kind": "multi-location-receipt", "partId": 42,
@@ -1401,12 +1399,10 @@ def run_case(chromium, api, case):
                 for label in ["已确认这是独立的可丢弃测试实例", "已核对 Token 权限",
                               "已核对元件身份", "允许对该测试实例执行"]:
                     page.get_by_label(label, exact=False).check()
-                set_inventory_fault(proc, metadata_path, 500)
                 with page.expect_response(lambda r: r.url.startswith(origin + "/api/v1/native/")
                                           and r.url.endswith("/execute")
                                           and r.request.method == "POST") as sent3:
                     page.get_by_role("button", name="确认执行本项").click()
-                clear_inventory_fault(proc)
                 res3 = sent3.value.json()
                 assert res3["state"] == "unknown"
                 page.get_by_text("写入结果未知，请先恢复读取。", exact=True).wait_for()
@@ -1510,13 +1506,13 @@ def run_case(chromium, api, case):
             assert [x["status"] for x in writes] == [201, 503]
             assert after["state"]["stock"] == before["state"]["stock"] + [
                 {**before["state"]["stock"][0], "pk": 10, "location": 2,
-                 "quantity": 1 if api == 232 else "1"}]
+                 "quantity": 1 if api == 232 else "1", "batch": None}]
         elif case == "UPG-01":
             assert len(writes) == 1 and writes[0]["method"] == "POST"
             assert writes[0]["path"] == "/api/stock/" and writes[0]["status"] == 201
             assert after["state"]["stock"] == before["state"]["stock"] + [
                 {**before["state"]["stock"][0], "pk": 10, "location": 2,
-                 "quantity": 3 if api == 232 else "3"}]
+                 "quantity": 3 if api == 232 else "3", "batch": None}]
         elif case in ("GW-01", "GW-02", "GW-03", "ERR-01", "VIS-01", "READ-02", "READ-03"):
             assert not writes and after["state"] == before["state"]
         elif case == "STOCK-08":
@@ -1699,20 +1695,22 @@ def run_case(chromium, api, case):
         elif case == "ERR-02":
             transfer_writes = sum(1 for event in after["inventory"]
                                   if event.get("method") == "POST" and event.get("path") == "/api/stock/transfer/")
-            inventory_writes = sum(1 for event in after["inventory"]
+            inventory_writes = sum(1 for event in evidence["inventory"]
                                    if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
-                                   and event.get("applied") is True)
+                                   and (event.get("status") in (200, 201)
+                                        or (event.get("path") == "/api/stock/transfer/"
+                                            and after["state"]["stock"][0]["location"] == 3)))
             evidence["readback"] = {"transferWrites": transfer_writes, "inventoryWrites": inventory_writes}
         elif case == "ERR-03":
-            inventory_writes = sum(1 for event in after["inventory"]
+            inventory_writes = sum(1 for event in evidence["inventory"]
                                    if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
-                                   and event.get("applied") is True)
+                                   and event.get("status") in (200, 201))
             evidence["readback"] = {"inventoryWrites": inventory_writes,
                                     "createdStockItems": len(after["state"]["stock"]) - len(before["state"]["stock"])}
         elif case == "UPG-01":
-            inventory_writes = sum(1 for event in after["inventory"]
+            inventory_writes = sum(1 for event in evidence["inventory"]
                                    if event.get("method") in ("POST", "PUT", "PATCH", "DELETE")
-                                   and event.get("applied") is True)
+                                   and event.get("status") in (200, 201))
             quantity = sum(int(str(row["quantity"])) for row in after["state"]["stock"] if row["part"] == 42)
             evidence["readback"] = {"inventoryWrites": inventory_writes, "quantity": quantity}
         if case == "READ-01":

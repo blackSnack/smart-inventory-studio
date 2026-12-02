@@ -36,7 +36,7 @@ def spki_pin(cert_path: Path) -> str:
         "const cert=new X509Certificate(readFileSync(process.argv[1]));"
         "process.stdout.write(createHash('sha256').update(cert.publicKey.export({type:'spki',format:'der'})).digest('base64'));"
     )
-    return subprocess.check_output(["node", "-e", script, str(cert_path)], cwd=ROOT, text=True).strip()
+    return subprocess.check_output(["node", "--input-type=module", "-e", script, str(cert_path)], cwd=ROOT, text=True).strip()
 
 
 def run_case(api: int, case: str):
@@ -100,7 +100,7 @@ def run_case(api: int, case: str):
     schema_paths = [
         "/api/part/{id}/", "/api/part/", "/api/part/category/", "/api/part/category/{id}/",
         "/api/part/category/parameters/", parameter_path, template_path,
-        "/api/stock/location/", "/api/stock/", "/api/company/", "/api/company/part/manufacturer/",
+        "/api/stock/location/", "/api/stock/location/{id}/", "/api/stock/", "/api/company/", "/api/company/part/manufacturer/",
         "/api/company/part/", "/api/attachment/",
         "/api/stock/location/{id}/metadata/" if legacy else "/api/metadata/{model}/{id}/",
     ]
