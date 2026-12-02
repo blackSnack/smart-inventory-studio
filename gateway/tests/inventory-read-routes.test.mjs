@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readInventoryRoute} from '../src/inventory-read-routes.mjs';
+import {readInventoryRoute,createInventoryReadCache} from '../src/inventory-read-routes.mjs';
 
 const baseUrl='https://inventory.example/prefix/';
 const common=['/api/part/','/api/part/{id}/','/api/part/category/','/api/part/category/parameters/','/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/'];
@@ -74,4 +74,16 @@ test('bad query and cross-origin pagination are rejected before exposing results
   assert.equal(f.calls.length,0);
   await assert.rejects(route(f,'parts'),e=>e.code==='UPSTREAM_INVALID_RESPONSE');
   assert.equal(f.calls.filter(c=>c.path==='api/part/').length,1);
+});
+
+test('read cache reuses schema for data reads and stays fresh for capabilities',async()=>{
+  const f=fixture(232);
+  const readCache=createInventoryReadCache();
+  await readInventoryRoute({path:'/api/v1/parts',searchParams:new URLSearchParams('q=Synthetic'),baseUrl,transport:f.transport,readCache,connectionKey:'conn-1'});
+  await readInventoryRoute({path:'/api/v1/parameters',searchParams:new URLSearchParams(),baseUrl,transport:f.transport,readCache,connectionKey:'conn-1'});
+  const locStock=await readInventoryRoute({path:'/api/v1/stock',searchParams:new URLSearchParams('locationId=9'),baseUrl,transport:f.transport,readCache,connectionKey:'conn-1'});
+  assert.deepEqual(locStock.items,[{id:'10',partId:'1',locationId:'9',quantity:'2.5'}]);
+  assert.equal(f.calls.filter(c=>c.path==='api/schema/').length,1);
+  await readInventoryRoute({path:'/api/v1/capabilities',searchParams:new URLSearchParams(),baseUrl,transport:f.transport,readCache,connectionKey:'conn-1'});
+  assert.equal(f.calls.filter(c=>c.path==='api/schema/').length,2);
 });

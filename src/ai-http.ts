@@ -31,6 +31,9 @@ export async function completionJSON(response:Response,signal?:AbortSignal):Prom
  assertAIActive(signal);
  let payload;try{payload=JSON.parse(raw)}catch{throw Error('invalid AI response')}
  const choice=payload?.choices?.[0],message=choice?.message,content=message?.content;
- if(!Array.isArray(payload?.choices)||payload.choices.length!==1||(choice?.finish_reason!=null&&choice.finish_reason!=='stop')||(message?.role!=null&&message.role!=='assistant')||message?.refusal||message?.tool_calls!=null||message?.function_call!=null||typeof content!=='string'||content.length>100000)throw Error('invalid or incomplete AI response');
- try{return JSON.parse(content)}catch{throw Error('invalid AI JSON')}
+ const finish=choice?.finish_reason;
+ if(!Array.isArray(payload?.choices)||payload.choices.length!==1||(finish!=null&&String(finish).toLowerCase()!=='stop')||(message?.role!=null&&message.role!=='assistant')||message?.refusal||message?.tool_calls!=null||message?.function_call!=null||typeof content!=='string'||content.length>100000)throw Error('invalid or incomplete AI response');
+ const trimmed=content.trim();
+ const fenced=trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+ try{return JSON.parse(fenced?fenced[1]:trimmed)}catch{throw Error('invalid AI JSON')}
 }
