@@ -46,7 +46,7 @@ templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','checkbox':
 if not LEGACY_API:
     templates[0].update({'model_type':'part.part','enabled':True,'selectionlist':None})
 part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','category':11,'active':True,'trackable':False,'virtual':False}
-schema_paths=['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/',PARAMETER_PATH,TEMPLATE_PATH,'/api/stock/location/','/api/stock/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']
+schema_paths=['/api/part/{id}/','/api/part/','/api/part/category/','/api/part/category/{id}/','/api/part/category/parameters/',PARAMETER_PATH,TEMPLATE_PATH,'/api/stock/location/','/api/stock/','/api/company/','/api/company/part/manufacturer/','/api/company/part/','/api/attachment/']
 if LEGACY_API:
     schema_paths.append('/api/stock/location/{id}/metadata/')
 else:
@@ -123,7 +123,7 @@ class Fixture(BaseHTTPRequestHandler):
             elif path=='/api/attachment/':
                 assert q.get('model_type') in (['part'],['stockitem']) and 'model_id' in q
                 data=[x for x in attachments if x['model_type']==q['model_type'][0] and str(x['model_id'])==q['model_id'][0]]
-            elif path=='/api/company/part/':data=[]
+            elif path in ('/api/company/','/api/company/part/'):data=[]
             else:raise AssertionError(path)
             self.reply(data)
         except Exception as e:upstream_errors.append(str(e));self.reply({'error':'fixture rejected'},400)

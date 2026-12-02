@@ -16,6 +16,7 @@ def _normalize_gateway(events):
     rows = []
     for e in events:
         path = re.sub(r"^(/api/v1/native/)[^/]+(/(?:execute|recover))$", r"\1:redacted\2", e["path"])
+        path = re.sub(r"^(/api/v1/suppliers/lcsc/products/)[^/]+$", r"\1:redacted", path)
         rows.append({"method": e["method"], "path": path, "status": e["status"]})
     return rows
 
@@ -156,7 +157,8 @@ def _run(ctx, case, api):
             {"method": "POST", "path": "/api/part/", "status": 201,
              "body": {"IPN": "FIX-NEW-AI", "name": "New SMD resistor fixture", "description": "",
                       "category": 12, "units": "pcs", "active": True, "virtual": False, "trackable": False,
-                      "is_template": False, "assembly": False, "component": True, "copy_category_parameters": False}},
+                      "is_template": False, "assembly": False, "component": True, "copy_category_parameters": False,
+                      **({"minimum_stock": 0} if legacy else {})}},
             {"method": "POST", "path": param_path, "status": 201, "body": param_body},
             {"method": "POST", "path": "/api/attachment/", "status": 201,
              "body": {"model_type": "part", "model_id": 44, "link": sheet, "comment": "Reviewed datasheet link"}},

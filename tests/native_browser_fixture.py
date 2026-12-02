@@ -9,7 +9,8 @@ def exercise_native_browser(page, app_url):
     templates=[{'pk':5,'name':'Resistance','units':'Ω','description':'','model_type':'part.part','enabled':True,'checkbox':False,'choices':'','selectionlist':None}]
     part={'pk':42,'name':'Fixture resistor','IPN':'R-01','description':'Fixture','category':11,'active':True,'trackable':False,'virtual':False}
     parts=[part]
-    schema={'openapi':'3.0.3','paths':{'/api/part/{id}/':{'get':{}},'/api/part/':{'get':{},'post':{}},'/api/part/category/':{'get':{},'post':{}},'/api/part/category/{id}/':{'get':{}},'/api/parameter/':{'get':{}},'/api/parameter/template/':{'get':{},'post':{}},'/api/stock/location/':{'get':{}},'/api/stock/':{'get':{},'post':{}}}}
+    companies=[{'pk':3,'name':'Fixture Maker','currency':'USD','is_manufacturer':True,'is_supplier':False,'website':'https://manufacturer.example','description':''},{'pk':9,'name':'Fixture Supplier','currency':'USD','is_manufacturer':False,'is_supplier':True,'website':'https://supplier.example','description':''}]
+    schema={'openapi':'3.0.3','paths':{'/api/company/':{'get':{}},'/api/company/part/manufacturer/':{'get':{}},'/api/company/part/':{'get':{}},'/api/part/{id}/':{'get':{}},'/api/part/':{'get':{},'post':{}},'/api/part/category/':{'get':{},'post':{}},'/api/part/category/{id}/':{'get':{}},'/api/parameter/':{'get':{}},'/api/parameter/template/':{'get':{},'post':{}},'/api/stock/location/':{'get':{}},'/api/stock/':{'get':{},'post':{}}}}
     lose=False
     def api(route):
         req=route.request;path=urlparse(req.url).path;q=parse_qs(urlparse(req.url).query)
@@ -34,6 +35,9 @@ def exercise_native_browser(page, app_url):
         elif path=='/api/part/category/':data=categories
         elif path=='/api/parameter/template/':data=templates
         elif path=='/api/part/':data=[x for x in parts if 'IPN' not in q or x['IPN']==q['IPN'][0]]
+        elif path=='/api/company/':data=companies
+        elif path=='/api/company/part/manufacturer/':data=[]
+        elif path=='/api/company/part/':data=[]
         elif path.startswith('/api/part/category/') and path.endswith('/11/'):data=categories[1]
         elif path=='/api/parameter/':data=[]
         elif path in ('/api/part/42/','/api/part/99/'):data=next(x for x in parts if str(x['pk'])==path.split('/')[-2])
