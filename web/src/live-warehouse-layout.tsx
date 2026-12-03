@@ -1,7 +1,7 @@
 import type {CabinetIntent} from '../../src/native-cabinet-edit';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button,Panel,Modal,SearchField} from './ui';
-import {Refresh} from './icons';
+import {Grid3X3,Refresh} from './icons';
 import {CabinetMatrix} from './cabinet-matrix';
 import {inferLiveCabinets} from './infer-live-cabinets';
 import type {LocationStockReadback} from '../../src/inventree-location-stock';
@@ -158,10 +158,10 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
     <dl className="studio-stat-grid">
      <div className="studio-inset"><dt className="text-xs text-muted">总库位</dt><dd className="text-xl font-semibold tabular-nums">{activeCabinet.leafIds.length}</dd></div>
      <div className="studio-inset"><dt className="text-xs text-muted">有库存</dt><dd className="text-xl font-semibold tabular-nums">{autoBusy&&occupiedCount+emptyCount===0?'…':occupiedCount}</dd></div>
-     <div className="studio-inset"><dt className="text-xs text-muted">无正量</dt><dd className="text-xl font-semibold tabular-nums">{autoBusy&&occupiedCount+emptyCount===0?'…':emptyCount}</dd></div>
+     <div className="studio-inset"><dt className="text-xs text-muted">空闲</dt><dd className="text-xl font-semibold tabular-nums">{autoBusy&&occupiedCount+emptyCount===0?'…':emptyCount}</dd></div>
     </dl>
     {autoError&&<p role="alert" className="text-sm text-warn">{autoError}</p>}
-    <CabinetMatrix key={activeCabinet.rootId} cabinet={activeCabinet.cabinet} names={activeCabinet.names} layoutOnly inspectBound directSingleLeaf showZoom={false} stockStatus={mergedAutoStatus} occupied={()=>false} onSelect={id=>void inspectLocation(id)}/>
+    <CabinetMatrix key={activeCabinet.rootId} cabinet={activeCabinet.cabinet} names={activeCabinet.names} layoutOnly inspectBound directSingleLeaf showZoom={false} stockLabels={{occupied:'有库存',empty:'空闲'}} stockStatus={mergedAutoStatus} occupied={()=>false} onSelect={id=>void inspectLocation(id)}/>
     {activeCabinet.extras.length>0&&<div className="space-y-2 pt-2 border-t border-line">
      <p className="text-xs text-muted">未归入行列网格的同级库位（{activeCabinet.extras.length} 项）</p>
      <div className="flex flex-wrap gap-2">{activeCabinet.extras.map(x=><Button key={x.id} size="sm" variant="secondary" onClick={()=>void inspectLocation(x.id)}>{x.name} ({x.id}) 查看库存</Button>)}</div>
@@ -177,12 +177,18 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
 
   <Panel variant="surface" className={layout?"studio-live-layout":"space-y-4"}>
    <details className="studio-live-layout-config space-y-4">
-    <summary className="studio-summary min-h-11 cursor-pointer">读取柜体布局</summary>
-    {!managed&&<label className="block">Metadata 模型标识<input value={model} onChange={e=>{reset();setModel(e.target.value)}} autoComplete="off"/></label>}
-    <label className="block">柜体根库位<select value={root} onChange={e=>{reset();setRoot(e.target.value)}}><option value="">选择仓库或结构库位</option>{roots.map(l=><option key={l.id} value={l.id}>{l.name} ({l.id})</option>)}</select></label>
-    <Button disabled={busy||!model.trim()||!root} onClick={()=>void load()}>{busy?'读取中…':'读取布局'}</Button>
-    {error&&<p role="alert" className="text-sm">{error}</p>}
-    {unmanaged&&<p role="status" className="text-sm">该库位没有已保存的柜体布局。</p>}
+    <summary className="studio-summary studio-disclosure-trigger min-h-11 cursor-pointer">
+     <Grid3X3 className="text-primary"/>
+     <span className="font-medium">读取柜体布局</span>
+     <span className="text-xs text-muted">按 Metadata 读取自定义布局</span>
+    </summary>
+    <div className="space-y-4 pt-3 border-t border-line">
+     {!managed&&<label className="block">Metadata 模型标识<input value={model} onChange={e=>{reset();setModel(e.target.value)}} autoComplete="off"/></label>}
+     <label className="block">柜体根库位<select value={root} onChange={e=>{reset();setRoot(e.target.value)}}><option value="">选择仓库或结构库位</option>{roots.map(l=><option key={l.id} value={l.id}>{l.name} ({l.id})</option>)}</select></label>
+     <Button disabled={busy||!model.trim()||!root} onClick={()=>void load()}>{busy?'读取中…':'读取布局'}</Button>
+     {error&&<p role="alert" className="text-sm">{error}</p>}
+     {unmanaged&&<p role="status" className="text-sm">该库位没有已保存的柜体布局。</p>}
+    </div>
    </details>
    {layout&&<section className="studio-live-layout-matrix space-y-4"><h3 className="font-semibold break-words">{layout.layout.name}</h3>{canWrite&&onCabinetAction&&<div className="flex flex-wrap gap-2">{([['expand','扩容此柜体'],['edit','编辑此柜体'],['number','修改此柜体编号'],['settings','此柜体设置']] as const).map(([intent,label])=><Button key={intent} variant="secondary" onClick={()=>onCabinetAction(intent,root)}>{label}</Button>)}</div>}<Button variant="secondary" disabled={stockBusy||!layout.leafBindings.length} onClick={()=>void readStock()}>{stockBusy?'读取库存中…':'读取库存记录'}</Button>{stockError&&<p role="alert" className="text-sm">{stockError}</p>}<p className="text-sm text-muted">{stockRead?'正量仅表示后端库存记录，不代表可用库存或实际空闲。':'仅布局及绑定；库存未读取。'}</p><CabinetMatrix key={generation.current} cabinet={{layout:layout.layout,leaves:Object.fromEntries(layout.leafBindings.map(b=>[b.compartmentId,b.locationId]))}} layoutOnly inspectBound showZoom={false} stockStatus={stockStatus} occupied={()=>false} onSelect={id=>void inspectLocation(id)}/></section>}
    {inferred.cabinets.length===0&&<section className="space-y-3"><h3 className="font-semibold">库位库存</h3>{filteredLocations.length===0?<p className="text-sm text-muted">未发现可读取的末级储物库位。</p>:<div className="studio-list-group">{filteredLocations.map(l=><Button key={l.id} variant="ghost" className="studio-result w-full justify-between" onClick={()=>void inspectLocation(l.id)}><span className="break-all text-left">{`${l.name} (${l.id})`}</span><span className="text-xs text-muted">查看库存</span></Button>)}</div>}</section>}
