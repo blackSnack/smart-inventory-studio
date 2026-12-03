@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';import {Camera,Images,FileImage,Trash,Upload,Maximize} from './icons';import {Button,Modal} from './ui';
+import {useEffect,useRef,useState} from 'react';import {Camera,Images,FileImage,Trash,Upload,ZoomIn} from './icons';import {Button,Modal} from './ui';
 export function ImageLightbox({open,src,title,alt,onClose}:{open:boolean;src:string;title:string;alt:string;onClose:()=>void}){
  const [fullSize,setFullSize]=useState(false);
  useEffect(()=>{if(!open)setFullSize(false)},[open]);
@@ -25,7 +25,7 @@ export function PhotoPicker({file,onChange,disabled=false,compact=false,simplifi
   {file&&compact&&<div className="flex flex-wrap items-center gap-2.5">
    <button type="button" className="studio-photo-thumb relative w-12 h-12 shrink-0 rounded-lg overflow-hidden bg-sage border border-line" aria-label="放大查看元件照片" onClick={()=>url&&setLightboxOpen(true)}>
     <img src={url||undefined} alt="待识别元件照片" className="w-full h-full object-cover" onError={()=>setError('无法预览此格式，可选择 JPEG 或 PNG。')}/>
-    <span aria-hidden="true" className="studio-photo-zoom-badge"><Maximize/></span>
+    <span aria-hidden="true" className="studio-photo-zoom-badge"><ZoomIn/></span>
    </button>
    <div className="min-w-0 flex-1">
     <span className="block text-sm font-medium truncate">{file.name}</span>
@@ -40,7 +40,7 @@ export function PhotoPicker({file,onChange,disabled=false,compact=false,simplifi
    <div className="space-y-2">
     <button type="button" className="studio-photo-preview relative w-full rounded-xl overflow-hidden bg-sage border border-line" aria-label="点击放大查看元件照片" onClick={()=>url&&setLightboxOpen(true)}>
      <img src={url||undefined} alt="待识别元件照片" className="max-h-52 w-full object-contain block" onError={()=>setError('无法预览此格式，可选择 JPEG 或 PNG。')}/>
-     <span aria-hidden="true" className="studio-photo-zoom-hint"><Maximize/><span>点击放大</span></span>
+     <span aria-hidden="true" className="studio-photo-zoom-hint"><ZoomIn/></span>
     </button>
     <div className="flex items-center justify-between gap-2">
      <span className="text-sm break-all min-w-0">{file.name}</span>
@@ -70,7 +70,7 @@ export function PhotoReference({file,expanded=false,inline=false}:{file:File;exp
  const body=<>
   {url&&!failed&&<button type="button" className="studio-photo-preview relative w-full rounded-lg overflow-hidden bg-sage border border-line" aria-label="点击放大查看原始照片" onClick={()=>setZoomOpen(true)}>
    <img src={url} alt="原始元件照片" className="w-full max-h-56 object-contain block" onError={()=>setFailed(true)}/>
-   <span aria-hidden="true" className="studio-photo-zoom-hint"><Maximize/><span>点击放大</span></span>
+   <span aria-hidden="true" className="studio-photo-zoom-hint"><ZoomIn/></span>
   </button>}
   {failed&&<p className="text-sm text-muted">此格式无法预览，请查看原始文件。</p>}
   <ImageLightbox open={zoomOpen} src={url} title={`原始照片 · ${file.name}`} alt="原始元件照片（放大）" onClose={()=>setZoomOpen(false)}/>

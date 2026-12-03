@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {validateCatalog} from '../dist/catalog.js';
-import {syncDraftWithSlotPart} from '../dist/identity-sync.js';
+import {buildIdentityComparison, syncDraftWithSlotPart} from '../dist/identity-sync.js';
 
 const catalog = validateCatalog(JSON.parse(fs.readFileSync(new URL('../catalog/electronic-parts.json', import.meta.url), 'utf8')));
 
@@ -57,4 +57,23 @@ test('syncDraftWithSlotPart preserves incoming identity and fills only missing p
  assert.equal(synced.parameters.resistance, '100 kΩ');
  assert.equal(synced.parameters.rated_power, '0.125 W');
  assert.equal(synced.datasheetUrl, 'https://datasheet.example.com/rc0805.pdf');
+});
+
+test('buildIdentityComparison aligns parameters across incoming and slot records and flags diffs', () => {
+ const rows = buildIdentityComparison(baseDraft, slotPart, catalog);
+ const resRow = rows.find(r => r.key === 'param:resistance');
+ assert.ok(resRow);
+ assert.equal(resRow.incomingValue, '100 kΩ');
+ assert.equal(resRow.slotValue, '100 kΩ');
+ assert.equal(resRow.different, false);
+
+ const powerRow = rows.find(r => r.key === 'param:rated_power');
+ assert.ok(powerRow);
+ assert.equal(powerRow.incomingValue, '—');
+ assert.equal(powerRow.slotValue, '0.125 W');
+ assert.equal(powerRow.different, true);
+
+ const mpnRow = rows.find(r => r.key === 'mpn');
+ assert.ok(mpnRow);
+ assert.equal(mpnRow.different, true);
 });
