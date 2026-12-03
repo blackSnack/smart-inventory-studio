@@ -173,3 +173,25 @@ test('native operation capability is explicit, exact and separate from ordinary 
   }
   assert.equal(calls.length,before);
 });
+
+test('production native client allows explicitly authorized private HTTP and blocks public HTTP',async()=>{
+  const seed=JSON.parse(await import('node:fs/promises').then(fs=>fs.readFile(new URL('../../catalog/electronic-parts.json',import.meta.url),'utf8')));
+  const {authorizeProductionNativeTarget,nativeCatalogHash}=await import('../../dist/native-production-authorization.js');
+  const {contractWrites232}=await import('../../dist/inventree-contract-evidence.js');
+  const catalog={...seed,status:'approved_for_production',catalogVersion:'1.0.0'};
+  const targetBase='http://yun.inventree.com/';
+  const evidence={
+    version:1,targetBase,allowPrivateHttp:true,softwareVersion:'0.16.7',apiVersion:232,actorId:'2',
+    schemaSha256:'a'.repeat(64),catalogVersion:catalog.catalogVersion,catalogSha256:await nativeCatalogHash(catalog),
+    approvalId:'synthetic-priv-http',productionWriteAuthorized:true,exclusiveWindowConfirmed:true,
+    evidence:Object.fromEntries(['environment','backupRestore','catalogFreeze','isolatedAcceptance','permissionsVisibility','referencesAndAudit'].map(k=>[k,'b'.repeat(64)])),
+    operationPermissions:Object.fromEntries(contractWrites232.map(w=>[w.key,true]))
+  };
+  const prodTarget=await authorizeProductionNativeTarget(targetBase,catalog,evidence,true);
+  assert.throws(()=>createNativeOperationClient(inventory(targetBase,false),{productionTarget:prodTarget}),rejected('UPSTREAM_POLICY'));
+  assert.throws(()=>createNativeOperationClient(inventory(targetBase,true),{productionTarget:{...prodTarget,allowPrivateHttp:false}}),rejected('UPSTREAM_POLICY'));
+  const privateClient=createNativeOperationClient(inventory(targetBase,true),{productionTarget:prodTarget},{resolve:async()=>[{address:'192.168.1.50',family:4}]});
+  assert.ok(privateClient);
+  const publicClient=createNativeOperationClient(inventory(targetBase,true),{productionTarget:prodTarget},{resolve:async()=>[{address:'93.184.216.34',family:4}]});
+  await assert.rejects(publicClient.request('api/part/'),rejected('UPSTREAM_POLICY'));
+});

@@ -2389,8 +2389,8 @@
     "capacityRequiresHumanConfirmation": true
   },
   "candidate": {
-    "baselineVersion": "0.5.0-draft",
-    "baselineSha256": "627b30641c6f85708fe35a5178c32e5cd68ee7bd4e4c3af60dc1a55adce8a184",
+    "baselineVersion": "1.0.0",
+    "baselineSha256": "a414c7dd414ddc4984777d031cf9d329c34d27c0cc53b41c8c0ed4aff75f18b1",
     "reviewStatus": "unreviewed_candidate",
     "productionApproval": false,
     "scope": "public product vocabulary examples and synthetic tests; no authorized private coverage",

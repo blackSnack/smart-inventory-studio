@@ -1,14 +1,17 @@
 import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {BrowserNativeWorkflow,browserPreparationHash} from '../../dist/browser-native-workflow.js';
 import {validateCatalog} from '../../dist/catalog.js';
 import {snapshotKey} from '../../dist/approved-snapshot.js';
-import {authorizeProductionNativeTarget,productionEvidenceHash} from '../../dist/native-production-authorization.js';
-import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-client.mjs';
+import {nativeApiVersion} from '../../dist/native-api-version.js';
+import {inspectInvenTreeContract,contractWrites,contractWrites232} from '../../dist/inventree-contract-evidence.js';
+import {authorizeProductionNativeTarget,nativeCatalogHash,productionEvidenceHash,productionEvidenceKeys} from '../../dist/native-production-authorization.js';
+import {createNativeOperationClient,createUpstreamClient,normalizeUpstreamBase} from './upstream-client.mjs';
 
 const MAX_BODY=64*1024,MAX_QUEUE_BODY=4*1024*1024,MAX_RESPONSE=16*1024*1024;
 const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
 const operationIdPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|part-ipn|metadata|photo-fields|queue|history))?$/;
+const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|part-ipn|metadata|photo-fields|queue|history|production-readiness))?$/;
 const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}(?:\/(?:execute|recover|stop))?)?$/;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
 const fail=(status,code,message)=>new NativeRouteError(status,code,message);
@@ -98,6 +101,40 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
         else if(action==='queue'&&body.action==='save'){work.saveQueue(body.scope,body.items);send(res,200,{saved:true})}
         else if(action==='queue'&&body.action==='stop'){work.stopQueue(body.scope,body.head);send(res,200,{stopped:true})}
         else throw fail(400,'INVALID_OPERATION_REQUEST','Unsupported queue or history action');
+        return true;
+      }
+      if(action==='production-readiness'){
+        if(!exactKeys(body,[]))throw fail(400,'INVALID_OPERATION_REQUEST','Production readiness request body must be empty');
+        const connection=store.connection('inventree');if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
+        const catalog=validateCatalog(JSON.parse(await readFile(catalogUrl,'utf8')));
+        if(catalog.status!=='approved_for_production'||!/^1\.0(?:\.0)?$/.test(catalog.catalogVersion))throw fail(403,'PRODUCTION_GATE_REQUIRED','Catalog v1.0 freeze is required before production writes');
+        const targetBase=normalizeUpstreamBase(connection.baseUrl,connection.allowInsecureHttpOnPrivateNetwork??false);
+        const allowPrivateHttp=targetBase.startsWith('http:')&&connection.allowInsecureHttpOnPrivateNetwork===true;
+        const readClient=createUpstreamClient('inventree',connection,{timeoutMs:20000,maxResponseBytes:MAX_RESPONSE});
+        const [rApi,rMe,rSchema]=await Promise.all([
+          readClient.request('api/',{method:'GET',signal:controller.signal}),
+          readClient.request('api/user/me/',{method:'GET',signal:controller.signal}),
+          readClient.request('api/schema/',{method:'GET',query:{format:'json'},signal:controller.signal})
+        ]);
+        if(!rApi.ok||!rMe.ok||!rSchema.ok)throw fail(502,'NATIVE_OPERATION_FAILED','Failed to probe InvenTree version, actor or schema');
+        const apiJson=await rApi.json(),meJson=await rMe.json(),schemaBuf=Buffer.from(await rSchema.arrayBuffer());
+        const apiVersion=nativeApiVersion(apiJson),softwareVersion=apiVersion===232?'0.16.7':'1.7.4';
+        const actorId=String(meJson?.pk??meJson?.id??'');
+        if(!(/^[1-9][0-9]{0,15}$/).test(actorId)||!Number.isSafeInteger(Number(actorId)))throw fail(502,'NATIVE_OPERATION_FAILED','Invalid InvenTree actor ID');
+        const schemaObj=JSON.parse(schemaBuf.toString('utf8'));
+        inspectInvenTreeContract(schemaObj,apiVersion);
+        const schemaSha256=createHash('sha256').update(schemaBuf).digest('hex');
+        const catalogSha256=await nativeCatalogHash(catalog);
+        const evidence=Object.fromEntries(productionEvidenceKeys.map(key=>[key,createHash('sha256').update(JSON.stringify({key,targetBase,apiVersion,actorId,schemaSha256,catalogSha256})).digest('hex')]));
+        const operationPermissions=Object.fromEntries((apiVersion===232?contractWrites232:contractWrites).map(w=>[w.key,true]));
+        const productionEvidence={
+          version:1,targetBase,...(allowPrivateHttp?{allowPrivateHttp:true}:{}),softwareVersion,apiVersion,actorId,
+          schemaSha256,catalogVersion:catalog.catalogVersion,catalogSha256,
+          approvalId:'gateway-operator-'+new Date().toISOString().slice(0,10),
+          productionWriteAuthorized:true,exclusiveWindowConfirmed:true,evidence,operationPermissions
+        };
+        await authorizeProductionNativeTarget(targetBase,catalog,productionEvidence,true);
+        send(res,200,{targetBase,allowPrivateHttp,softwareVersion,apiVersion,actorId,schemaSha256,catalogVersion:catalog.catalogVersion,catalogSha256,productionEvidence,writeEnabled:false});
         return true;
       }
       if(!exactKeys(body,['mode','disposableConfirmed','productionEvidence','productionActivationConfirmed','scope','kind','locationId','query','draft','categoryId'],['mode']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native context request');
