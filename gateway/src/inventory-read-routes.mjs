@@ -12,7 +12,7 @@ const root='/api/v1/';
 const known=/^\/api\/v1\/(?:capabilities|parts(?:\/[1-9]\d{0,17})?|enrichment-baseline\/[1-9]\d{0,17}|categories|parameters|locations|stock|search|metadata)$/;
 const routePrefix=/^\/api\/v1\/(?:parts)(?:\/|$)/;
 export function createInventoryReadCache(){
-  return {schemas:new Map()};
+  return {schemas:new Map(),inFlightSchemas:new Map()};
 }
 function pruneMap(map,max){
   while(map.size>max){
@@ -115,11 +115,13 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
   const bridge=adapterBridge(baseUrl,transport,active);
   const baseFetch=bridge.fetchAdapter;
   const cacheScope=connectionKey??bridge.base;
-  let versionCacheKey=null,inFlightSchema=null;
+  let versionCacheKey=null,localInFlightSchema=null;
   const schemaUrl=new URL('api/schema/',bridge.base);schemaUrl.searchParams.set('format','json');
   const readFreshSchema=()=>{
-    if(!inFlightSchema){
-      inFlightSchema=baseFetch(schemaUrl,{method:'GET'}).then(async response=>{
+    const inFlightMap=readCache?.inFlightSchemas;
+    if(inFlightMap&&versionCacheKey&&inFlightMap.has(versionCacheKey))return inFlightMap.get(versionCacheKey);
+    if(!localInFlightSchema){
+      localInFlightSchema=baseFetch(schemaUrl,{method:'GET'}).then(async response=>{
         const text=await response.text();
         if(readCache&&versionCacheKey){
           readCache.schemas.set(versionCacheKey,{text,expiresAt:Date.now()+CACHE_TTL_MS});
@@ -129,11 +131,15 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
       }).catch(err=>{
         if(readCache&&versionCacheKey)readCache.schemas.delete(versionCacheKey);
         throw err;
-      }).finally(()=>{inFlightSchema=null});
+      }).finally(()=>{
+        if(inFlightMap&&versionCacheKey&&inFlightMap.get(versionCacheKey)===localInFlightSchema)inFlightMap.delete(versionCacheKey);
+        localInFlightSchema=null;
+      });
+      if(inFlightMap&&versionCacheKey)inFlightMap.set(versionCacheKey,localInFlightSchema);
     }
-    return inFlightSchema;
+    return localInFlightSchema;
   };
-  const forceFreshSchema=operation==='capabilities'||includeVersion;
+  const forceFreshSchema=includeVersion;
   const request=async(input,init={})=>{
     const u=new URL(input instanceof URL?input.href:input);
     if(u.pathname===schemaUrl.pathname&&u.searchParams.get('format')==='json'&&(init.method??'GET')==='GET'){

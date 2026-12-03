@@ -49,6 +49,14 @@ function normalizeProduct(row){
   const imageCandidates=Array.isArray(row.productImages)?row.productImages.map(x=>typeof x==='string'?x:first(x,['url','imageUrl','image_url'])):[];
   const imageUrl=trustedUrl(first(row,['productImageUrlBig','productImageUrl','imageUrl','image_url','image'])??imageCandidates.find(x=>typeof x==='string'), 'image');
   const datasheetUrl=trustedUrl(first(row,['pdfUrl','pdfLinkUrl','datasheetUrl','datasheet_url','datasheet']), 'datasheet');
+  const catalogName=first(row,['catalogName','catalogNameEn','catalog_name']);
+  const parameters=Array.isArray(row.paramVOList)
+    ?row.paramVOList.map(p=>{
+        const name=first(p,['paramName','paramNameEn']);
+        const value=first(p,['paramValue','paramValueEn']);
+        return name&&value&&value!=='-'?{name,value}:null;
+      }).filter(Boolean).slice(0,16)
+    :[];
   return {
     productNumber:productNumber.toUpperCase(),
     name:first(row,['productNameEn','productName','product_name','name','productIntroEn','productIntroCn']),
@@ -56,7 +64,9 @@ function normalizeProduct(row){
     manufacturer:first(row,['brandNameEn','brandName','manufacturerName','manufacturer','brand']),
     package:first(row,['encapStandard','packageName','package','package_code','packageCode']),
     description:first(row,['productIntroEn','productDescEn','description','productDescription']),
-    productUrl,imageUrl,datasheetUrl
+    productUrl,imageUrl,datasheetUrl,
+    ...(catalogName?{catalogName}:{}),
+    ...(parameters.length?{parameters}:{})
   };
 }
 function rowsFrom(result){

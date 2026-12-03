@@ -17,7 +17,16 @@ export type MetadataPort=Pick<InvenTreeMetadataReadAdapter,'getCabinet'>;
 export type StockPort=Pick<InvenTreeLocationStockReader,'getLocationStock'|'getLocationStocks'>;
 export type ManagedGateway={client:GatewayClient;connections:Connections};
 export function gatewayInventory(client:GatewayClient){
- const capabilities=()=>client.request<InventoryFeatureSet>('/api/v1/capabilities');
+ let cachedCaps:{value:InventoryFeatureSet;expiresAt:number}|null=null;
+ let inFlightCaps:Promise<InventoryFeatureSet>|null=null;
+ const capabilities=()=>{
+  const now=Date.now();
+  if(cachedCaps&&cachedCaps.expiresAt>now)return Promise.resolve(cachedCaps.value);
+  if(!inFlightCaps){
+   inFlightCaps=client.request<InventoryFeatureSet>('/api/v1/capabilities').then(v=>{cachedCaps={value:v,expiresAt:Date.now()+30_000};return v}).finally(()=>{inFlightCaps=null});
+  }
+  return inFlightCaps;
+ };
  const read={searchParts:(q:string)=>client.all<PartSummary>('parts',{q}),getStockByPart:(id:string)=>client.all<StockDistribution>('stock',{partId:id}),getLocations:()=>client.all<LocationSummary>('locations'),getCapabilities:capabilities};
  const baseline=(id:string)=>client.request<Awaited<ReturnType<InvenTreeCatalogReadAdapter['readEnrichmentCandidate']>>>('/api/v1/enrichment-baseline/'+encodeURIComponent(id));
  const catalog:CatalogPort={getPart:id=>client.request<PartRecord>('/api/v1/parts/'+encodeURIComponent(id)),getCategories:()=>client.all<CategoryRef>('categories'),getParameterTemplates:id=>client.all<ParameterTemplateRef>('parameters',{categoryId:id}),readEnrichmentCandidate:baseline,getParameterRecords:async id=>(await baseline(id)).parameterRecords};

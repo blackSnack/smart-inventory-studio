@@ -1,6 +1,6 @@
 export type Provider='inventree'|'ai'|'lcsc';
 export type GatewaySession={authenticated:true;csrfToken:string;expiresAt:number};
-export type LcscProduct={productNumber:string;name:string|null;mpn:string|null;manufacturer:string|null;package:string|null;description:string|null;productUrl:string;imageUrl:string|null;datasheetUrl:string|null};
+export type LcscProduct={productNumber:string;name:string|null;mpn:string|null;manufacturer:string|null;package:string|null;description:string|null;productUrl:string;imageUrl:string|null;datasheetUrl:string|null;catalogName?:string|null;parameters?:Array<{name:string;value:string}>};
 export type ConnectionStatus={configured:boolean;baseUrl:string;model?:string;tokenConfigured?:boolean;apiKeyConfigured?:boolean;apiSecretConfigured?:boolean;allowInsecureHttpOnPrivateNetwork:boolean;transportMode:'https'|'private-http'|'unconfigured';risk:string|null;updatedAt?:number};
 export type Connections=Record<Provider,ConnectionStatus>;
 export class GatewayError extends Error{constructor(public status:number,public code:string,public correlationId?:string){super('Gateway request failed (HTTP '+status+')')}}

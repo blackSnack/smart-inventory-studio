@@ -9,7 +9,7 @@ import {Button} from './ui';
 import {GatewayError} from './gateway-client';
 
 const norm=(value:string)=>value.normalize('NFKC').trim().toLowerCase();
-export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigured=false,onChange,enabled}:{draft:PhotoDraft;catalog:Catalog;provider?:EnrichmentProvider;client?:GatewayClient;lcscConfigured?:boolean;onChange:(d:PhotoDraft)=>void;enabled:boolean}){
+export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigured=false,onChange,onLcscApplied,enabled}:{draft:PhotoDraft;catalog:Catalog;provider?:EnrichmentProvider;client?:GatewayClient;lcscConfigured?:boolean;onChange:(d:PhotoDraft)=>void;onLcscApplied?:(product:LcscProduct)=>void;enabled:boolean}){
  const [rows,setRows]=useState<Suggestion[]>([]),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const [keyword,setKeyword]=useState(draft.sku??draft.mpn??'');
  const [products,setProducts]=useState<LcscProduct[]>([]),[selected,setSelected]=useState<LcscProduct|null>(null),[detail,setDetail]=useState<LcscProduct|null>(null);
@@ -33,7 +33,7 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
   finally{if(active.current===ac){active.current=null;setBusy(false)}}
  }
  async function searchLcsc(){
-  if(!client||!enabled||!keyword.trim()||lcscActive.current)return;
+  if(!client||!keyword.trim()||lcscActive.current)return;
   const ac=new AbortController();lcscActive.current=ac;setLcscBusy(true);setLcscNotice('');setProducts([]);setSelected(null);setDetail(null);
   try{
    const result=await client.searchLcsc(keyword.trim(),ac.signal);
@@ -80,13 +80,14 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
    else conflicts.push('package');
   }
   onChange(next);
+  onLcscApplied?.(detail);
   setLcscNotice(conflicts.length?'已填入空白字段；与当前草稿冲突的字段保持原值，请人工比较。':'已填入空白字段。请逐项核对并重新确认草稿；未覆盖任何已有值。');
  }
  return <section className="studio-surface space-y-3" aria-label="商品资料补全">
   <h3>商品资料补全</h3>
   <div className="space-y-2">
    <p role="status" className="text-sm">{lcscConfigured?'LCSC 官方只读 API 已配置。搜索和详情读取不会写入 InvenTree。':'已启用 LCSC 免密钥公开商品检索（同 inventree-part-import 方式）。搜索和详情读取不会写入 InvenTree。'}</p>
-   <div className="flex items-end gap-2"><label className="block text-sm flex-1">LCSC / MPN 料号<input aria-label="LCSC 或制造商型号" value={keyword} disabled={lcscBusy} onChange={e=>setKeyword(e.target.value)} placeholder="例如 C123456 或制造商型号"/></label><Button disabled={!client||!enabled||lcscBusy||!keyword.trim()} onClick={()=>void searchLcsc()}>{lcscBusy?'查询中…':'搜索 LCSC'}</Button></div>
+   <div className="flex items-end gap-2"><label className="block text-sm flex-1">LCSC / MPN 料号<input aria-label="LCSC 或制造商型号" value={keyword} disabled={lcscBusy} onChange={e=>setKeyword(e.target.value)} placeholder="例如 C123456 或制造商型号"/></label><Button disabled={!client||lcscBusy||!keyword.trim()} onClick={()=>void searchLcsc()}>{lcscBusy?'查询中…':'搜索 LCSC'}</Button></div>
    {lcscBusy&&<Button variant="ghost" onClick={cancelLcsc}>取消 LCSC 请求</Button>}
    {products.map(product=><div key={product.productNumber} className="studio-inset space-y-1">
     <strong>{product.productNumber} · {product.mpn??'MPN 未提供'}</strong>
@@ -99,8 +100,10 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
     <strong>已读取：{detail.productNumber}</strong>
     <p className="text-sm">{detail.name??'名称未知'}{detail.manufacturer?' · '+detail.manufacturer:''}{detail.mpn?' · '+detail.mpn:''}</p>
     {detail.package&&<p className="text-sm">封装：{detail.package}</p>}
+    {detail.catalogName&&<p className="text-xs text-muted">立创类目：{detail.catalogName}</p>}
+    {detail.parameters&&detail.parameters.length>0&&<div className="grid grid-cols-2 gap-1 text-xs text-muted">{detail.parameters.slice(0,8).map(p=><span key={p.name}>{p.name}：{p.value}</span>)}</div>}
     <div className="flex flex-wrap gap-3 text-sm">{detail.imageUrl&&<a className="underline" href={detail.imageUrl} target="_blank" rel="noopener noreferrer">查看 LCSC 商品图片</a>}{detail.datasheetUrl&&<a className="underline" href={detail.datasheetUrl} target="_blank" rel="noopener noreferrer">打开 Datasheet</a>}<a className="underline" href={detail.productUrl} target="_blank" rel="noopener noreferrer">打开商品详情</a></div>
-    <Button disabled={!enabled} onClick={applyCandidate}>只填入草稿空白字段</Button>
+    <Button onClick={applyCandidate}>只填入草稿空白字段</Button>
    </div>}
    {lcscNotice&&<p role="status" className="text-sm">{lcscNotice}</p>}
    {lookupUrl&&<a href={lookupUrl} target="_blank" rel="noopener noreferrer" className="block text-sm underline">立创商城官方搜索（人工核验）</a>}
