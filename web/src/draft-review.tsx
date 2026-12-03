@@ -4,9 +4,11 @@ import {GatewayPhotoResearch} from './gateway-photo-research';import type {Gatew
 import type {EnrichmentProvider} from '../../src/ai-enrichment-provider';import type {GatewayConfig} from './receiving-page';
 import {useState} from 'react';import {Button,Panel} from './ui';import type {PhotoDraft} from '../../src/ai-provider';import {parseDraft} from '../../src/ai-provider';import type {Catalog} from '../../src/catalog';
 const fields=[['name','元件名称'],['manufacturer','制造商'],['mpn','MPN'],['supplier','供应商'],['sku','SKU'],['datasheetUrl','Datasheet 链接'],['imageUrl','产品图片链接']] as const;
-export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导出审核草稿',compact=false,identityRequired=false,photoReview=false,gateway,managedResearch,gatewayClient,lcscConfigured=false,conflicts=[],quantity=null,lcscProduct=null,ocrNote='',onLcscApplied}:{draft:PhotoDraft;catalog:Catalog;onChange:(d:PhotoDraft)=>void;onApproved?:(d:PhotoDraft)=>void;actionLabel?:string;compact?:boolean;identityRequired?:boolean;photoReview?:boolean;gateway?:GatewayConfig;managedResearch?:EnrichmentProvider;gatewayClient?:GatewayClient;lcscConfigured?:boolean;conflicts?:string[];quantity?:number|null;lcscProduct?:LcscProduct|null;ocrNote?:string;onLcscApplied?:(product:LcscProduct)=>void}){
+export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导出审核草稿',compact=false,identityRequired=false,photoReview=false,gateway,managedResearch,gatewayClient,lcscConfigured=false,conflicts=[],quantity=null,lcscProduct=null,ocrNote='',autoMatched=false,onQuantityChange,onLcscApplied}:{draft:PhotoDraft;catalog:Catalog;onChange:(d:PhotoDraft)=>void;onApproved?:(d:PhotoDraft)=>void;actionLabel?:string;compact?:boolean;identityRequired?:boolean;photoReview?:boolean;gateway?:GatewayConfig;managedResearch?:EnrichmentProvider;gatewayClient?:GatewayClient;lcscConfigured?:boolean;conflicts?:string[];quantity?:number|null;lcscProduct?:LcscProduct|null;ocrNote?:string;autoMatched?:boolean;onQuantityChange?:(qty:number)=>void;onLcscApplied?:(product:LcscProduct)=>void}){
  const [approved,setApproved]=useState(false),[error,setError]=useState(''),[confirmed,setConfirmed]=useState<Record<string,string>>({}),[researchPending,setResearchPending]=useState(false),[conflictReviewed,setConflictReviewed]=useState(false);
  const [showEditor,setShowEditor]=useState(!lcscProduct);
+ const [qtyText,setQtyText]=useState(String(quantity&&quantity>0?quantity:1));
+ const parsedQty=Number(qtyText);const validQty=Number.isSafeInteger(parsedQty)&&parsedQty>0?parsedQty:null;
  const conflictsResolved=!conflicts.length||conflictReviewed;
  const values=photoReviewValues(draft),total=Object.keys(values).length,done=Object.entries(values).filter(([k,v])=>confirmed[k]===v).length;const validValues=Object.fromEntries(Object.entries(values).filter(([k,v])=>validPhotoField(k,v,draft,catalog)));const complete=!photoReview||photoReviewComplete(draft,confirmed)&&Object.keys(validValues).length===total&&conflictsResolved;
  function confirmField(k:string){if(validValues[k]!==undefined)setConfirmed(v=>({...v,[k]:values[k]}))}
@@ -55,16 +57,25 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
    {cardSpecs.length>0&&<dl className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-line text-sm">
     {cardSpecs.map(([k,v])=><div key={k} className="min-w-0"><dt className="text-xs text-muted truncate">{k}</dt><dd className="font-medium break-words">{v}</dd></div>)}
    </dl>}
-   <div className="flex flex-wrap gap-3 text-sm pt-1">
-    {draft.datasheetUrl&&<a href={draft.datasheetUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">查看 Datasheet</a>}
-    {lcscProduct.productUrl&&<a href={lcscProduct.productUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">立创商品页</a>}
+   <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
+    <div className="flex flex-wrap items-center gap-2">
+     <label className="flex items-center gap-2 text-sm font-medium">
+      <span>入库数量</span>
+      <input aria-label="入库数量" type="number" inputMode="numeric" min="1" className="!w-24 !min-h-9 !py-1 !px-2 text-center tabular-nums" value={qtyText} onChange={e=>{setQtyText(e.target.value);const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>0)onQuantityChange?.(n)}}/>
+      <span className="text-xs text-muted">件</span>
+     </label>
+     {quantity!==null&&<span className="text-xs text-muted">标签：{quantity} 件</span>}
+    </div>
+    <div className="flex flex-wrap gap-3 text-sm">
+     {draft.datasheetUrl&&<a href={draft.datasheetUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">查看 Datasheet</a>}
+     {lcscProduct.productUrl&&<a href={lcscProduct.productUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">立创商品页</a>}
+    </div>
    </div>
    {!showEditor&&<>
     {conflicts.length>0&&<div className="space-y-2 pt-2 border-t border-line">{conflicts.map(c=><p key={c} className="text-xs text-warn">{c}</p>)}<label className="flex gap-2 items-start text-sm min-h-11"><input type="checkbox" checked={conflictReviewed} onChange={e=>setConflictReviewed(e.target.checked)}/>已核对并采用当前参数卡数据</label></div>}
     {error&&<p role="alert" className="text-warn text-sm">{error}</p>}
-    <div className="flex flex-wrap gap-2 pt-2">
-     <Button disabled={researchPending||!conflictsResolved||!(draft.name?.trim()||draft.mpn?.trim())} onClick={confirmCard}>确认并核对库存</Button>
-     <Button variant="secondary" onClick={()=>setShowEditor(true)}>编辑资料</Button>
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+     {autoMatched?<><Button size="sm" variant="secondary" onClick={()=>setShowEditor(true)}>编辑资料</Button><Button size="sm" variant="ghost" disabled={researchPending||!conflictsResolved||!(draft.name?.trim()||draft.mpn?.trim())||validQty===null} onClick={confirmCard}>重新核对库存</Button></>:<><Button disabled={researchPending||!conflictsResolved||!(draft.name?.trim()||draft.mpn?.trim())||validQty===null} onClick={confirmCard}>确认并核对库存</Button><Button variant="secondary" onClick={()=>setShowEditor(true)}>编辑资料</Button></>}
     </div>
    </>}
   </section>}
