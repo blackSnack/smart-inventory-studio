@@ -1,6 +1,17 @@
 export type Provider='inventree'|'ai'|'lcsc';
 export type GatewaySession={authenticated:true;csrfToken:string;expiresAt:number};
-export type LcscProduct={productNumber:string;name:string|null;mpn:string|null;manufacturer:string|null;package:string|null;description:string|null;productUrl:string;imageUrl:string|null;datasheetUrl:string|null;catalogName?:string|null;parameters?:Array<{name:string;value:string}>};
+export type LcscProduct={productNumber:string;name:string|null;mpn:string|null;manufacturer:string|null;package:string|null;description:string|null;productUrl:string;cnProductUrl?:string;imageUrl:string|null;datasheetUrl:string|null;catalogName?:string|null;parentCatalogs?:string[];parameters?:Array<{name:string;nameEn?:string|null;value:string;valueEn?:string|null;isMain?:boolean}>};
+export function lcscImageSrc(url:string|null|undefined,gatewayMode=__GATEWAY_BUILD__):string|null{
+ if(!url)return null;
+ if(!gatewayMode||url.startsWith('data:')||url.startsWith('blob:')||url.startsWith('/'))return url;
+ try{
+  const host=new URL(url).hostname.toLowerCase();
+  if(host==='assets.lcsc.com'||host.endsWith('.lcsc.com')||host.endsWith('.szlcsc.com')){
+   return '/api/v1/suppliers/lcsc/image?url='+encodeURIComponent(url);
+  }
+ }catch{/**/}
+ return url;
+}
 export type ConnectionStatus={configured:boolean;baseUrl:string;model?:string;tokenConfigured?:boolean;apiKeyConfigured?:boolean;apiSecretConfigured?:boolean;allowInsecureHttpOnPrivateNetwork:boolean;transportMode:'https'|'private-http'|'unconfigured';risk:string|null;updatedAt?:number};
 export type Connections=Record<Provider,ConnectionStatus>;
 export class GatewayError extends Error{constructor(public status:number,public code:string,public correlationId?:string){super('Gateway request failed (HTTP '+status+')')}}

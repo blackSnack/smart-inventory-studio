@@ -1,7 +1,8 @@
-import {createLcscProvider,createLcscPublicProvider,LcscError} from './lcsc-provider.mjs';
+import {createLcscProvider,createLcscPublicProvider,fetchLcscImage,LcscError} from './lcsc-provider.mjs';
 
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 const searchPath='/api/v1/suppliers/lcsc/search';
+const imagePath='/api/v1/suppliers/lcsc/image';
 const testPath='/api/v1/admin/connections/lcsc/test';
 const adminPath='/api/v1/admin/connections/lcsc';
 
@@ -11,9 +12,9 @@ function mapped(error){
   return {status:502,code:'LCSC_UNAVAILABLE',message:'LCSC catalog request failed'};
 }
 
-export async function handleLcscRequest(req,res,{url,store,requireSession,readJson,send,requestId,providerFactory=createLcscProvider,publicProviderFactory=null}){
+export async function handleLcscRequest(req,res,{url,store,requireSession,readJson,send,requestId,providerFactory=createLcscProvider,publicProviderFactory=null,imageFetcher=fetchLcscImage}){
   const detail=url.pathname.match(/^\/api\/v1\/suppliers\/lcsc\/products\/(C[0-9]{2,12})$/i);
-  if(![searchPath,testPath,adminPath].includes(url.pathname)&&!detail)return false;
+  if(![searchPath,imagePath,testPath,adminPath].includes(url.pathname)&&!detail)return false;
   const resolveProvider=()=>{
     const connection=store.connection('lcsc');
     if(connection)return providerFactory(connection);
@@ -22,6 +23,26 @@ export async function handleLcscRequest(req,res,{url,store,requireSession,readJs
   const abort=new AbortController(),close=()=>{if(!res.writableEnded)abort.abort()};
   res.once('close',close);
   try{
+    if(url.pathname===imagePath){
+      requireSession(req,store);
+      if(url.hash){send(res,404,{code:'NOT_FOUND',message:'Not found',requestId});return true}
+      if(req.method!=='GET'){send(res,405,{code:'METHOD_NOT_ALLOWED',message:'Use GET',requestId});return true}
+      const params=[...url.searchParams.entries()];
+      if(params.length!==1||params[0][0]!=='url'||!params[0][1]){send(res,400,{code:'LCSC_QUERY_INVALID',message:'Image url parameter required',requestId});return true}
+      const image=await imageFetcher(params[0][1],{signal:abort.signal});
+      if(!res.destroyed){
+        res.writeHead(200,{
+          'Content-Type':image.contentType,
+          'Content-Length':image.body.length,
+          'Cache-Control':'private, max-age=86400',
+          'X-Content-Type-Options':'nosniff',
+          'Referrer-Policy':'no-referrer',
+          'Cross-Origin-Resource-Policy':'same-origin'
+        });
+        res.end(image.body);
+      }
+      return true;
+    }
     if(url.search||url.hash){send(res,404,{code:'NOT_FOUND',message:'Not found',requestId});return true}
     if(url.pathname===adminPath){
       requireSession(req,store,true);

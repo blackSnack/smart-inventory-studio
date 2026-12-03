@@ -93,7 +93,7 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
     <strong>{product.productNumber} · {product.mpn??'MPN 未提供'}</strong>
     <p className="text-sm">{product.name??'未提供名称'}{product.manufacturer?' · '+product.manufacturer:''}</p>
     {product.package&&<p className="text-xs text-muted">封装：{product.package}</p>}
-    <a className="text-xs underline break-all" href={product.productUrl} target="_blank" rel="noopener noreferrer">LCSC 官方商品页</a>
+    <a className="text-xs underline break-all" href={product.cnProductUrl??product.productUrl} target="_blank" rel="noopener noreferrer">{product.cnProductUrl?'立创中国站商品页 (szlcsc.com)':'LCSC 官方商品页'}</a>
     <Button size="sm" variant="secondary" disabled={lcscBusy} onClick={()=>void readDetails(product)}>读取详情并核对</Button>
    </div>)}
    {selected&&detail&&<div className="studio-inset space-y-2">
@@ -102,7 +102,7 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
     {detail.package&&<p className="text-sm">封装：{detail.package}</p>}
     {detail.catalogName&&<p className="text-xs text-muted">立创类目：{detail.catalogName}</p>}
     {detail.parameters&&detail.parameters.length>0&&<div className="grid grid-cols-2 gap-1 text-xs text-muted">{detail.parameters.slice(0,8).map(p=><span key={p.name}>{p.name}：{p.value}</span>)}</div>}
-    <div className="flex flex-wrap gap-3 text-sm">{detail.imageUrl&&<a className="underline" href={detail.imageUrl} target="_blank" rel="noopener noreferrer">查看 LCSC 商品图片</a>}{detail.datasheetUrl&&<a className="underline" href={detail.datasheetUrl} target="_blank" rel="noopener noreferrer">打开 Datasheet</a>}<a className="underline" href={detail.productUrl} target="_blank" rel="noopener noreferrer">打开商品详情</a></div>
+    <div className="flex flex-wrap gap-3 text-sm">{detail.imageUrl&&<a className="underline" href={detail.imageUrl} target="_blank" rel="noopener noreferrer">查看 LCSC 商品图片</a>}{detail.datasheetUrl&&<a className="underline" href={detail.datasheetUrl} target="_blank" rel="noopener noreferrer">打开 Datasheet</a>}<a className="underline" href={detail.cnProductUrl??detail.productUrl} target="_blank" rel="noopener noreferrer">打开商品详情</a></div>
     <Button onClick={applyCandidate}>只填入草稿空白字段</Button>
    </div>}
    {lcscNotice&&<p role="status" className="text-sm">{lcscNotice}</p>}

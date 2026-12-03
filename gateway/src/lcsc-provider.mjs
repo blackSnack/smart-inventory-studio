@@ -19,6 +19,8 @@ const PREFIX='/rest/wmsc2agent/';
 const PUBLIC_HOST='wmsc.lcsc.com';
 const PUBLIC_PREFIX='/ftps/wm/';
 const MAX_RESPONSE=1024*1024;
+const MAX_IMAGE_BYTES=5*1024*1024;
+const ALLOWED_IMAGE_HOSTS=new Set(['assets.lcsc.com','alimg.szlcsc.com','assets.szlcsc.com','img.szlcsc.com']);
 const SEARCH_PATH='search/product';
 const DETAIL_PATH=/^product\/info\/(C[0-9]{2,12})$/;
 const PUBLIC_SEARCH_PATH='search/v3/global';
@@ -36,7 +38,8 @@ function trustedUrl(value,kind){
   try{
     const url=new URL(value);
     if(url.protocol!=='https:'||url.username||url.password)return null;
-    if((kind==='image'||kind==='product')&&url.hostname!=='lcsc.com'&&!url.hostname.endsWith('.lcsc.com'))return null;
+    const host=url.hostname.toLowerCase();
+    if((kind==='image'||kind==='product')&&host!=='lcsc.com'&&!host.endsWith('.lcsc.com')&&host!=='szlcsc.com'&&!host.endsWith('.szlcsc.com'))return null;
     // Datasheet URLs are links only; the Gateway never fetches or stores their binary contents.
     return url.href;
   }catch{return null}
@@ -45,18 +48,24 @@ function normalizeProduct(row){
   if(!row||typeof row!=='object'||Array.isArray(row))throw fail('LCSC_RESPONSE_INVALID','LCSC product response is invalid');
   const productNumber=first(row,['productCode','product_number','productNumber','lcscPartNumber','lcsc_part_number','product_code','sku']);
   if(!productNumber||!/^C[0-9]{2,12}$/i.test(productNumber))throw fail('LCSC_RESPONSE_INVALID','LCSC product identity is missing');
-  const productUrl=trustedUrl(first(row,['productUrl','product_url','detailUrl','detail_url']),'product')??'https://www.lcsc.com/search?q='+encodeURIComponent(productNumber.toUpperCase())+'&type=1';
+  const pid=row.productId!=null&&Number.isSafeInteger(Number(row.productId))&&Number(row.productId)>0?String(row.productId):null;
+  const cnProductUrl=pid?'https://item.szlcsc.com/'+pid+'.html':undefined;
+  const productUrl=trustedUrl(first(row,['productUrl','product_url','detailUrl','detail_url']),'product')??cnProductUrl??'https://www.lcsc.com/search?q='+encodeURIComponent(productNumber.toUpperCase())+'&type=1';
   const imageCandidates=Array.isArray(row.productImages)?row.productImages.map(x=>typeof x==='string'?x:first(x,['url','imageUrl','image_url'])):[];
   const imageUrl=trustedUrl(first(row,['productImageUrlBig','productImageUrl','imageUrl','image_url','image'])??imageCandidates.find(x=>typeof x==='string'), 'image');
   const datasheetUrl=trustedUrl(first(row,['pdfUrl','pdfLinkUrl','datasheetUrl','datasheet_url','datasheet']), 'datasheet');
   const catalogName=first(row,['catalogName','catalogNameEn','catalog_name']);
-  const parameters=Array.isArray(row.paramVOList)
-    ?row.paramVOList.map(p=>{
-        const name=first(p,['paramName','paramNameEn']);
-        const value=first(p,['paramValue','paramValueEn']);
-        return name&&value&&value!=='-'?{name,value}:null;
-      }).filter(Boolean).slice(0,16)
-    :[];
+  const parentCatalogs=Array.isArray(row.parentCatalogList)?row.parentCatalogList.map(x=>first(x,['catalogName','catalogNameEn'])).filter(Boolean):[];
+  const rawParams=Array.isArray(row.paramVOList)?row.paramVOList:[];
+  const parameters=[...rawParams]
+    .sort((a,b)=>Number(Boolean(b?.isMain))-Number(Boolean(a?.isMain)))
+    .map(p=>{
+      const name=first(p,['paramName','paramNameEn']);
+      const nameEn=first(p,['paramNameEn']);
+      const value=first(p,['paramValue','paramValueEn']);
+      const valueEn=first(p,['paramValueEn']);
+      return name&&value&&value!=='-'?{name,...(nameEn?{nameEn}:{}),value,...(valueEn?{valueEn}:{}),...(typeof p?.isMain==='boolean'?{isMain:p.isMain}:{})}:null;
+    }).filter(Boolean).slice(0,24);
   return {
     productNumber:productNumber.toUpperCase(),
     name:first(row,['productNameEn','productName','product_name','name','productIntroEn','productIntroCn']),
@@ -64,8 +73,11 @@ function normalizeProduct(row){
     manufacturer:first(row,['brandNameEn','brandName','manufacturerName','manufacturer','brand']),
     package:first(row,['encapStandard','packageName','package','package_code','packageCode']),
     description:first(row,['productIntroEn','productDescEn','description','productDescription']),
-    productUrl,imageUrl,datasheetUrl,
+    productUrl,
+    ...(cnProductUrl?{cnProductUrl}:{}),
+    imageUrl,datasheetUrl,
     ...(catalogName?{catalogName}:{}),
+    ...(parentCatalogs.length?{parentCatalogs}:{}),
     ...(parameters.length?{parameters}:{})
   };
 }
@@ -104,11 +116,52 @@ async function resolvePinned(resolve,host=HOST){
   if(!Array.isArray(answers)||!answers.length||answers.length>16||answers.some(a=>!a||isIP(a.address)!==a.family||isPrivateOrLoopbackAddress(a.address)||!verifyPeerAddress(a.address,a,false)))throw fail('LCSC_DESTINATION_REJECTED','LCSC destination is not permitted');
   return answers[0];
 }
-async function resolvePinnedPublic(resolve){
+async function resolvePinnedPublic(resolve,host=PUBLIC_HOST){
   let answers;
-  try{answers=await resolve(PUBLIC_HOST,{all:true,verbatim:true})}catch{throw fail('LCSC_NETWORK','LCSC name resolution failed')}
+  try{answers=await resolve(host,{all:true,verbatim:true})}catch{throw fail('LCSC_NETWORK','LCSC name resolution failed')}
   if(!Array.isArray(answers)||!answers.length||answers.length>16||answers.some(a=>!a||isIP(a.address)!==a.family||!publicCatalogAllowed(a.address)))throw fail('LCSC_DESTINATION_REJECTED','LCSC destination is not permitted');
   return answers[0];
+}
+
+export async function fetchLcscImage(imageUrl,{resolve=dnsLookup,timeoutMs=15000,maxBytes=MAX_IMAGE_BYTES,signal}={}){
+  if(typeof imageUrl!=='string'||!imageUrl.trim()||imageUrl.length>2048)throw fail('LCSC_IMAGE_REJECTED','Invalid LCSC image URL',400);
+  let url;
+  try{url=new URL(imageUrl.trim())}catch{throw fail('LCSC_IMAGE_REJECTED','Invalid LCSC image URL',400)}
+  if(url.protocol!=='https:'||url.username||url.password||url.hash||!ALLOWED_IMAGE_HOSTS.has(url.hostname.toLowerCase())){
+    throw fail('LCSC_IMAGE_REJECTED','LCSC image host is not permitted',400);
+  }
+  const deadline=AbortSignal.timeout(timeoutMs),active=signal?AbortSignal.any([signal,deadline]):deadline;
+  if(active.aborted)throw fail(active.reason?.name==='TimeoutError'?'LCSC_TIMEOUT':'LCSC_CANCELLED','LCSC image request interrupted',active.reason?.name==='TimeoutError'?504:499);
+  const pinned=await abortable(resolvePinnedPublic(resolve,url.hostname),active);
+  if(active.aborted)throw fail(active.reason?.name==='TimeoutError'?'LCSC_TIMEOUT':'LCSC_CANCELLED','LCSC image request interrupted',active.reason?.name==='TimeoutError'?504:499);
+  return await new Promise((resolveImage,reject)=>{
+    const req=httpsRequest(url,{method:'GET',headers:{Accept:'image/*','User-Agent':'Mozilla/5.0'},agent:false,signal:active,rejectUnauthorized:true,minVersion:'TLSv1.2',
+      lookup(_host,options,callback){if(options?.all)callback(null,[pinned]);else callback(null,pinned.address,pinned.family)}
+    },res=>{
+      const status=res.statusCode??502;
+      if(status>=300&&status<400){res.destroy();reject(fail('LCSC_REDIRECT_REJECTED','LCSC redirect was refused'));return}
+      if(status<200||status>=300){res.destroy();reject(fail('LCSC_IMAGE_UNAVAILABLE','LCSC image request failed'));return}
+      const type=String(res.headers['content-type']??'').split(';')[0].trim().toLowerCase();
+      if(!type.startsWith('image/')){res.destroy();reject(fail('LCSC_RESPONSE_INVALID','LCSC image returned a non-image content type'));return}
+      const declared=Number(res.headers['content-length']);
+      if(Number.isFinite(declared)&&declared>maxBytes){res.destroy();reject(fail('LCSC_RESPONSE_LIMIT','LCSC image exceeds size limit'));return}
+      const chunks=[];let size=0,exceeded=false;
+      res.on('data',chunk=>{if(exceeded)return;size+=chunk.length;if(size>maxBytes){exceeded=true;res.destroy();reject(fail('LCSC_RESPONSE_LIMIT','LCSC image exceeds size limit'));return}chunks.push(chunk)});
+      res.on('error',()=>{if(!exceeded)reject(fail('LCSC_NETWORK','LCSC image response interrupted'))});
+      res.on('aborted',()=>{if(!exceeded)reject(fail('LCSC_NETWORK','LCSC image response interrupted'))});
+      res.on('end',()=>{if(!exceeded)resolveImage({contentType:type,body:Buffer.concat(chunks)})});
+    });
+    req.on('socket',socket=>{
+      const verify=()=>{if(!socket.remoteAddress||!publicCatalogAllowed(socket.remoteAddress)||socket.remoteAddress.toLowerCase()!==pinned.address.toLowerCase()){req.destroy(fail('LCSC_DESTINATION_REJECTED','LCSC TLS peer address is not permitted'))}};
+      if(socket.connecting)socket.once('secureConnect',verify);else verify();
+    });
+    req.on('error',error=>{
+      if(error instanceof LcscError)reject(error);
+      else if(active.aborted)reject(fail(active.reason?.name==='TimeoutError'?'LCSC_TIMEOUT':'LCSC_CANCELLED','LCSC image request interrupted',active.reason?.name==='TimeoutError'?504:499));
+      else reject(fail('LCSC_NETWORK','LCSC image request failed'));
+    });
+    req.end();
+  });
 }
 export function createLcscTransport({resolve=dnsLookup,timeoutMs=20000,maxResponseBytes=MAX_RESPONSE}={}){
   if(!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>30000||!Number.isInteger(maxResponseBytes)||maxResponseBytes<1024||maxResponseBytes>MAX_RESPONSE)throw fail('LCSC_CONFIGURATION_INVALID','LCSC transport limits are invalid',400);

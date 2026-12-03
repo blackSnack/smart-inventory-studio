@@ -1,12 +1,15 @@
 import {hasStrongPhotoIdentity,photoReviewValues,photoReviewComplete,photoReviewAfterEdit,validPhotoField} from '../../src/photo-intake';
+import {normalizeLcscParam,normalizeParameterValue} from '../../src/unit-conversion';
+import {translateLcscCatalogPath,type ParamConversionRecord} from '../../src/lcsc-param-map';
 import {PhotoResearch} from './photo-research';
-import {GatewayPhotoResearch} from './gateway-photo-research';import type {GatewayClient,LcscProduct} from './gateway-client';
+import {GatewayPhotoResearch} from './gateway-photo-research';import {lcscImageSrc,type GatewayClient,type LcscProduct} from './gateway-client';
 import type {EnrichmentProvider} from '../../src/ai-enrichment-provider';import type {GatewayConfig} from './receiving-page';
 import {useState} from 'react';import {Button,Panel} from './ui';import type {PhotoDraft} from '../../src/ai-provider';import {parseDraft} from '../../src/ai-provider';import type {Catalog} from '../../src/catalog';
 const fields=[['name','元件名称'],['manufacturer','制造商'],['mpn','MPN'],['supplier','供应商'],['sku','SKU'],['datasheetUrl','Datasheet 链接'],['imageUrl','产品图片链接']] as const;
-export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导出审核草稿',compact=false,identityRequired=false,photoReview=false,gateway,managedResearch,gatewayClient,lcscConfigured=false,conflicts=[],quantity=null,lcscProduct=null,ocrNote='',autoMatched=false,onQuantityChange,onLcscApplied}:{draft:PhotoDraft;catalog:Catalog;onChange:(d:PhotoDraft)=>void;onApproved?:(d:PhotoDraft)=>void;actionLabel?:string;compact?:boolean;identityRequired?:boolean;photoReview?:boolean;gateway?:GatewayConfig;managedResearch?:EnrichmentProvider;gatewayClient?:GatewayClient;lcscConfigured?:boolean;conflicts?:string[];quantity?:number|null;lcscProduct?:LcscProduct|null;ocrNote?:string;autoMatched?:boolean;onQuantityChange?:(qty:number)=>void;onLcscApplied?:(product:LcscProduct)=>void}){
+export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导出审核草稿',compact=false,identityRequired=false,photoReview=false,gateway,managedResearch,gatewayClient,lcscConfigured=false,conflicts=[],quantity=null,lcscProduct=null,lcscMode='exact',paramConversions={},ocrNote='',autoMatched=false,onQuantityChange,onLcscApplied}:{draft:PhotoDraft;catalog:Catalog;onChange:(d:PhotoDraft)=>void;onApproved?:(d:PhotoDraft)=>void;actionLabel?:string;compact?:boolean;identityRequired?:boolean;photoReview?:boolean;gateway?:GatewayConfig;managedResearch?:EnrichmentProvider;gatewayClient?:GatewayClient;lcscConfigured?:boolean;conflicts?:string[];quantity?:number|null;lcscProduct?:LcscProduct|null;lcscMode?:'exact'|'reference';paramConversions?:Record<string,ParamConversionRecord>;ocrNote?:string;autoMatched?:boolean;onQuantityChange?:(qty:number)=>void;onLcscApplied?:(product:LcscProduct)=>void}){
  const [approved,setApproved]=useState(false),[error,setError]=useState(''),[confirmed,setConfirmed]=useState<Record<string,string>>({}),[researchPending,setResearchPending]=useState(false),[conflictReviewed,setConflictReviewed]=useState(false);
  const [showEditor,setShowEditor]=useState(!lcscProduct);
+ const [imgFailed,setImgFailed]=useState(false);
  const [qtyText,setQtyText]=useState(String(quantity&&quantity>0?quantity:1));
  const parsedQty=Number(qtyText);const validQty=Number.isSafeInteger(parsedQty)&&parsedQty>0?parsedQty:null;
  const conflictsResolved=!conflicts.length||conflictReviewed;
@@ -30,33 +33,57 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
   }catch(e){setError(e instanceof Error?e.message:'草稿无效')}
  }
  const renderField=([k,label]:typeof fields[number])=><div key={k} className="flex items-end gap-2 min-w-0"><label className="block text-sm flex-1 min-w-0">{label}<input value={draft[k]??''} placeholder="未知 / 未填写" onChange={e=>edit({...draft,[k]:nullable(e.target.value)})}/></label>{reviewMark(k,label)}</div>;
- const renderParam=(k:string)=><div key={k} className="space-y-1"><div className="flex items-end gap-2 min-w-0"><label className="block text-sm flex-1 min-w-0">{catalog.fieldDefinitions[k].labelZh}{catalog.fieldDefinitions[k].unit?' · '+catalog.fieldDefinitions[k].unit:''}<input value={draft.parameters[k]??''} placeholder="未知" onChange={e=>edit({...draft,parameters:{...draft.parameters,[k]:nullable(e.target.value)}})}/></label>{reviewMark('parameter:'+k,catalog.fieldDefinitions[k].labelZh)}</div>{draft.fieldEvidence?.[k]?.map((e,i)=><a key={i} className="block text-sm underline break-all" href={e.url} target="_blank" rel="noopener noreferrer">{e.locator} · {new URL(e.url).hostname}</a>)}</div>;
+ const renderParam=(k:string)=>{
+  const def=catalog.fieldDefinitions[k],cur=draft.parameters[k]??'',conv=paramConversions[k],live=cur.trim()?normalizeParameterValue(cur,def.unit,k):null;
+  const canConvert=!!live&&live.converted&&live.value!==cur.trim();
+  return <div key={k} className="space-y-1"><div className="flex items-end gap-2 min-w-0"><label className="block text-sm flex-1 min-w-0">{def.labelZh}{def.unit?' · '+def.unit:''}<input value={cur} placeholder="未知" onChange={e=>edit({...draft,parameters:{...draft.parameters,[k]:nullable(e.target.value)}})}/></label>{reviewMark('parameter:'+k,def.labelZh)}</div>{canConvert&&<button type="button" className="text-xs underline text-primary text-left" onClick={()=>edit({...draft,parameters:{...draft.parameters,[k]:live.value}})}>换算为系统单位：{live.value}（{live.note}）</button>}{!canConvert&&conv&&<span className="block text-xs text-muted">{conv.note}</span>}{draft.fieldEvidence?.[k]?.map((e,i)=><a key={i} className="block text-sm underline break-all" href={e.url} target="_blank" rel="noopener noreferrer">{e.locator} · {new URL(e.url).hostname}</a>)}</div>;
+ };
  const essential=category?.identityPolicy.fields??[],others=category?.parameters.filter(k=>!essential.includes(k))??[];
  const sources=<><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{fields.filter(([k])=>k!=='name').map(renderField)}</div><div className="flex items-end gap-2"><label className="block text-sm flex-1 min-w-0">来源链接（每行一个）<textarea className="w-full border border-line rounded-lg bg-paper p-2" value={draft.sourceUrls.join('\n')} onChange={e=>edit({...draft,sourceUrls:e.target.value.split('\n')})}/></label>{reviewMark('sourceUrls','来源链接')}</div>{[...draft.sourceUrls,draft.datasheetUrl,draft.imageUrl].filter((v):v is string=>!!v&&v.startsWith('https://')).map((v,i)=><a key={i} href={v} target="_blank" rel="noopener noreferrer" className="block text-xs break-all underline text-primary">{v}</a>)}</>;
  const categoryLabel=(category as (typeof category & {labelZh?:string})|undefined)?.labelZh??lcscProduct?.catalogName??'未归类';
- const cardSpecs=[
-  ...(draft.parameters.package?[['封装',draft.parameters.package]]:[]),
-  ...Object.entries(draft.parameters).filter(([k,v])=>k!=='package'&&!!v).map(([k,v]):[string,string]=>[catalog.fieldDefinitions[k]?.labelZh??k,String(v)]),
-  ...(lcscProduct?.parameters??[]).filter(p=>!/封装|package/i.test(p.name)).slice(0,8).map((p):[string,string]=>[p.name,p.value])
- ];
+ const cnCategoryPath=lcscProduct?(translateLcscCatalogPath(lcscProduct.parentCatalogs??[],lcscProduct.catalogName)??categoryLabel):categoryLabel;
+ const seenSpecLabels=new Set<string>();
+ const specAliases:Record<string,string[]>={resistance:['阻值'],tolerance:['精度','容差'],rated_power:['功率','额定功率'],rated_voltage:['最大工作电压','额定电压'],resistor_type:['电阻类型'],tcr:['温度系数','电阻温度系数'],operating_temperature:['工作温度','工作结温','工作结温范围']};
+ const cardSpecs:Array<[string,string,string|null]>=[];
+ if(draft.parameters.package){seenSpecLabels.add('封装');cardSpecs.push(['封装',draft.parameters.package,null])}
+ for(const [k,v] of Object.entries(draft.parameters)){
+  if(k==='package'||!v)continue;
+  const label=catalog.fieldDefinitions[k]?.labelZh??k;
+  seenSpecLabels.add(label);
+  for(const alias of specAliases[k]??[])seenSpecLabels.add(alias);
+  cardSpecs.push([label,String(v),paramConversions[k]?.note??null]);
+ }
+ if(lcscMode==='exact'&&lcscProduct?.parameters){
+  for(const p of lcscProduct.parameters){
+   if(/封装|package/i.test(p.name)||seenSpecLabels.has(p.name))continue;
+   seenSpecLabels.add(p.name);
+   const n=normalizeLcscParam(p.name,p.value);
+   cardSpecs.push([p.name,n.value,n.converted?n.note:null]);
+   if(cardSpecs.length>=12)break;
+  }
+ }
+ const cardImage=lcscImageSrc(lcscMode==='exact'?draft.imageUrl:lcscProduct?.imageUrl);
+ const chinaProductUrl=lcscProduct?(lcscProduct.cnProductUrl??(lcscProduct.productUrl?.includes('szlcsc.com')?lcscProduct.productUrl:'https://so.szlcsc.com/global.html?k='+encodeURIComponent(lcscProduct.productNumber))):null;
 
  return <Panel className="space-y-4">
   {photoReview&&lcscProduct&&<section className="studio-surface space-y-3" aria-label="商品参数卡">
    <div className="flex items-start gap-3">
-    {draft.imageUrl&&<img src={draft.imageUrl} alt={draft.mpn||draft.name||'元件图片'} className="w-16 h-16 shrink-0 rounded-lg border border-line object-contain bg-paper p-1"/>}
+    {cardImage&&!imgFailed&&<img src={cardImage} alt={draft.name||draft.mpn||'元件图片'} className="w-16 h-16 shrink-0 rounded-lg border border-line object-contain bg-paper p-1" onError={()=>setImgFailed(true)}/>}
     <div className="min-w-0 flex-1 space-y-1">
      <div className="flex flex-wrap items-center gap-2">
-      <h3 className="font-semibold break-all">{draft.mpn||draft.name||'未命名元件'}</h3>
+      <h3 className="font-semibold break-all">{lcscMode==='reference'?(draft.name||'未命名元件'):(draft.mpn||draft.name||'未命名元件')}</h3>
       {quantity!==null&&<span className="text-xs px-2 py-0.5 rounded bg-sage font-medium">{quantity} 件</span>}
-      {draft.sku&&<span className="text-xs px-2 py-0.5 rounded bg-canvas border border-line">{draft.supplier||'LCSC'} {draft.sku}</span>}
+      {lcscMode==='reference'?<span className="text-xs px-2 py-0.5 rounded bg-sage border border-line">立创类目模板参考（非实物型号）</span>:draft.sku&&<span className="text-xs px-2 py-0.5 rounded bg-canvas border border-line">{draft.supplier||'LCSC'} {draft.sku}</span>}
      </div>
-     <p className="text-sm text-muted break-words">{[draft.name&&draft.name!==draft.mpn?draft.name:null,draft.manufacturer,categoryLabel].filter(Boolean).join(' · ')}</p>
+     <p className="text-sm text-muted break-words">{[lcscMode==='exact'&&draft.name&&draft.name!==draft.mpn?draft.name:null,draft.manufacturer,cnCategoryPath].filter(Boolean).join(' · ')}</p>
+     {draft.description&&<p className="text-xs text-muted break-words">描述：{draft.description}</p>}
      {ocrNote&&<p className="text-xs text-muted">{ocrNote}</p>}
     </div>
    </div>
    {cardSpecs.length>0&&<dl className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-line text-sm">
-    {cardSpecs.map(([k,v])=><div key={k} className="min-w-0"><dt className="text-xs text-muted truncate">{k}</dt><dd className="font-medium break-words">{v}</dd></div>)}
+    {cardSpecs.map(([k,v,note])=><div key={k} className="min-w-0"><dt className="text-xs text-muted truncate">{k}</dt><dd className="font-medium break-words">{v}{note&&<span className="block text-[11px] font-normal text-muted">{note}</span>}</dd></div>)}
    </dl>}
+   {lcscMode==='reference'&&lcscProduct.parameters&&lcscProduct.parameters.length>0&&<p className="text-xs text-muted pt-1 border-t border-line">立创同类目参数模板（{cnCategoryPath}）：{lcscProduct.parameters.map(p=>p.name).join(' · ')}</p>}
    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
     <div className="flex flex-wrap items-center gap-2">
      <label className="flex items-center gap-2 text-sm font-medium">
@@ -68,7 +95,7 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
     </div>
     <div className="flex flex-wrap gap-3 text-sm">
      {draft.datasheetUrl&&<a href={draft.datasheetUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">查看 Datasheet</a>}
-     {lcscProduct.productUrl&&<a href={lcscProduct.productUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">立创商品页</a>}
+     {chinaProductUrl&&<a href={chinaProductUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">立创中国站商品页 (szlcsc.com)</a>}
     </div>
    </div>
    {!showEditor&&<>
@@ -83,7 +110,7 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
   {showEditor&&<>
    <div className="flex items-center justify-between gap-2">{!compact&&<h3 className="font-semibold">元件资料审核</h3>}{photoReview&&lcscProduct&&<Button variant="ghost" size="sm" onClick={()=>setShowEditor(false)}>收起表单 · 返回参数卡</Button>}</div>
    <div className="studio-surface space-y-3"><h3>基本信息</h3><div className="flex items-end gap-2"><label className="block text-sm flex-1 min-w-0">元件分类<select aria-label="元件分类" value={draft.category??''} onChange={e=>edit({...draft,category:nullable(e.target.value)})}><option value="">选择分类</option>{catalog.categories.map(c=><option key={c.key} value={c.key}>{(c as typeof c & {labelZh?:string}).labelZh??c.key}</option>)}</select></label>{reviewMark('category','元件分类')}</div>
-   {renderField(fields[0])}</div>
+   {renderField(fields[0])}<label className="block text-sm">规格描述<input value={draft.description??''} placeholder="商品描述 / 包装附加说明（不放入名称）" onChange={e=>edit({...draft,description:nullable(e.target.value)})}/></label></div>
    {category&&<section className="studio-surface space-y-4"><div className="flex items-center justify-between gap-2"><h3>{compact?'关键技术参数':'技术参数'}</h3><span className="text-xs text-muted">{(compact?essential:category.parameters).filter(k=>!!draft.parameters[k]).length} / {(compact?essential:category.parameters).length} 已填</span></div><div className="studio-parameter-grid">{(compact?essential:category.parameters).map(renderParam)}</div>{compact&&others.length>0&&(photoReview?<div className="space-y-2">{others.map(renderParam)}</div>:<details className="space-y-2"><summary className="cursor-pointer min-h-11 flex items-center text-sm">其他技术参数（{others.filter(k=>!!draft.parameters[k]).length}/{others.length} 已填）</summary>{others.map(renderParam)}</details>)}</section>}
    {compact&&!photoReview?<details className="studio-surface space-y-4" open={identityRequired||undefined}><summary className="cursor-pointer min-h-11 flex items-center text-sm font-medium">型号、供应商及资料来源</summary>{sources}</details>:sources}
    {extra.length>0&&<div className="space-y-2"><p className="text-warn text-sm">未映射字段（需处理，不自动丢弃）</p>{extra.map(k=><div key={k} className="flex items-center justify-between gap-2"><span className="text-sm">{k}：{draft.parameters[k]??'未知'}</span><Button variant="ghost" onClick={()=>{const parameters={...draft.parameters};delete parameters[k];edit({...draft,parameters})}}>移除</Button></div>)}</div>}
