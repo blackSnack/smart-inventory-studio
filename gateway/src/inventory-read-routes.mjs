@@ -7,10 +7,20 @@ import {InvenTreeMetadataReadAdapter} from '../../dist/inventree-metadata-read.j
 import {nativeApiVersion} from '../../dist/native-api-version.js';
 import {probeSchema} from '../../dist/provider-schema.js';
 
-const MAX_REQUESTS=32,MAX_LIMIT=100;
+const MAX_REQUESTS=32,MAX_LIMIT=100,CACHE_TTL_MS=5*60*1000,MAX_SCHEMA_CACHE=16;
 const root='/api/v1/';
 const known=/^\/api\/v1\/(?:capabilities|parts(?:\/[1-9]\d{0,17})?|enrichment-baseline\/[1-9]\d{0,17}|categories|parameters|locations|stock|search|metadata)$/;
 const routePrefix=/^\/api\/v1\/(?:parts)(?:\/|$)/;
+export function createInventoryReadCache(){
+  return {schemas:new Map(),inFlightSchemas:new Map()};
+}
+function pruneMap(map,max){
+  while(map.size>max){
+    const oldest=map.keys().next().value;
+    if(oldest===undefined)break;
+    map.delete(oldest);
+  }
+}
 export class InventoryReadError extends Error{
   constructor(status,code,message){super(message);this.status=status;this.code=code}
 }
@@ -85,7 +95,7 @@ const declarations=[
 /** Read-only DTO route dispatch. Authentication and the real transport factory are wired at
  * the server boundary after #171; this function is exercised with synthetic transport only.
  */
-export async function readInventoryRoute({path,searchParams,baseUrl,transport,signal,includeVersion=false}){
+export async function readInventoryRoute({path,searchParams,baseUrl,transport,signal,includeVersion=false,readCache,connectionKey}){
   if(!isInventoryReadPath(path))return null;
   if(!known.test(path))throw invalid();
   const operation=path.slice(root.length);
@@ -103,7 +113,42 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
 
   const deadline=AbortSignal.timeout(20000),active=signal?AbortSignal.any([signal,deadline]):deadline;
   const bridge=adapterBridge(baseUrl,transport,active);
-  const request=bridge.fetchAdapter;
+  const baseFetch=bridge.fetchAdapter;
+  const cacheScope=connectionKey??bridge.base;
+  let versionCacheKey=null,localInFlightSchema=null;
+  const schemaUrl=new URL('api/schema/',bridge.base);schemaUrl.searchParams.set('format','json');
+  const readFreshSchema=()=>{
+    const inFlightMap=readCache?.inFlightSchemas;
+    if(inFlightMap&&versionCacheKey&&inFlightMap.has(versionCacheKey))return inFlightMap.get(versionCacheKey);
+    if(!localInFlightSchema){
+      localInFlightSchema=baseFetch(schemaUrl,{method:'GET'}).then(async response=>{
+        const text=await response.text();
+        if(readCache&&versionCacheKey){
+          readCache.schemas.set(versionCacheKey,{text,expiresAt:Date.now()+CACHE_TTL_MS});
+          pruneMap(readCache.schemas,MAX_SCHEMA_CACHE);
+        }
+        return text;
+      }).catch(err=>{
+        if(readCache&&versionCacheKey)readCache.schemas.delete(versionCacheKey);
+        throw err;
+      }).finally(()=>{
+        if(inFlightMap&&versionCacheKey&&inFlightMap.get(versionCacheKey)===localInFlightSchema)inFlightMap.delete(versionCacheKey);
+        localInFlightSchema=null;
+      });
+      if(inFlightMap&&versionCacheKey)inFlightMap.set(versionCacheKey,localInFlightSchema);
+    }
+    return localInFlightSchema;
+  };
+  const forceFreshSchema=includeVersion;
+  const request=async(input,init={})=>{
+    const u=new URL(input instanceof URL?input.href:input);
+    if(u.pathname===schemaUrl.pathname&&u.searchParams.get('format')==='json'&&(init.method??'GET')==='GET'){
+      const cached=!forceFreshSchema&&readCache&&versionCacheKey?readCache.schemas.get(versionCacheKey):null;
+      const text=cached&&cached.expiresAt>Date.now()?cached.text:await readFreshSchema();
+      return new Response(text,{status:200,headers:{'content-type':'application/json'}});
+    }
+    return baseFetch(input,init);
+  };
   // Adapters require a nonempty token for their internal request contract. The real credential
   // is never placed in adapter headers; the server transport injects it itself.
   const token='server-owned';
@@ -111,6 +156,7 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
     const versionResponse=await request(new URL('api/',bridge.base),{method:'GET'});
     let raw;try{raw=await versionResponse.json()}catch{throw fail()}
     let version;try{version=nativeApiVersion(raw)}catch{throw unsupported()}
+    versionCacheKey=cacheScope+'\0'+String(version)+'\0'+String(raw?.version??'');
     const schema=await probeSchema(bridge.base,token,declarations,request);
     const declared=key=>schema.operations.some(o=>o.key===key&&o.declared);
     const legacy=version===232;
@@ -155,7 +201,7 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
       else {
         const stock=await InvenTreeLocationStockReader.open(bridge.base,token,request);
         const readback=await stock.getLocationStock(query.locationId);
-        result={...paginate(readback.items,paged),locationId:readback.locationId,hasPositiveQuantity:readback.hasPositiveQuantity};
+        result={locationId:readback.locationId,hasPositiveQuantity:readback.hasPositiveQuantity,...paginate(readback.items,paged)};
       }
     }else if(operation==='metadata'){
       if(!caps.metadata)throw unsupported();
@@ -175,7 +221,7 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
   }
 }
 
-export async function handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId}){
+export async function handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId,readCache}){
   if(!isInventoryReadPath(url.pathname))return false;
   const controller=new AbortController();
   const close=()=>{if(!res.writableEnded)controller.abort()};
@@ -187,7 +233,8 @@ export async function handleInventoryReadRequest(req,res,{url,store,requireSessi
     const connection=store.connection('inventree');
     if(!connection)throw new InventoryReadError(503,'UPSTREAM_NOT_CONFIGURED','Inventory connection is not configured');
     const transport=createUpstreamClient('inventree',connection);
-    const result=await readInventoryRoute({path:url.pathname,searchParams:url.searchParams,baseUrl:connection.baseUrl,transport,signal:controller.signal});
+    const connectionKey=connection.baseUrl+'\0'+String(connection.updatedAt??0);
+    const result=await readInventoryRoute({path:url.pathname,searchParams:url.searchParams,baseUrl:connection.baseUrl,transport,signal:controller.signal,readCache,connectionKey});
     if(!res.destroyed)send(res,200,result);
   }catch(error){
     const mapped=error instanceof InventoryReadError?error:error?.code==='AUTH_REQUIRED'?new InventoryReadError(401,'AUTH_REQUIRED','Administrator authentication required'):new InventoryReadError(502,'UPSTREAM_UNAVAILABLE','Inventory service is unavailable');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLcscProvider,createLcscTransport,lcscSignature,LcscError} from '../src/lcsc-provider.mjs';
+import {createLcscProvider,createLcscTransport,createLcscPublicProvider,createLcscPublicTransport,fetchLcscImage,lcscSignature,LcscError} from '../src/lcsc-provider.mjs';
+import {handleLcscRequest} from '../src/lcsc-routes.mjs';
 
 const connection={baseUrl:'https://ips.lcsc.com/rest/wmsc2agent/',apiKey:'synthetic-lcsc-key',apiSecret:'synthetic-lcsc-secret'};
 const envelope=result=>({success:true,code:200,message:'',result});
@@ -101,4 +102,75 @@ test('fixed-host LCSC DNS resolution is included in timeout and cancellation',as
   const pending=stalled('search/product',{keyword:'fixture'},controller.signal);
   controller.abort();
   await assert.rejects(pending,e=>e.code==='LCSC_CANCELLED'&&e.status===499);
+});
+
+test('public keyless LCSC provider searches C-codes, exact matches, detail redirects and rejects private DNS',async()=>{
+  const seen=[];
+  const row={productCode:'C38808',productModel:'25121WJ0221T4E',brandNameEn:'UNI-ROYAL',encapStandard:'2512',productIntroEn:'220Ω 1W Resistor',pdfUrl:'https://datasheet.lcsc.com/fixture.pdf',productImageUrlBig:'https://assets.lcsc.com/fixture.jpg'};
+  const p=createLcscPublicProvider({transport:async(path,init)=>{
+    seen.push({path,method:init.method,query:init.query,body:init.body});
+    if(path==='product/detail')return {ok:true,status:200,json:async()=>({code:200,ok:true,result:row})};
+    const kw=JSON.parse(init.body).keyword;
+    if(kw==='TIP1')return {ok:true,status:200,json:async()=>({code:200,ok:true,result:{isToDetail:true,tipProductDetailUrlVO:{productCode:'C38808'}}})};
+    if(kw==='EMPTY')return {ok:true,status:200,json:async()=>({code:200,ok:true,result:{exactMatchResult:null,productSearchResultVO:null}})};
+    return {ok:true,status:200,json:async()=>({code:200,ok:true,result:{exactMatchResult:[row]}})};
+  }});
+  const byCode=await p.search('c38808');
+  assert.equal(byCode.length,1);assert.equal(byCode[0].productNumber,'C38808');assert.equal(byCode[0].mpn,'25121WJ0221T4E');
+  const byMpn=await p.search('25121WJ0221T4E');
+  assert.equal(byMpn[0].package,'2512');
+  const byTip=await p.search('TIP1');
+  assert.equal(byTip[0].productNumber,'C38808');
+  assert.deepEqual(await p.search('EMPTY'),[]);
+  assert.deepEqual(await p.test(),{provider:'lcsc',verified:'lcsc-public',writeEnabled:false});
+  for(const blocked of ['127.0.0.1','169.254.169.254','192.168.1.1']){
+    const pubTransport=createLcscPublicTransport({resolve:async()=>[{address:blocked,family:4}]});
+    await assert.rejects(pubTransport('product/detail',{method:'GET',query:{productCode:'C38808'}}),e=>e.code==='LCSC_DESTINATION_REJECTED');
+  }
+  const pubTransport=createLcscPublicTransport({resolve:async()=>[{address:'198.18.1.1',family:4}]});
+  await assert.rejects(pubTransport('unexpected',{method:'GET'}),e=>e.code==='LCSC_PATH_REJECTED');
+});
+
+test('public LCSC normalizer prioritizes item.szlcsc.com via productId and keeps Chinese paramVOList',async()=>{
+  const row={
+    productId:39791,productCode:'C38808',productModel:'25121WJ0221T4E',brandNameEn:'UNI-ROYAL',
+    encapStandard:'2512',catalogName:'Chip Resistor - Surface Mount',
+    parentCatalogList:[{catalogNameEn:'Passives'},{catalogNameEn:'Resistors'}],
+    paramVOList:[
+      {paramName:'功率',paramNameEn:'Power(Watts)',paramValue:'1W',isMain:false},
+      {paramName:'电阻类型',paramNameEn:'Type',paramValue:'厚膜电阻',isMain:true},
+      {paramName:'阻值',paramNameEn:'Resistance',paramValue:'-',isMain:true}
+    ]
+  };
+  const p=createLcscPublicProvider({transport:async()=>({ok:true,status:200,json:async()=>({code:200,ok:true,result:row})})});
+  const detail=await p.product('C38808');
+  assert.equal(detail.cnProductUrl,'https://item.szlcsc.com/39791.html');
+  assert.equal(detail.productUrl,'https://item.szlcsc.com/39791.html');
+  assert.deepEqual(detail.parentCatalogs,['Passives','Resistors']);
+  assert.deepEqual(detail.parameters,[
+    {name:'电阻类型',nameEn:'Type',value:'厚膜电阻',isMain:true},
+    {name:'功率',nameEn:'Power(Watts)',value:'1W',isMain:false}
+  ]);
+});
+
+test('fetchLcscImage and /api/v1/suppliers/lcsc/image reject non-allowlisted hosts, private DNS, and unauthenticated callers',async()=>{
+  await assert.rejects(fetchLcscImage('https://evil.example/a.jpg'),e=>e.code==='LCSC_IMAGE_REJECTED'&&e.status===400);
+  await assert.rejects(fetchLcscImage('http://assets.lcsc.com/a.jpg'),e=>e.code==='LCSC_IMAGE_REJECTED'&&e.status===400);
+  await assert.rejects(fetchLcscImage('https://assets.lcsc.com/a.jpg',{resolve:async()=>[{address:'127.0.0.1',family:4}]}),e=>e.code==='LCSC_DESTINATION_REJECTED');
+
+  const store={connection:()=>null,reserveLcscRequest:()=>true};
+  const authFail=()=>{const e=new Error('Auth');e.status=401;e.code='AUTH_REQUIRED';throw e};
+  const captured=[];
+  const makeRes=()=>{const res={destroyed:false,headersSent:false,once:()=>{},off:()=>{},writeHead:(status,headers)=>{res.status=status;res.headers=headers;res.headersSent=true},end:b=>{res.body=b;captured.push(res)}};return res};
+
+  const r401=makeRes();
+  await handleLcscRequest({method:'GET',headers:{}},r401,{url:new URL('https://gw.local/api/v1/suppliers/lcsc/image?url=https%3A%2F%2Fassets.lcsc.com%2Fx.jpg'),store,requireSession:authFail,readJson:async()=>({}),send:(res,s,b)=>{res.writeHead(s,{});res.end(JSON.stringify(b))},requestId:'r1'});
+  assert.equal(r401.status,401);
+
+  const r200=makeRes();
+  await handleLcscRequest({method:'GET',headers:{}},r200,{url:new URL('https://gw.local/api/v1/suppliers/lcsc/image?url=https%3A%2F%2Fassets.lcsc.com%2Fx.jpg'),store,requireSession:()=>{},readJson:async()=>({}),send:(res,s,b)=>{res.writeHead(s,{});res.end(JSON.stringify(b))},requestId:'r2',imageFetcher:async()=>({contentType:'image/jpeg',body:Buffer.from([0xff,0xd8,0xff])})});
+  assert.equal(r200.status,200);
+  assert.equal(r200.headers['Content-Type'],'image/jpeg');
+  assert.equal(r200.headers['Cross-Origin-Resource-Policy'],'same-origin');
+  assert.deepEqual(r200.body,Buffer.from([0xff,0xd8,0xff]));
 });

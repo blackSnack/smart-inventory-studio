@@ -1,6 +1,6 @@
 // Reicon 1.2.6. Shared sizing contract; controls own accessible labels.
 import type {ComponentProps,ComponentType} from 'react';
-import {Camera as RCamera,Home as RHome,Package as RPackage,Warehouse as RWarehouse,Settings as RSettings,Keyboard as RKeyboard,ChevronRight as RChevronRight,Grid3 as RGrid3,Images as RImages,File as RFile,ArrowLeft as RArrowLeft,Plus as RPlus,X as RX,Search3 as RSearch3} from 'reicon-react';
+import {Camera as RCamera,Home as RHome,Package as RPackage,Warehouse as RWarehouse,Settings as RSettings,Keyboard as RKeyboard,ChevronRight as RChevronRight,Grid3 as RGrid3,Images as RImages,File as RFile,ArrowLeft as RArrowLeft,Plus as RPlus,X as RX,Search3 as RSearch3,Trash2 as RTrash2,Edit2 as REdit2,Refresh as RRefresh,Upload as RUpload,Sparkles as RSparkles,Maximize2 as RMaximize2,FileText as RFileText,Download as RDownload,Check as RCheck,Filter as RFilter,InfoCircle as RInfoCircle,SearchPlus as RSearchPlus} from 'reicon-react';
 type SourceProps=ComponentProps<typeof RHome>;
 type Props={className?:string};
 function icon(Icon:ComponentType<SourceProps>){return function StudioIcon({className}:Props){return <span aria-hidden="true" className={['studio-icon',className].filter(Boolean).join(' ')}><Icon aria-hidden="true" size={18} strokeWidth={1.5} weight="Outline"/></span>}}
@@ -18,3 +18,15 @@ export const ArrowLeft=icon(RArrowLeft);
 export const Plus=icon(RPlus);
 export const X=icon(RX);
 export const Search=icon(RSearch3);
+export const Trash=icon(RTrash2);
+export const Edit=icon(REdit2);
+export const Refresh=icon(RRefresh);
+export const Upload=icon(RUpload);
+export const Sparkles=icon(RSparkles);
+export const Maximize=icon(RMaximize2);
+export const FileText=icon(RFileText);
+export const Download=icon(RDownload);
+export const Check=icon(RCheck);
+export const Filter=icon(RFilter);
+export const Info=icon(RInfoCircle);
+export const ZoomIn=icon(RSearchPlus);
