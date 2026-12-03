@@ -1,14 +1,15 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button,Modal} from './ui';
 import {Check,Info} from './icons';
 import type {PhotoDraft} from '../../src/ai-provider';
 import type {Catalog} from '../../src/catalog';
 import {buildIdentityComparison,syncDraftWithSlotPart,type IdentityComparisonRow,type IdentitySyncChoice,type SlotPartOption} from '../../src/identity-sync';
 
-export function IdentityAssociationModal({open,loading,error,locationPath,draft,catalog,slotParts,canWrite=false,onClose,onConfirm}:{open:boolean;loading:boolean;error:string;locationPath:string;draft:PhotoDraft;catalog:Catalog;slotParts:SlotPartOption[];canWrite?:boolean;onClose:()=>void;onConfirm:(choice:IdentitySyncChoice,slot:SlotPartOption,syncedDraft:PhotoDraft,diffRows:IdentityComparisonRow[])=>void}){
+export function IdentityAssociationModal({open,loading,error,locationPath,draft,catalog,slotParts,onClose,onConfirm}:{open:boolean;loading:boolean;error:string;locationPath:string;draft:PhotoDraft;catalog:Catalog;slotParts:SlotPartOption[];onClose:()=>void;onConfirm:(choice:IdentitySyncChoice,slot:SlotPartOption,syncedDraft:PhotoDraft,diffRows:IdentityComparisonRow[])=>void}){
  const [selectedPartId,setSelectedPartId]=useState('');
  const [choice,setChoice]=useState<IdentitySyncChoice>('incoming');
  const [infoOpen,setInfoOpen]=useState(false);
+ const infoRef=useRef<HTMLDivElement>(null);
 
  useEffect(()=>{
   if(!open)return;
@@ -18,16 +19,18 @@ export function IdentityAssociationModal({open,loading,error,locationPath,draft,
   setInfoOpen(false);
  },[open,slotParts,draft.mpn,draft.sku,draft.name]);
 
+ useEffect(()=>{
+  if(!infoOpen)return;
+  const onDown=(e:MouseEvent)=>{if(infoRef.current&&!infoRef.current.contains(e.target as Node))setInfoOpen(false)};
+  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setInfoOpen(false)};
+  document.addEventListener('mousedown',onDown);
+  document.addEventListener('keydown',onKey);
+  return()=>{document.removeEventListener('mousedown',onDown);document.removeEventListener('keydown',onKey)};
+ },[infoOpen]);
+
  const selectedSlot=slotParts.find(p=>p.record.id===selectedPartId)??slotParts[0]??null;
  const diffRows=useMemo(()=>selectedSlot?buildIdentityComparison(draft,selectedSlot.record,catalog):[],[draft,selectedSlot,catalog]);
  const diffCount=useMemo(()=>diffRows.filter(r=>r.different).length,[diffRows]);
-
- const confirmText=choice==='incoming'?'采用待入库参数并关联':'采用库位既有参数并关联';
- const syncHint=selectedSlot
-  ?(choice==='incoming'
-   ?(canWrite?`确认后将关联「${selectedSlot.record.name}」，并用待入库参数更新该既有元件（${diffCount} 处差异）`:`确认后将关联「${selectedSlot.record.name}」，并记录以待入库参数为准的更新（${diffCount} 处差异，待写入授权）`)
-   :`确认后将关联「${selectedSlot.record.name}」，并以库位既有参数更新当前入库草稿（${diffCount} 处差异）`)
-  :'';
 
  const renderRows=(side:IdentitySyncChoice)=><dl className="divide-y divide-line text-xs">
   {diffRows.map(row=>{
@@ -39,17 +42,16 @@ export function IdentityAssociationModal({open,loading,error,locationPath,draft,
   })}
  </dl>;
 
- return <Modal presentation="workspace" open={open} title="确认库位单品关联" description="对比待入库元件与库位既有元件，选择要保留的参数标准。" onClose={onClose} footer={<div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted min-w-0 flex-1">{syncHint}</span><div className="flex items-center gap-2 shrink-0"><Button variant="secondary" onClick={onClose}>取消</Button><Button disabled={loading||!!error||!selectedSlot} onClick={()=>{if(selectedSlot)onConfirm(choice,selectedSlot,syncDraftWithSlotPart(draft,selectedSlot.record,choice,catalog),diffRows)}}><Check/>{confirmText}</Button></div></div>}>
+ return <Modal presentation="workspace" open={open} title="确认库位单品关联" description="对比待入库元件与库位既有元件，选择要保留的参数标准。" onClose={onClose} footer={<div className="flex items-center justify-end gap-2"><Button variant="secondary" onClick={onClose}>取消</Button><Button disabled={loading||!!error||!selectedSlot} onClick={()=>{if(selectedSlot)onConfirm(choice,selectedSlot,syncDraftWithSlotPart(draft,selectedSlot.record,choice,catalog),diffRows)}}><Check/>确认关联</Button></div>}>
   <div className="space-y-3">
-   <div className="flex flex-wrap items-center justify-between gap-2">
+   <div ref={infoRef} className="relative flex flex-wrap items-center justify-between gap-2">
     <div className="flex items-center gap-1.5 min-w-0">
      <span className="text-sm font-medium truncate">库位：{locationPath}</span>
-     <button type="button" aria-label="查看库位单品规则说明" aria-expanded={infoOpen} className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted hover:bg-sage hover:text-ink" onClick={()=>setInfoOpen(v=>!v)}><Info/></button>
+     <button type="button" aria-label="查看库位单品规则说明" aria-expanded={infoOpen} className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted hover:bg-sage hover:text-ink shrink-0" onClick={()=>setInfoOpen(v=>!v)}><Info/></button>
     </div>
+    {infoOpen&&<div role="tooltip" className="studio-tooltip">一个格子仅允许存放同一种元件。选中「待入库元件」将把既有元件同步为此参数；选中「库位既有元件」将用既有参数覆盖当前草稿；若非同一元件请点取消并改选空闲格。</div>}
     {!loading&&!error&&selectedSlot&&<span className={diffCount>0?'text-xs font-medium text-danger':'text-xs text-success'}>{diffCount>0?`发现 ${diffCount} 处参数差异（已标红）`:'两边参数完全一致'}</span>}
    </div>
-
-   {infoOpen&&<p role="note" className="text-xs text-muted bg-sage rounded-lg px-3 py-2 border border-line">一个格子仅允许存放同一种元件。请选中下方任一卡片作为最终保留标准：选「待入库元件」将同步修正既有元件参数；选「库位既有元件」将把当前草稿替换为既有参数；若非同一元件请点取消并改选空闲格。</p>}
 
    {loading&&<p role="status" className="text-sm text-muted py-4">正在读取该库位既有元件资料与参数…</p>}
    {error&&<p role="alert" className="text-sm text-warn">{error}</p>}

@@ -236,3 +236,5 @@ textarea.studio-csv-editor{min-height:160px;height:160px;font-size:16px;line-hei
 .studio-disclosure-trigger{background:var(--color-sage);border:1px solid var(--color-line)}
 .studio-cancel-progress{border-color:var(--color-primary)!important;background:#edf4ef!important;color:var(--color-ink)!important}
 @media(hover:hover){.studio-cancel-progress:hover{border-color:var(--color-danger)!important;background:#fceceb!important;color:var(--color-danger)!important}}
+.studio-tooltip{position:absolute;top:calc(100% + 8px);left:0;z-index:50;width:min(360px,100%);padding:10px 12px;border-radius:10px;background:var(--color-ink);color:#fff;font-size:12px;line-height:1.5;box-shadow:0 8px 20px rgb(24 24 27 / .18)}
+.studio-tooltip::before{content:'';position:absolute;top:-5px;left:24px;width:10px;height:10px;background:var(--color-ink);transform:rotate(45deg);border-radius:2px 0 0 0}
