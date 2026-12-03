@@ -4,12 +4,13 @@ import {translateLcscCatalogPath,type ParamConversionRecord} from '../../src/lcs
 import {PhotoResearch} from './photo-research';
 import {GatewayPhotoResearch} from './gateway-photo-research';import {lcscImageSrc,type GatewayClient,type LcscProduct} from './gateway-client';
 import type {EnrichmentProvider} from '../../src/ai-enrichment-provider';import type {GatewayConfig} from './receiving-page';
-import {useState} from 'react';import {Button,Panel} from './ui';import type {PhotoDraft} from '../../src/ai-provider';import {parseDraft} from '../../src/ai-provider';import type {Catalog} from '../../src/catalog';
+import {useState} from 'react';import {Button,Panel} from './ui';import {Edit,Refresh,FileText,Maximize} from './icons';import {ImageLightbox} from './photo-picker';import type {PhotoDraft} from '../../src/ai-provider';import {parseDraft} from '../../src/ai-provider';import type {Catalog} from '../../src/catalog';
 const fields=[['name','元件名称'],['manufacturer','制造商'],['mpn','MPN'],['supplier','供应商'],['sku','SKU'],['datasheetUrl','Datasheet 链接'],['imageUrl','产品图片链接']] as const;
-export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导出审核草稿',compact=false,identityRequired=false,photoReview=false,gateway,managedResearch,gatewayClient,lcscConfigured=false,conflicts=[],quantity=null,lcscProduct=null,lcscMode='exact',paramConversions={},ocrNote='',autoMatched=false,onQuantityChange,onLcscApplied}:{draft:PhotoDraft;catalog:Catalog;onChange:(d:PhotoDraft)=>void;onApproved?:(d:PhotoDraft)=>void;actionLabel?:string;compact?:boolean;identityRequired?:boolean;photoReview?:boolean;gateway?:GatewayConfig;managedResearch?:EnrichmentProvider;gatewayClient?:GatewayClient;lcscConfigured?:boolean;conflicts?:string[];quantity?:number|null;lcscProduct?:LcscProduct|null;lcscMode?:'exact'|'reference';paramConversions?:Record<string,ParamConversionRecord>;ocrNote?:string;autoMatched?:boolean;onQuantityChange?:(qty:number)=>void;onLcscApplied?:(product:LcscProduct)=>void}){
+export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导出审核草稿',compact=false,identityRequired=false,photoReview=false,gateway,managedResearch,gatewayClient,lcscConfigured=false,conflicts=[],quantity=null,lcscProduct=null,lcscMode='exact',paramConversions={},autoMatched=false,onQuantityChange,onLcscApplied,onOpenEvidence}:{draft:PhotoDraft;catalog:Catalog;onChange:(d:PhotoDraft)=>void;onApproved?:(d:PhotoDraft)=>void;actionLabel?:string;compact?:boolean;identityRequired?:boolean;photoReview?:boolean;gateway?:GatewayConfig;managedResearch?:EnrichmentProvider;gatewayClient?:GatewayClient;lcscConfigured?:boolean;conflicts?:string[];quantity?:number|null;lcscProduct?:LcscProduct|null;lcscMode?:'exact'|'reference';paramConversions?:Record<string,ParamConversionRecord>;autoMatched?:boolean;onQuantityChange?:(qty:number)=>void;onLcscApplied?:(product:LcscProduct)=>void;onOpenEvidence?:()=>void}){
  const [approved,setApproved]=useState(false),[error,setError]=useState(''),[confirmed,setConfirmed]=useState<Record<string,string>>({}),[researchPending,setResearchPending]=useState(false),[conflictReviewed,setConflictReviewed]=useState(false);
  const [showEditor,setShowEditor]=useState(!lcscProduct);
  const [imgFailed,setImgFailed]=useState(false);
+ const [imgLightbox,setImgLightbox]=useState(false);
  const [qtyText,setQtyText]=useState(String(quantity&&quantity>0?quantity:1));
  const parsedQty=Number(qtyText);const validQty=Number.isSafeInteger(parsedQty)&&parsedQty>0?parsedQty:null;
  const conflictsResolved=!conflicts.length||conflictReviewed;
@@ -68,16 +69,14 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
  return <Panel className="space-y-4">
   {photoReview&&lcscProduct&&<section className="studio-surface space-y-3" aria-label="商品参数卡">
    <div className="flex items-start gap-3">
-    {cardImage&&!imgFailed&&<img src={cardImage} alt={draft.name||draft.mpn||'元件图片'} className="w-16 h-16 shrink-0 rounded-lg border border-line object-contain bg-paper p-1" onError={()=>setImgFailed(true)}/>}
+    {cardImage&&!imgFailed&&<button type="button" className="studio-photo-thumb relative w-16 h-16 shrink-0 rounded-lg border border-line bg-paper p-1 overflow-hidden" aria-label="放大查看商品图片" onClick={()=>setImgLightbox(true)}><img src={cardImage} alt={draft.name||draft.mpn||'元件图片'} className="w-full h-full object-contain" onError={()=>setImgFailed(true)}/><span aria-hidden="true" className="studio-photo-zoom-badge"><Maximize/></span></button>}
     <div className="min-w-0 flex-1 space-y-1">
      <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold break-all">{lcscMode==='reference'?(draft.name||'未命名元件'):(draft.mpn||draft.name||'未命名元件')}</h3>
-      {quantity!==null&&<span className="text-xs px-2 py-0.5 rounded bg-sage font-medium">{quantity} 件</span>}
-      {lcscMode==='reference'?<span className="text-xs px-2 py-0.5 rounded bg-sage border border-line">立创类目模板参考（非实物型号）</span>:draft.sku&&<span className="text-xs px-2 py-0.5 rounded bg-canvas border border-line">{draft.supplier||'LCSC'} {draft.sku}</span>}
+      {lcscMode==='reference'?<span className="text-xs px-2 py-0.5 rounded bg-sage border border-line">立创类目参考（非实物型号）</span>:draft.sku&&<span className="text-xs px-2 py-0.5 rounded bg-canvas border border-line">{draft.supplier||'LCSC'} {draft.sku}</span>}
      </div>
      <p className="text-sm text-muted break-words">{[lcscMode==='exact'&&draft.name&&draft.name!==draft.mpn?draft.name:null,draft.manufacturer,cnCategoryPath].filter(Boolean).join(' · ')}</p>
-     {draft.description&&<p className="text-xs text-muted break-words">描述：{draft.description}</p>}
-     {ocrNote&&<p className="text-xs text-muted">{ocrNote}</p>}
+     {draft.description&&<p className="text-xs text-muted break-words">{draft.description}</p>}
     </div>
    </div>
    {cardSpecs.length>0&&<dl className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-line text-sm">
@@ -85,26 +84,27 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
    </dl>}
    {lcscMode==='reference'&&lcscProduct.parameters&&lcscProduct.parameters.length>0&&<p className="text-xs text-muted pt-1 border-t border-line">立创同类目参数模板（{cnCategoryPath}）：{lcscProduct.parameters.map(p=>p.name).join(' · ')}</p>}
    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
-    <div className="flex flex-wrap items-center gap-2">
-     <label className="flex items-center gap-2 text-sm font-medium">
-      <span>入库数量</span>
-      <input aria-label="入库数量" type="number" inputMode="numeric" min="1" className="!w-24 !min-h-9 !py-1 !px-2 text-center tabular-nums" value={qtyText} onChange={e=>{setQtyText(e.target.value);const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>0)onQuantityChange?.(n)}}/>
-      <span className="text-xs text-muted">件</span>
-     </label>
-     {quantity!==null&&<span className="text-xs text-muted">标签：{quantity} 件</span>}
-    </div>
+    <label className="flex items-center gap-2 text-sm font-medium">
+     <span>入库数量</span>
+     <input aria-label="入库数量" type="number" inputMode="numeric" min="1" className="!w-24 !min-h-9 !py-1 !px-2 text-center tabular-nums" value={qtyText} onChange={e=>{setQtyText(e.target.value);const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>0)onQuantityChange?.(n)}}/>
+     <span className="text-xs text-muted">件</span>
+    </label>
     <div className="flex flex-wrap gap-3 text-sm">
-     {draft.datasheetUrl&&<a href={draft.datasheetUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">查看 Datasheet</a>}
-     {chinaProductUrl&&<a href={chinaProductUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">立创中国站商品页 (szlcsc.com)</a>}
+     {draft.datasheetUrl&&<a href={draft.datasheetUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">Datasheet</a>}
+     {chinaProductUrl&&<a href={chinaProductUrl} target="_blank" rel="noopener noreferrer" className="underline text-primary">立创商品页</a>}
     </div>
    </div>
    {!showEditor&&<>
     {conflicts.length>0&&<div className="space-y-2 pt-2 border-t border-line">{conflicts.map(c=><p key={c} className="text-xs text-warn">{c}</p>)}<label className="flex gap-2 items-start text-sm min-h-11"><input type="checkbox" checked={conflictReviewed} onChange={e=>setConflictReviewed(e.target.checked)}/>已核对并采用当前参数卡数据</label></div>}
     {error&&<p role="alert" className="text-warn text-sm">{error}</p>}
     <div className="flex flex-wrap items-center gap-2 pt-1">
-     {autoMatched?<><Button size="sm" variant="secondary" onClick={()=>setShowEditor(true)}>编辑资料</Button><Button size="sm" variant="ghost" disabled={researchPending||!conflictsResolved||!(draft.name?.trim()||draft.mpn?.trim())||validQty===null} onClick={confirmCard}>重新核对库存</Button></>:<><Button disabled={researchPending||!conflictsResolved||!(draft.name?.trim()||draft.mpn?.trim())||validQty===null} onClick={confirmCard}>确认并核对库存</Button><Button variant="secondary" onClick={()=>setShowEditor(true)}>编辑资料</Button></>}
+     {autoMatched
+      ?<><Button size="sm" variant="secondary" onClick={()=>setShowEditor(true)}><Edit/>编辑</Button><Button size="sm" variant="ghost" disabled={researchPending||!conflictsResolved||!(draft.name?.trim()||draft.mpn?.trim())||validQty===null} onClick={confirmCard}><Refresh/>重试</Button></>
+      :<><Button size="sm" disabled={researchPending||!conflictsResolved||!(draft.name?.trim()||draft.mpn?.trim())||validQty===null} onClick={confirmCard}>确认并核对库存</Button><Button size="sm" variant="secondary" onClick={()=>setShowEditor(true)}><Edit/>编辑</Button></>}
+     {onOpenEvidence&&<Button size="sm" variant="ghost" className="ml-auto" onClick={onOpenEvidence}><FileText/>原始数据</Button>}
     </div>
    </>}
+   {cardImage&&!imgFailed&&<ImageLightbox open={imgLightbox} src={cardImage} title={draft.mpn||draft.name||'商品图片'} alt={draft.name||draft.mpn||'商品图片'} onClose={()=>setImgLightbox(false)}/>}
   </section>}
 
   {showEditor&&<>
