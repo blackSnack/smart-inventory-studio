@@ -28,22 +28,22 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
    if(active.current!==ac||ac.signal.aborted)return;
    if(result.requiresReview!==true||result.retrievalVerified!==false||!Array.isArray(result.suggestions)||result.suggestions.some(s=>!allowed.includes(s.key)||!Array.isArray(s.evidence)||s.evidence.length))throw Error('unexpected Gateway suggestion contract');
    const found=result.suggestions.filter(s=>typeof s.value==='string'&&s.value.trim()&&!/https?:\/\//i.test(s.value));
-   setRows(found);setNotice(found.length?'以下仅为未验证参数建议；请查阅原厂资料后手动填写、确认。':'没有获得参数建议。可使用 LCSC 官方 API 独立检索商品资料。');
+   setRows(found);setNotice(found.length?'以下仅为未验证参数建议；请查阅原厂资料后手动填写、确认。':'没有获得参数建议。可使用 LCSC 检索商品资料。');
   }catch(e){if(active.current===ac&&!ac.signal.aborted)setNotice((e instanceof GatewayError&&e.code==='AI_TIMEOUT'||e instanceof Error&&e.name==='TimeoutError')?'参数建议超时，未获得结果。可重试或手动填写。':'参数建议请求失败，不能视为检索无结果。可重试或手动填写。')}
   finally{if(active.current===ac){active.current=null;setBusy(false)}}
  }
  async function searchLcsc(){
-  if(!client||!lcscConfigured||!enabled||!keyword.trim()||lcscActive.current)return;
+  if(!client||!enabled||!keyword.trim()||lcscActive.current)return;
   const ac=new AbortController();lcscActive.current=ac;setLcscBusy(true);setLcscNotice('');setProducts([]);setSelected(null);setDetail(null);
   try{
    const result=await client.searchLcsc(keyword.trim(),ac.signal);
    if(lcscActive.current!==ac||ac.signal.aborted)return;
-   setProducts(result.products);setLcscNotice(result.products.length?'已取得 LCSC 官方候选；请逐项核对型号、制造商与封装。':'LCSC 官方接口未返回匹配商品。');
-  }catch(e){if(lcscActive.current===ac&&!ac.signal.aborted)setLcscNotice(e instanceof GatewayError&&e.status===503?'LCSC 官方 API 尚未配置。请在 Gateway 设置中录入官方 API Key / Secret。':e instanceof GatewayError&&e.status===429?'已达到本地安全请求限额，请稍后重试。':'LCSC 官方检索失败；这不代表商品不存在。请检查 API 授权或稍后重试。')}
+   setProducts(result.products);setLcscNotice(result.products.length?'已取得 LCSC 候选；请逐项核对型号、制造商与封装。':'LCSC 未返回匹配商品，请尝试输入完整型号或 C 编号。');
+  }catch(e){if(lcscActive.current===ac&&!ac.signal.aborted)setLcscNotice(e instanceof GatewayError&&e.status===503?'LCSC 接口尚未配置。请在 Gateway 设置中配置或联系管理员。':e instanceof GatewayError&&e.status===429?'已达到本地安全请求限额，请稍后重试。':'LCSC 检索失败；这不代表商品不存在。请检查网络或稍后重试。')}
   finally{if(lcscActive.current===ac){lcscActive.current=null;setLcscBusy(false)}}
  }
  async function readDetails(product:LcscProduct){
-  if(!client||!lcscConfigured||lcscActive.current)return;
+  if(!client||lcscActive.current)return;
   const ac=new AbortController();lcscActive.current=ac;setLcscBusy(true);setSelected(product);setDetail(null);setLcscNotice('');
   try{
    const result=await client.lcscProduct(product.productNumber,ac.signal);
@@ -85,8 +85,8 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
  return <section className="studio-surface space-y-3" aria-label="商品资料补全">
   <h3>商品资料补全</h3>
   <div className="space-y-2">
-   <p role="status" className="text-sm">{lcscConfigured?'LCSC 官方只读 API 已配置。搜索和详情读取不会写入 InvenTree。':'LCSC 官方 API 未配置；请先在本地 Gateway 设置中录入 LCSC 官方 API Key / Secret。'}</p>
-   <div className="flex items-end gap-2"><label className="block text-sm flex-1">LCSC / MPN 料号<input aria-label="LCSC 或制造商型号" value={keyword} disabled={lcscBusy} onChange={e=>setKeyword(e.target.value)} placeholder="例如 C123456 或制造商型号"/></label><Button disabled={!client||!lcscConfigured||!enabled||lcscBusy||!keyword.trim()} onClick={()=>void searchLcsc()}>{lcscBusy?'查询中…':'搜索 LCSC'}</Button></div>
+   <p role="status" className="text-sm">{lcscConfigured?'LCSC 官方只读 API 已配置。搜索和详情读取不会写入 InvenTree。':'已启用 LCSC 免密钥公开商品检索（同 inventree-part-import 方式）。搜索和详情读取不会写入 InvenTree。'}</p>
+   <div className="flex items-end gap-2"><label className="block text-sm flex-1">LCSC / MPN 料号<input aria-label="LCSC 或制造商型号" value={keyword} disabled={lcscBusy} onChange={e=>setKeyword(e.target.value)} placeholder="例如 C123456 或制造商型号"/></label><Button disabled={!client||!enabled||lcscBusy||!keyword.trim()} onClick={()=>void searchLcsc()}>{lcscBusy?'查询中…':'搜索 LCSC'}</Button></div>
    {lcscBusy&&<Button variant="ghost" onClick={cancelLcsc}>取消 LCSC 请求</Button>}
    {products.map(product=><div key={product.productNumber} className="studio-inset space-y-1">
     <strong>{product.productNumber} · {product.mpn??'MPN 未提供'}</strong>

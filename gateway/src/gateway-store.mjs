@@ -10,7 +10,7 @@ import {normalizeUpstreamBase} from './upstream-client.mjs';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const token=()=>randomBytes(32).toString('base64url');
 const passwordMin=12;
-const sessionLifetime=8*60*60*1000;
+const sessionLifetime=90*24*60*60*1000;
 
 function same(a,b) {
   const x=Buffer.from(a),y=Buffer.from(b);
@@ -188,9 +188,9 @@ export class GatewayStore {
   refreshCsrf(sessionToken) {
     const session=this.authenticate(sessionToken);
     if(!session)return null;
-    const csrfToken=token();
-    this.db.prepare('UPDATE gateway_sessions SET csrf_hash=? WHERE token_hash=?').run(hash(csrfToken),hash(sessionToken));
-    return {csrfToken,expiresAt:session.expiresAt};
+    const csrfToken=token(),expiresAt=Date.now()+sessionLifetime;
+    this.db.prepare('UPDATE gateway_sessions SET csrf_hash=?,expires_at=? WHERE token_hash=?').run(hash(csrfToken),expiresAt,hash(sessionToken));
+    return {csrfToken,expiresAt};
   }
 
   verifyCsrf(session,csrfToken) {

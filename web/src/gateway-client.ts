@@ -30,7 +30,7 @@ export class GatewayClient{
  async setup(setupToken:string,password:string){const s=await this.request<GatewaySession>(root+'/setup','POST',{setupToken,password});this.session=s;return s}
  async logout(){await this.request(root+'/auth/logout','POST',{});this.session=null}
  connections(){return this.request<Connections>(root+'/admin/connections')}
- testConnection(provider:Provider){return this.request<{verified:'inventory-read'|'ai-text'|'lcsc-api';writeEnabled:false}>(root+'/admin/connections/'+provider+'/test','POST',{})}
+ testConnection(provider:Provider){return this.request<{verified:'inventory-read'|'ai-text'|'lcsc-api'|'lcsc-public';writeEnabled:false}>(root+'/admin/connections/'+provider+'/test','POST',{})}
  async saveConnection(provider:Provider,baseUrl:string,secret:string,model:string,allowHttp:boolean){
   const body={baseUrl,allowInsecureHttpOnPrivateNetwork:allowHttp,...(provider==='inventree'?{token:secret}:{apiKey:secret,model})};
   await this.request(root+'/admin/connections/'+provider,'PUT',body);return this.connections();

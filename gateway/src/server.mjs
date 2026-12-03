@@ -11,6 +11,7 @@ import {handleAiDraftRequest} from './ai-draft-routes.mjs';
 import {handleNativeOperationRequest} from './native-operation-routes.mjs';
 import {handleConnectionTest} from './connection-test.mjs';
 import {handleLcscRequest} from './lcsc-routes.mjs';
+import {createLcscPublicProvider} from './lcsc-provider.mjs';
 import {isPrivateOrLoopbackAddress} from './network-address.mjs';
 
 const SESSION_COOKIE='gateway_session';
@@ -83,7 +84,7 @@ function sessionCookie(req) {
 }
 
 function setSessionCookie(res,value) {
-  res.setHeader('Set-Cookie',SESSION_COOKIE+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800');
+  res.setHeader('Set-Cookie',SESSION_COOKIE+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=7776000');
 }
 
 function clearSessionCookie(res) {
@@ -146,7 +147,7 @@ function mapError(error) {
   return new HttpError(500,'INTERNAL_ERROR','Gateway request failed');
 }
 
-async function handleRequest(req,res,store,webRoot,lcscProviderFactory,readCache) {
+async function handleRequest(req,res,store,webRoot,lcscProviderFactory,publicLcscProviderFactory,readCache) {
   const requestId=randomUUID();
   try {
     const host=req.headers.host;
@@ -156,7 +157,7 @@ async function handleRequest(req,res,store,webRoot,lcscProviderFactory,readCache
     if(await handleAssociationBaseline(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
     if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}))return;
-    if(await handleLcscRequest(req,res,{url,store,requireSession,readJson,send,requestId,providerFactory:lcscProviderFactory}))return;
+    if(await handleLcscRequest(req,res,{url,store,requireSession,readJson,send,requestId,providerFactory:lcscProviderFactory,publicProviderFactory:publicLcscProviderFactory}))return;
     if(await handleConnectionTest(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await serveStatic(req,res,url,webRoot))return;
     if(url.search||url.hash)throw new HttpError(404,'NOT_FOUND','Not found');
@@ -187,6 +188,7 @@ async function handleRequest(req,res,store,webRoot,lcscProviderFactory,readCache
     if(req.method==='GET'&&path==='/api/v1/auth/session'){
       const current=sessionCookie(req),refreshed=store.refreshCsrf(current);
       if(!refreshed){send(res,200,{authenticated:false});return}
+      setSessionCookie(res,current);
       send(res,200,{authenticated:true,csrfToken:refreshed.csrfToken,expiresAt:refreshed.expiresAt});return;
     }
     if(req.method==='POST'&&path==='/api/v1/auth/logout'){
@@ -226,7 +228,7 @@ async function handleRequest(req,res,store,webRoot,lcscProviderFactory,readCache
   }
 }
 
-export async function createGateway(config,{webRoot=DEFAULT_WEB_ROOT,lcscProviderFactory}={}) {
+export async function createGateway(config,{webRoot=DEFAULT_WEB_ROOT,lcscProviderFactory,publicLcscProviderFactory}={}) {
   if (!isPrivateOrLoopbackAddress(config.host)) throw new Error('Gateway bind address must be a private or loopback IP address');
   const material = config.tls.mode === 'local-ca'
     ? await ensureLocalCertificates(config)
@@ -255,9 +257,10 @@ export async function createGateway(config,{webRoot=DEFAULT_WEB_ROOT,lcscProvide
   }
   const store=await GatewayStore.open(config.dataDir);
   const readCache=createInventoryReadCache();
+  const publicFactory=publicLcscProviderFactory!==undefined?publicLcscProviderFactory:(lcscProviderFactory?null:createLcscPublicProvider);
   let staticRoot=null;if(typeof webRoot==='string'){try{staticRoot=await realpath(resolve(webRoot))}catch{staticRoot=null}}
   const server=createServer({cert,key,minVersion:'TLSv1.2',requestTimeout:15000,headersTimeout:5000,maxHeaderSize:8192}, (req,res)=>{
-    void handleRequest(req,res,store,staticRoot,lcscProviderFactory,readCache).catch(()=>{
+    void handleRequest(req,res,store,staticRoot,lcscProviderFactory,publicFactory,readCache).catch(()=>{
       if(!res.headersSent)send(res,500,{code:'INTERNAL_ERROR',message:'Gateway request failed',requestId:randomUUID()});
       else res.destroy();
     });

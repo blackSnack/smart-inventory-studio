@@ -61,6 +61,7 @@ test('setup, login, CSRF, redacted upstream settings and logout are enforced ove
   assert.equal(setup.status,201);
   const cookie=setup.headers['set-cookie'][0].split(';')[0],firstCsrf=setup.body.csrfToken;
   assert.ok(cookie.startsWith('gateway_session='));
+  assert.match(setup.headers['set-cookie'][0],/Max-Age=7776000/);
   assert.equal((await call(port,'/api/v1/admin/connections',{ca:f.ca})).status,401);
   const before=await call(port,'/api/v1/admin/connections',{headers:{Cookie:cookie},ca:f.ca});
   assert.equal(before.status,200);
@@ -542,4 +543,26 @@ test('LCSC official search and details require Gateway HTTPS authentication and 
   assert.equal(removed.status,200);assert.equal(removed.body.connection.configured,false);
   assert.equal((await call(port,'/api/v1/suppliers/lcsc/search',{method:'POST',body:{keyword:'ABC-123'},headers,ca:f.ca})).status,503);
   assert.equal(providerCalls.length,3);
+});
+
+test('LCSC keyless public catalog fallback requires session/CSRF and works without saved credentials',async t=>{
+  const f=await fixture(t),calls=[];
+  const server=await createGateway(f.config,{publicLcscProviderFactory:()=>({
+    async search(keyword){calls.push(['search',keyword]);return [{productNumber:'C38808',name:'Thick Film Resistor',mpn:'25121WJ0221T4E',manufacturer:'UNI-ROYAL',package:'2512',description:null,productUrl:'https://www.lcsc.com/search?q=C38808&type=1',imageUrl:null,datasheetUrl:'https://datasheet.lcsc.com/fixture.pdf'}]},
+    async product(code){calls.push(['product',code]);return {productNumber:code,name:'Thick Film Resistor',mpn:'25121WJ0221T4E',manufacturer:'UNI-ROYAL',package:'2512',description:null,productUrl:'https://www.lcsc.com/search?q='+code+'&type=1',imageUrl:null,datasheetUrl:'https://datasheet.lcsc.com/fixture.pdf'}},
+    async test(){calls.push(['test']);return {provider:'lcsc',verified:'lcsc-public',writeEnabled:false}}
+  })});
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(f.directory,{recursive:true,force:true})});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,f.config.host,resolve)});
+  const port=server.address().port,origin='https://127.0.0.1:'+port;
+  assert.equal((await call(port,'/api/v1/suppliers/lcsc/search',{method:'POST',body:{keyword:'C38808'},ca:f.ca})).status,401);
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password:'synthetic-admin-password'},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  const tested=await call(port,'/api/v1/admin/connections/lcsc/test',{method:'POST',body:{},headers,ca:f.ca});
+  assert.equal(tested.status,200);assert.deepEqual(tested.body,{provider:'lcsc',verified:'lcsc-public',writeEnabled:false});
+  const searched=await call(port,'/api/v1/suppliers/lcsc/search',{method:'POST',body:{keyword:'25121WJ0221T4E'},headers,ca:f.ca});
+  assert.equal(searched.status,200);assert.equal(searched.body.products[0].productNumber,'C38808');
+  const detail=await call(port,'/api/v1/suppliers/lcsc/products/C38808',{headers:{Cookie:headers.Cookie},ca:f.ca});
+  assert.equal(detail.status,200);assert.equal(detail.body.product.package,'2512');
+  assert.equal(calls.length,3);
 });

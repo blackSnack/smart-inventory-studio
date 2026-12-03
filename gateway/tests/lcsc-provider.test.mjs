@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLcscProvider,createLcscTransport,lcscSignature,LcscError} from '../src/lcsc-provider.mjs';
+import {createLcscProvider,createLcscTransport,createLcscPublicProvider,createLcscPublicTransport,lcscSignature,LcscError} from '../src/lcsc-provider.mjs';
 
 const connection={baseUrl:'https://ips.lcsc.com/rest/wmsc2agent/',apiKey:'synthetic-lcsc-key',apiSecret:'synthetic-lcsc-secret'};
 const envelope=result=>({success:true,code:200,message:'',result});
@@ -101,4 +101,31 @@ test('fixed-host LCSC DNS resolution is included in timeout and cancellation',as
   const pending=stalled('search/product',{keyword:'fixture'},controller.signal);
   controller.abort();
   await assert.rejects(pending,e=>e.code==='LCSC_CANCELLED'&&e.status===499);
+});
+
+test('public keyless LCSC provider searches C-codes, exact matches, detail redirects and rejects private DNS',async()=>{
+  const seen=[];
+  const row={productCode:'C38808',productModel:'25121WJ0221T4E',brandNameEn:'UNI-ROYAL',encapStandard:'2512',productIntroEn:'220Ω 1W Resistor',pdfUrl:'https://datasheet.lcsc.com/fixture.pdf',productImageUrlBig:'https://assets.lcsc.com/fixture.jpg'};
+  const p=createLcscPublicProvider({transport:async(path,init)=>{
+    seen.push({path,method:init.method,query:init.query,body:init.body});
+    if(path==='product/detail')return {ok:true,status:200,json:async()=>({code:200,ok:true,result:row})};
+    const kw=JSON.parse(init.body).keyword;
+    if(kw==='TIP1')return {ok:true,status:200,json:async()=>({code:200,ok:true,result:{isToDetail:true,tipProductDetailUrlVO:{productCode:'C38808'}}})};
+    if(kw==='EMPTY')return {ok:true,status:200,json:async()=>({code:200,ok:true,result:{exactMatchResult:null,productSearchResultVO:null}})};
+    return {ok:true,status:200,json:async()=>({code:200,ok:true,result:{exactMatchResult:[row]}})};
+  }});
+  const byCode=await p.search('c38808');
+  assert.equal(byCode.length,1);assert.equal(byCode[0].productNumber,'C38808');assert.equal(byCode[0].mpn,'25121WJ0221T4E');
+  const byMpn=await p.search('25121WJ0221T4E');
+  assert.equal(byMpn[0].package,'2512');
+  const byTip=await p.search('TIP1');
+  assert.equal(byTip[0].productNumber,'C38808');
+  assert.deepEqual(await p.search('EMPTY'),[]);
+  assert.deepEqual(await p.test(),{provider:'lcsc',verified:'lcsc-public',writeEnabled:false});
+  for(const blocked of ['127.0.0.1','169.254.169.254','192.168.1.1']){
+    const pubTransport=createLcscPublicTransport({resolve:async()=>[{address:blocked,family:4}]});
+    await assert.rejects(pubTransport('product/detail',{method:'GET',query:{productCode:'C38808'}}),e=>e.code==='LCSC_DESTINATION_REJECTED');
+  }
+  const pubTransport=createLcscPublicTransport({resolve:async()=>[{address:'198.18.1.1',family:4}]});
+  await assert.rejects(pubTransport('unexpected',{method:'GET'}),e=>e.code==='LCSC_PATH_REJECTED');
 });
