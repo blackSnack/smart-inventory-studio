@@ -1,6 +1,6 @@
 import {loadProfile,saveProfile,clearProfileSecret,validServiceUrl,connectionDiagnostic} from './device-settings';
 import {gatewayInventory,gatewayPhotoExtractor,gatewayMatch,gatewayEnrichment,type ManagedGateway,type CatalogPort,type AssociationPort,type MetadataPort,type StockPort} from './gateway-ports';
-import {PhotoEvidence,recognizePhoto,type DecodeStatus} from './photo-evidence';import {lcscLabelCodes,type LabelEvidence,type PackageCandidate} from '../../src/photo-intake';import {matchPhotoInventory,type PhotoInventoryMatch} from '../../src/photo-inventory-match';
+import {PhotoEvidence,recognizePhoto,type DecodeStatus} from './photo-evidence';import {lcscLabelCodes,isLcscBinCode,isOcrNearMatch,type LabelEvidence,type PackageCandidate} from '../../src/photo-intake';import {matchPhotoInventory,type PhotoInventoryMatch} from '../../src/photo-inventory-match';
 import {GatewayNativeRunner} from './gateway-native';
 import {GatewayError,type LcscProduct} from './gateway-client';
 import {BrowserNativeWorkflow,type NativeWorkInput} from '../../src/browser-native-workflow';import {NativeAcceptanceWorkspace,enrichmentWork,type NativeEntry} from './native-acceptance-workspace';
@@ -37,7 +37,7 @@ function buildSpecSearchQuery(draft:PhotoDraft):string|null{
  if(catLabel)parts.push(catLabel);
  return parts.join(' ');
 }
-function applyLcscProduct(draft:PhotoDraft,evidence:LabelEvidence,product:LcscProduct,qrLcsc?:{sku?:string|null;mpn?:string|null}):{draft:PhotoDraft;evidence:LabelEvidence;note:string;conversions:Record<string,ParamConversionRecord>}{
+function applyLcscProduct(draft:PhotoDraft,evidence:LabelEvidence,product:LcscProduct,qrLcsc?:{sku?:string|null;mpn?:string|null},exactSkuLookup=false):{draft:PhotoDraft;evidence:LabelEvidence;note:string;conversions:Record<string,ParamConversionRecord>}{
  const nextDraft:PhotoDraft={...draft,parameters:{...draft.parameters},sourceUrls:[...draft.sourceUrls],fieldEvidence:{...(draft.fieldEvidence??{})}};
  let nextEvidence=evidence;
  const notes:string[]=[];
@@ -51,14 +51,16 @@ function applyLcscProduct(draft:PhotoDraft,evidence:LabelEvidence,product:LcscPr
   notes.push(`已结合二维码与立创编码 ${product.productNumber} 核正料号（国内站与海外站 C 编码一致）`);
  }
  const compactEq=(a:string|null|undefined,b:string|null|undefined)=>!!a&&!!b&&normText(a).replace(/[\s\-_]+/g,'')===normText(b).replace(/[\s\-_]+/g,'');
- if((qrMatchesMpn||(qrMatchesSku&&compactEq(nextDraft.mpn,product.mpn)))&&product.mpn){
+ const mpnNeedsFix=!nextDraft.mpn?.trim()||isLcscBinCode(nextDraft.mpn);
+ if(product.mpn&&(mpnNeedsFix||qrMatchesMpn||(qrMatchesSku&&compactEq(nextDraft.mpn,product.mpn))||(exactSkuLookup&&isOcrNearMatch(nextDraft.mpn,product.mpn)))){
+  const prevMpn=nextDraft.mpn;
   nextDraft.mpn=product.mpn;
   if(nextEvidence.conflicts.some(c=>c.includes('型号'))){
    nextEvidence={...nextEvidence,conflicts:nextEvidence.conflicts.filter(c=>!c.includes('型号'))};
    notes.push(`核正型号为 ${product.mpn}`);
+  }else if(prevMpn&&normText(prevMpn)!==normText(product.mpn)){
+   notes.push(`已按立创编号 ${product.productNumber} 纠偏型号为 ${product.mpn}`);
   }
- }else if(!nextDraft.mpn?.trim()&&product.mpn){
-  nextDraft.mpn=product.mpn;
  }
  if(qrLcsc&&product.mpn&&nextDraft.name&&normText(nextDraft.name)!==normText(product.mpn)&&normText(nextDraft.name).includes('bt135'))nextDraft.name=product.mpn;
  if(!nextDraft.parameters.package&&product.package)nextDraft.parameters.package=product.package;
@@ -141,7 +143,7 @@ export function LiveWorkspace({page,setPage,gateway,setGateway,onExit,managed}:{
      const resp=await managed.client.lcscProduct(code,signal);
      if(aiGen===aiGeneration.current&&resp?.product){
       fetchedProduct=resp.product;
-      const merged=applyLcscProduct(nextDraft,nextEvidence,fetchedProduct,qrLcsc);
+      const merged=applyLcscProduct(nextDraft,nextEvidence,fetchedProduct,qrLcsc,true);
       nextDraft=merged.draft;nextEvidence=merged.evidence;note=merged.note;
       conversions={...conversions,...merged.conversions};
      }

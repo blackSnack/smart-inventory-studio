@@ -37,6 +37,26 @@ export function normalizeCodes(input:readonly CodeObservation[]):CodeObservation
  const seen=new Set<string>(),out:CodeObservation[]=[];
  for(const c of input.slice(0,30)){if(typeof c.format!=='string'||typeof c.raw!=='string'||!c.raw.trim()||c.raw.length>2048)continue;const key=c.format+'\0'+c.raw;if(seen.has(key))continue;seen.add(key);out.push({format:c.format,raw:c.raw})}return out;
 }
+export function isLcscBinCode(value:string|null|undefined):boolean{
+ const s=(value??'').normalize('NFKC').trim();
+ if(!s)return false;
+ return /^\d{3,4}-[A-Z]-[A-Z]\d{2}-\d{3}$/i.test(s)||/^S[OC]\d{8,}$/i.test(s);
+}
+export function isOcrNearMatch(ocrValue:string|null|undefined,officialValue:string|null|undefined):boolean{
+ const clean=(v:string|null|undefined)=>(v??'').normalize('NFKC').toUpperCase().replace(/[\s\-_]+/g,'');
+ const a=clean(ocrValue),b=clean(officialValue);
+ if(!a||!b)return false;
+ if(a===b)return true;
+ if(a.length<5||b.length<5)return false;
+ const rows=a.length+1,cols=b.length+1,dp=new Uint16Array(rows*cols);
+ for(let i=0;i<rows;i++)dp[i*cols]=i;
+ for(let j=0;j<cols;j++)dp[j]=j;
+ for(let i=1;i<rows;i++)for(let j=1;j<cols;j++){
+  const cost=a[i-1]===b[j-1]?0:1;
+  dp[i*cols+j]=Math.min(dp[(i-1)*cols+j]+1,dp[i*cols+j-1]+1,dp[(i-1)*cols+j-1]+cost);
+ }
+ return dp[rows*cols-1]<=Math.min(2,Math.floor(Math.max(a.length,b.length)/5));
+}
 // Strict LCSC shipping-label payload parser; never evaluate code or retain order metadata.
 export type LcscLabelCode={sku:string;mpn:string;quantity:number};
 export function parseLcscLabelCode(raw:string):LcscLabelCode|null{
@@ -87,7 +107,7 @@ export function parseLabelEvidence(input:unknown,catalog:Catalog,inputCodes:read
  if(kind!=='package'||read==='unreadable'||!rawText)return reconcileLcscEvidence({bounds:kind==='package'?bounds:undefined,kind,readability:read,rawText,quantity:null,candidateCategory:kind==='bare'?candidateCategory:null,codes,conflicts,draft},codes);
  const visible=(v:unknown)=>{const s=text(v);return s&&norm(rawText).includes(norm(s))?s:null};
  for(const k of ['name','manufacturer','mpn','supplier','sku'] as const)draft[k]=visible(input[k]);
- for(const k of ['mpn','sku'] as const){const v=draft[k];if(v){const token=norm(v);const text=norm(rawText);let found=false;let at=-1;while((at=text.indexOf(token,at+1))>=0){const prev=text[at-1]??'',next=text[at+token.length]??'';if(!/[A-Za-z0-9._/-]/.test(prev)&&!/[A-Za-z0-9._/-]/.test(next)){found=true;break}}if(!found)draft[k]=null}}
+ for(const k of ['mpn','sku'] as const){const v=draft[k];if(v){const token=norm(v);const text=norm(rawText);let found=false;let at=-1;while((at=text.indexOf(token,at+1))>=0){const prev=text[at-1]??'',next=text[at+token.length]??'';if(!/[A-Za-z0-9._/-]/.test(prev)&&!/[A-Za-z0-9._/-]/.test(next)){found=true;break}}if(!found||isLcscBinCode(v))draft[k]=null}}
  // Logo inference alone is not a verified supplier. Only explicit text is prefilled.
  if(draft.supplier&&/^(LCSC|立创商城|立创电子商城)$/i.test(draft.supplier)){
   const decoded=lcscCodeCandidates(codes);
