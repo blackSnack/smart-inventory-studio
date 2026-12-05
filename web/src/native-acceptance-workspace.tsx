@@ -7,9 +7,12 @@ import {receiptDecimal} from '../../src/receipt-stock-baseline';
 import {NativeDrawerEditor} from './native-drawer-editor';
 import {CountChoice,AxisChoice,RatioPreview,type Axis} from './drawer-controls';
 import {planPhotoInheritance,type PhotoInheritanceField,type InheritanceReview} from '../../src/photo-create-inheritance';
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {NativeBatchImport} from './native-batch-import';
 import {Button,Panel,Modal,SearchField,useMediaQuery} from './ui';
+import {CabinetMatrix} from './cabinet-matrix';
+import {inferLiveCabinets} from './infer-live-cabinets';
+import {Refresh} from './icons';
 import {BrowserNativeWorkflow,browserPreparationHash,type NativeQueueItem,type NativeWorkInput,type BrowserPreparation,type BrowserWorkRecord,type BrowserApproval} from '../../src/browser-native-workflow';
 import {IndexedDbNativeWorkStore} from '../../src/indexeddb-native-workflow';
 import {GatewayNativeRunner,type NativeQueueStore} from './gateway-native';
@@ -57,11 +60,12 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
  const mergeBase=mergeItems[0],mergeCandidate=stocks.find(r=>id(r)===fMergeStock(fields));
  const [quantityReviewed,setQuantityReviewed]=useState(entry?.quantity===undefined),[companyError,setCompanyError]=useState(false),[partialIdentityConfirmed,setPartialIdentityConfirmed]=useState(false);
  const [photoFields,setPhotoFields]=useState<PhotoInheritanceField[]|null>(null),[photoReviews,setPhotoReviews]=useState<InheritanceReview[]>([]);
- const [store,setStore]=useState<NativeQueueStore|null>(null),[history,setHistory]=useState<BrowserWorkRecord[]>([]),[queue,setQueue]=useState<NativeQueueItem[]>(initialQueue??[]),[prepared,setPrepared]=useState<BrowserPreparation|null>(null),[checks,setChecks]=useState<boolean[]>([false,false,false,false]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[completed,setCompleted]=useState(0),[confirmClose,setConfirmClose]=useState(false),[ipnStatus,setIpnStatus]=useState(''),[ipnBusy,setIpnBusy]=useState(false);
- const mounted=useRef(true),running=useRef(false),autoIpnDone=useRef(false),ipnTouched=useRef(false);
+ const [store,setStore]=useState<NativeQueueStore|null>(null),[history,setHistory]=useState<BrowserWorkRecord[]>([]),[queue,setQueue]=useState<NativeQueueItem[]>(initialQueue??[]),[prepared,setPrepared]=useState<BrowserPreparation|null>(null),[checks,setChecks]=useState<boolean[]>([false,false,false,false]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[completed,setCompleted]=useState(0),[confirmClose,setConfirmClose]=useState(false),[ipnStatus,setIpnStatus]=useState(''),[ipnBusy,setIpnBusy]=useState(false),[transferSourceCabId,setTransferSourceCabId]=useState(''),[transferTargetCabId,setTransferTargetCabId]=useState(''),[showTransferSourceGrid,setShowTransferSourceGrid]=useState(false),[transferStockLoading,setTransferStockLoading]=useState(false);
+ const mounted=useRef(true),running=useRef(false),autoIpnDone=useRef(false),ipnTouched=useRef(false),transferStockGen=useRef(0),transferQtyTouched=useRef(false),transferStockIdRef=useRef(fields.stockId??'');
+ transferStockIdRef.current=fields.stockId??'';
  const pending=history.filter(x=>x.state==='reviewed'||x.state==='sent'||x.state==='unknown'||x.state==='blocked'&&x.ackBinding!==undefined);
  const f=(k:string)=>fields[k]??'';
- const set=(k:string,v:string)=>{if(k==='ipn'){ipnTouched.current=true;setIpnStatus('')}if(k==='quantity'&&entry?.quantity!==undefined)setQuantityReviewed(false);setFields(p=>({...p,[k]:v,...(k==='locationId'?{stockId:''}:{})}));if(k==='categoryId'){setPhotoFields(null);setPhotoReviews([])}if(k==='locationId')setStocks([]);if(k==='rootId'){setOldMeta(null);setLayout(null);setBindings({});setLayoutStock(null);setLayoutMoves([]);setCellId('');setPast([]);setFuture([])}setPrepared(null);setChecks([false,false,false,false]);setPartialIdentityConfirmed(false);setMessage('')};
+ const set=(k:string,v:string)=>{if(k==='ipn'){ipnTouched.current=true;setIpnStatus('')}if(k==='quantity'){if(entry?.quantity!==undefined)setQuantityReviewed(false);transferQtyTouched.current=true}if(k==='locationId')transferQtyTouched.current=false;setFields(p=>({...p,[k]:v,...(k==='locationId'?{stockId:''}:{})}));if(k==='categoryId'){setPhotoFields(null);setPhotoReviews([])}if(k==='locationId')setStocks([]);if(k==='rootId'){setOldMeta(null);setLayout(null);setBindings({});setLayoutStock(null);setLayoutMoves([]);setCellId('');setPast([]);setFuture([])}setPrepared(null);setChecks([false,false,false,false]);setPartialIdentityConfirmed(false);setMessage('')};
  async function refresh(s=store){if(!s)return;const rows=await s.list(runner.scope);if(mounted.current)setHistory(rows)}
  const needsCompanies=(k:Kind)=>(k==='part'&&!entry?.partialIdentity)||k==='company'||k==='manufacturer-part'||k==='supplier-part';
  async function loadCompanies(){
@@ -102,6 +106,28 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
  const locationById=new Map(locations.map(x=>[id(x),x]));
  const locationLabel=(r:Row)=>{const parts:string[]=[];const seen=new Set<string>();let cur:Row|undefined=r;while(cur&&!seen.has(id(cur))){seen.add(id(cur));parts.unshift(name(cur));cur=cur.parent!=null?locationById.get(String(cur.parent)):undefined}return `${parts.join(' / ')} (${id(r)})`};
  const storageLeaves=locations.filter(r=>leaf(r,locations)&&!isRetiredLocationName(name(r))),structural=locations.filter(r=>r.structural===true);
+ const inferredCabinets=useMemo(()=>inferLiveCabinets(locations.map(r=>({id:id(r),name:name(r),parentId:r.parent==null?null:String(r.parent),structural:Boolean(r.structural)}))),[locations]);
+ const loadTransferStocks=useCallback(async(locId:string)=>{
+  if(!locId)return;
+  const g=++transferStockGen.current;
+  setTransferStockLoading(true);
+  try{
+   const rows=records(await runner.listChoices('stock',locId));
+   if(!mounted.current||g!==transferStockGen.current)return;
+   setStocks(rows);
+   const prevId=transferStockIdRef.current;
+   const preferred=entry?.sourceLocationId===locId&&rows.some(r=>id(r)===entry.stockItemId)?entry.stockItemId??'':prevId&&rows.some(r=>id(r)===prevId)?prevId:rows.length===1?id(rows[0]):'';
+   const chosenRow=rows.find(r=>id(r)===preferred);
+   setFields(p=>({
+    ...p,
+    stockId:preferred,
+    ...(!transferQtyTouched.current&&chosenRow&&preferred!==prevId?{quantity:String(chosenRow.quantity),split:'false'}:{})
+   }));
+  }finally{if(mounted.current&&g===transferStockGen.current)setTransferStockLoading(false)}
+ },[runner,entry?.sourceLocationId,entry?.stockItemId]);
+ useEffect(()=>{
+  if(kind==='transfer'&&fields.locationId)void loadTransferStocks(fields.locationId).catch(()=>{});
+ },[kind,fields.locationId,loadTransferStocks]);
  const newPart=(row:{ipn:string;name:string;description:string}):NativeWorkInput=>({id:uid(),kind:'create-part',payload:{...row,categoryId:f('categoryId'),categoryName:name(categories.find(r=>id(r)===f('categoryId'))!),units:f('units')}});
  const oldCabinet=oldMeta&&f('rootId')?readCabinetMetadata(oldMeta,nativeLocationTree(locations),f('rootId')):null;
  const preserved=layout?preservedCabinetBindings(oldCabinet,layout):{};
@@ -169,7 +195,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
  const partPicker=<><SearchField label="查找真实元件" placeholder="名称 / IPN / 型号" value={query} onChange={setQuery} submitDisabled={busy||!query.trim()} onSubmit={()=>void perform(async()=>setParts(records(await runner.searchParts(query))))}/>{select('partId','元件',parts)}</>;
  const close=()=>{if(busy)return;if(prepared||queue.length||batch.length||kind==='layout'&&(layout||f('rootId'))||kind==='new-cabinet'&&!!f('name')||kind==='company'&&!!f('name')||kind==='move-category'&&!!f('categoryId')||kind==='manufacturer-part'&&!!f('mpn')||kind==='supplier-part'&&!!f('sku')||kind==='merge'&&mergeItems.length||kind==='batch-transfer'&&batchMoves.length){setConfirmClose(true);return}onClose()};
  return <main className="mx-auto max-w-[1100px] px-4 md:px-8 py-6 space-y-5 pb-28"><div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{kind==='new-cabinet'?'新建柜体':kind==='layout'&&cabinetIntent!=='bind'?({expand:'扩容柜体',edit:'编辑布局',number:'修改库位编号',settings:'柜体设置'}[cabinetIntent]):production?'真实库存业务操作':'隔离实例业务验收'}</h2><Button variant="secondary" disabled={busy} onClick={close}>返回库存</Button></div>
- <p className="text-sm text-muted">{production?'正式库存：仅执行当前已审核并明确授权的操作。':'仅连接已确认的独立测试实例；正式库存保持只读。'} 操作按条审核、执行和读回，不自动重发。</p>
+ <p className="text-xs text-muted">{production?'正式库存：仅执行当前审核并授权的操作，按条写入并读回校验。':'隔离测试实例：按条审核、写入并读回校验；正式库存保持只读。'}</p>
  {error&&<p role="alert" className="text-danger break-words">{error}</p>}{message&&<p role="status" className="text-success">{message}</p>}
  {pending.length>0&&<Panel variant="surface" className="space-y-3"><h3>待恢复操作</h3>{pending.map(r=><div key={r.preparation.id} className="space-y-2"><p className="text-sm break-words">{r.preparation.input.kind} · {stateLabel[r.state]}</p><Button variant="secondary" disabled={busy} onClick={()=>void perform(async()=>{if(!store)return;if(r.state==='reviewed'&&!r.ackBinding){await store.abandonUnsent(r.preparation.scope,r.preparation.id);await refresh();return}const result=__GATEWAY_BUILD__?await (runner as GatewayNativeRunner).recover(r.preparation.id):await (runner as BrowserNativeWorkflow).recover(r.preparation.id,store as IndexedDbNativeWorkStore);await refresh();if(result.status==='verified'){const remaining=await store.resumeQueue(runner.scope);setQueue(remaining);setMessage('读回已验证');await choices();onVerified();const record=await store.get(runner.scope,r.preparation.id);if(!remaining.length&&record&&isCabinetRoot(record))await continueCabinet(record)}else setError('仍未获得可靠的执行证据，请核对服务端审计。')})}>{r.state==='reviewed'&&!r.ackBinding?'停止未发送操作':'仅重新读回'}</Button></div>)}</Panel>}
  {completed>0&&<p role="status">本次会话已验证 {completed} 项</p>}
@@ -192,14 +218,100 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
  {kind==='rename'&&<>{select('locationId','原库位',storageLeaves.filter(r=>r.parent!==null))}{input('name','新名称')}</>}
  {kind==='merge'&&<section aria-label="库存合并" className="space-y-3"><h3>选择保留的库存条目</h3>{select('locationId','合并候选库位',storageLeaves)}<Button variant="secondary" disabled={busy||!f('locationId')} onClick={()=>void perform(async()=>{const rows=records(await runner.listChoices('stock',f('locationId')));setStocks(rows);set('stockId',!mergeItems.length&&entry?.sourceLocationId===f('locationId')&&rows.some(r=>id(r)===entry.stockItemId)?entry.stockItemId??'':'')})}>读取合并候选库存</Button><label className="block">合并候选库存<select aria-label="合并候选库存" value={f('stockId')} disabled={busy} onChange={e=>set('stockId',e.target.value)}><option value="">请选择</option>{stocks.filter(r=>(!mergeBase||String(r.part)===String(mergeBase.part))&&!mergeItems.some(x=>id(x)===id(r))&&Number(r.quantity)>0).map(r=><option key={id(r)} value={id(r)}>Part {String(r.part)} · {String(r.quantity)} 件 · {String(r.batch??'无批次')} (#{id(r)})</option>)}</select></label><Button variant="secondary" disabled={busy||!mergeCandidate||mergeItems.length>=100||mergeItems.some(r=>id(r)===f('stockId'))||!!mergeBase&&String(mergeCandidate.part)!==String(mergeBase.part)} onClick={()=>{if(!mergeCandidate)return;setMergeItems(v=>[...v,mergeCandidate]);setMergeHistory(false);set('stockId','')}}>{mergeBase?'加入待合并条目':'设为保留条目'}</Button>{mergeBase&&<><h3>合并清单</h3>{mergeItems.map((r,i)=><div key={id(r)} className="flex flex-wrap items-center justify-between gap-2"><div><strong>#{id(r)} · {String(r.quantity)} 件</strong><p className="text-sm text-muted">{name(locations.find(l=>id(l)===String(r.location))??{pk:r.location})} · {i===0?'保留 ID':'合并后移除 ID'}</p></div><Button variant="ghost" disabled={busy} onClick={()=>{setMergeItems(v=>i===0?[]:v.filter(x=>id(x)!==id(r)));setMergeHistory(false)}}>{i===0?'重新选择保留项':'移除'}</Button></div>)}<p>合并后库存 #{id(mergeBase)} · {mergeTotal(mergeItems)} 件</p><p className="text-sm text-warn">InvenTree 会删除被合并的库存条目，其独立历史可能不再保留。存在批次冲突、分配、谱系、附件、测试、备注或元数据时拒绝合并。</p><label className="flex gap-2 items-start min-h-11"><input type="checkbox" disabled={busy||mergeItems.length<2} checked={mergeHistory} onChange={e=>setMergeHistory(e.target.checked)}/>已确认实物归并、保留的库存 ID 与被合并条目的历史影响</label></>}</section>}
  {kind==='batch-transfer'&&<section aria-label="批量移库" className="space-y-3"><h3>选择整条移库的库存</h3>{select('locationId','批量来源库位',storageLeaves)}<Button variant="secondary" disabled={busy||!f('locationId')} onClick={()=>void perform(async()=>{const rows=records(await runner.listChoices('stock',f('locationId')));setStocks(rows);if(!batchMoves.length&&entry?.sourceLocationId===f('locationId')){const chosen=rows.find(r=>id(r)===entry.stockItemId);if(chosen&&Number(chosen.quantity)>0)setBatchMoves([chosen])}})}>读取批量候选库存</Button>{stocks.filter(r=>batchScopePart===undefined||String(r.part)===batchScopePart).map(r=>{const chosen=batchMoves.some(x=>id(x)===id(r));const unavailable=!chosen&&(batchMoves.length>=100||Number(r.quantity)<=0);return <label key={id(r)} className="flex items-start gap-2 min-h-11"><input type="checkbox" aria-label={'选择库存 #'+id(r)} checked={chosen} disabled={busy||unavailable} onChange={e=>{setBatchMoves(v=>e.target.checked?[...v,r]:v.filter(x=>id(x)!==id(r)));set('targetId','')}}/><span>库存 #{id(r)} · Part {String(r.part)} · {String(r.quantity)} 件 · {String(r.batch??'无批次')}</span></label>})}{batchMoves.length>0&&<><h3>待移库 · {batchMoves.length} 条</h3>{batchMoves.map(r=><div key={id(r)} className="flex flex-wrap items-center justify-between gap-2"><span>#{id(r)} · {name(locations.find(l=>id(l)===String(r.location))??{pk:r.location})} · {String(r.quantity)} 件</span><Button variant="ghost" disabled={busy} onClick={()=>{setBatchMoves(v=>v.filter(x=>id(x)!==id(r)));set('targetId','')}}>移除 #{id(r)}</Button></div>)}{select('targetId','批量目标库位',storageLeaves.filter(r=>!batchMoves.some(x=>String(x.location)===id(r))))}<p>总数量：{mergeTotal(batchMoves)} 件</p></>}<p className="text-sm text-muted">仅批量移动完整库存条目；不自动合并或拆分。逐项审核、写入和读回，前一项未验证则停止；已完成的条目不会回滚。</p></section>}
- {kind==='transfer'&&<>{select('locationId','来源库位',storageLeaves)}<Button variant="secondary" disabled={busy||!f('locationId')} onClick={()=>void perform(async()=>{const rows=records(await runner.listChoices('stock',f('locationId')));setStocks(rows);set('stockId',entry?.sourceLocationId===f('locationId')&&rows.some(r=>id(r)===entry.stockItemId)?entry.stockItemId??'':'')})}>读取库存条目</Button><label>库存条目<select aria-label="库存条目" disabled={busy} value={f('stockId')} onChange={e=>set('stockId',e.target.value)}><option value="">请选择</option>{stocks.map(r=><option key={id(r)} value={id(r)}>Part {String(r.part)} · {String(r.quantity)} 件 · {String(r.batch??'无批次')} (#{id(r)})</option>)}</select></label>{select('targetId','目标库位',storageLeaves.filter(r=>id(r)!==f('locationId')))}{input('quantity','转移数量')}<label className="flex gap-2 min-h-11 items-center"><input type="checkbox" disabled={busy} checked={f('split')==='true'} onChange={e=>set('split',String(e.target.checked))}/>确认部分库存拆分（非序列化库存）</label></>}
+ {kind==='transfer'&&(()=>{
+  const sourceLoc=storageLeaves.find(r=>id(r)===f('locationId'));
+  const targetLoc=storageLeaves.find(r=>id(r)===f('targetId'));
+  const selectedStock=stocks.find(r=>id(r)===f('stockId'));
+  const stockQtyNum=selectedStock?Number(selectedStock.quantity):0;
+  const qtyNum=Number(f('quantity'));
+  const isPartial=Number.isFinite(stockQtyNum)&&stockQtyNum>0&&Number.isFinite(qtyNum)&&qtyNum>0&&qtyNum<stockQtyNum;
+  const srcCab=inferredCabinets.cabinets.find(c=>c.rootId===transferSourceCabId)??inferredCabinets.cabinets[0]??null;
+  const srcStandalone=inferredCabinets.cabinets.length>0&&transferSourceCabId==='__standalone__';
+  const tgtCab=inferredCabinets.cabinets.find(c=>c.rootId===transferTargetCabId)??inferredCabinets.cabinets[0]??null;
+  const tgtStandalone=inferredCabinets.cabinets.length>0&&transferTargetCabId==='__standalone__';
+  return <div className="space-y-5">
+   <div className="studio-transfer-route" aria-label="移库路径预览">
+    <div className="min-w-0">
+     <span className="block text-xs text-muted">来源库位</span>
+     <strong className="block text-sm truncate">{sourceLoc?locationLabel(sourceLoc):'待选择来源'}</strong>
+     <span className="block text-xs text-muted truncate">{selectedStock?`库存 #${id(selectedStock)} · 现有 ${String(selectedStock.quantity)} 件`:'请选择库存条目'}</span>
+    </div>
+    <div className="justify-self-start sm:justify-self-center">
+     <span className="studio-status-pill" data-tone={isPartial||f('split')==='true'?'warn':'ok'}>
+      <span className="studio-status-dot"/>
+      {f('quantity').trim()?`${f('quantity').trim()} 件 · ${isPartial||f('split')==='true'?'部分拆分':'整条移库'}`:'待填数量'}
+     </span>
+    </div>
+    <div className="min-w-0 sm:text-right">
+     <span className="block text-xs text-muted">目标库位</span>
+     <strong className="block text-sm truncate">{targetLoc?locationLabel(targetLoc):'待选择目标'}</strong>
+     <span className="block text-xs text-muted truncate">{targetLoc?'点击下方柜格可快速切换':'可通过下拉或柜格分配'}</span>
+    </div>
+   </div>
+
+   <section className="space-y-3" aria-label="来源库位与库存条目">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <h3 className="text-sm font-semibold">来源库位与库存</h3>
+     <div className="flex flex-wrap items-center gap-2">
+      {inferredCabinets.cabinets.length>0&&<Button type="button" size="sm" variant="ghost" onClick={()=>setShowTransferSourceGrid(v=>!v)}>{showTransferSourceGrid?'收起来源柜格':'按柜格选来源'}</Button>}
+      <Button type="button" size="sm" variant="secondary" aria-label="读取库存条目" disabled={busy||!f('locationId')} onClick={()=>void perform(()=>loadTransferStocks(f('locationId')))}><Refresh/>{transferStockLoading?'读取中…':'读取库存条目'}</Button>
+     </div>
+    </div>
+    {select('locationId','来源库位',storageLeaves)}
+    {showTransferSourceGrid&&inferredCabinets.cabinets.length>0&&<div className="studio-inset space-y-2.5">
+     <div className="flex flex-wrap gap-1.5">
+      {inferredCabinets.cabinets.map(c=><Button key={c.rootId} type="button" size="sm" variant={!srcStandalone&&srcCab?.rootId===c.rootId?'primary':'secondary'} onClick={()=>setTransferSourceCabId(c.rootId)}>{c.title}</Button>)}
+      {inferredCabinets.standalone.length>0&&<Button type="button" size="sm" variant={srcStandalone?'primary':'secondary'} onClick={()=>setTransferSourceCabId('__standalone__')}>其他库位（{inferredCabinets.standalone.length}）</Button>}
+     </div>
+     {srcStandalone?<div className="flex flex-wrap gap-1.5">{inferredCabinets.standalone.map(l=><Button key={l.id} type="button" size="sm" variant={f('locationId')===l.id?'primary':'secondary'} onClick={()=>set('locationId',l.id)}>{l.name}</Button>)}</div>:srcCab&&<CabinetMatrix key={'src-'+srcCab.rootId} cabinet={srcCab.cabinet} names={srcCab.names} showZoom={false} confirmSubcompartment occupied={()=>false} stockLabels={{occupied:'有库存',empty:'可选'}} selection={locId=>locId===f('locationId')?'assigned':'available'} onSelect={locId=>set('locationId',locId)}/>}
+    </div>}
+    <label className="block min-w-0">库存条目<select aria-label="库存条目" disabled={busy} value={f('stockId')} onChange={e=>set('stockId',e.target.value)}><option value="">{transferStockLoading?'正在读取库存条目…':'请选择'}</option>{stocks.map(r=><option key={id(r)} value={id(r)}>Part {String(r.part)} · {String(r.quantity)} 件 · {String(r.batch??'无批次')} (#{id(r)})</option>)}</select></label>
+    {stocks.length>0&&<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+     {stocks.map(r=>{const active=f('stockId')===id(r);return <button key={id(r)} type="button" disabled={busy} onClick={()=>{transferQtyTouched.current=false;setFields(p=>({...p,stockId:id(r),quantity:String(r.quantity),split:'false'}));setPrepared(null);setChecks([false,false,false,false]);setMessage('')}} className={'text-left rounded-lg border px-3 py-2 transition-colors '+(active?'border-primary bg-[#f4f8f5]':'border-line bg-canvas hover:border-control')}>
+      <div className="flex items-center justify-between gap-2">
+       <strong className="text-sm">{entry?.part?.id===String(r.part)&&entry?.part?.name?entry.part.name:`Part ${String(r.part)}`}</strong>
+       <span className="studio-status-pill" data-tone={active?'ok':'neutral'}>{String(r.quantity)} 件</span>
+      </div>
+      <span className="block text-xs text-muted mt-0.5">库存 #{id(r)} · {r.batch?`批次 ${String(r.batch)}`:'无批次'}</span>
+     </button>})}
+    </div>}
+    {!transferStockLoading&&f('locationId')&&stocks.length===0&&<p className="studio-callout">当前来源库位暂无可移动库存，可切换其他库位或点击“读取库存条目”刷新。</p>}
+   </section>
+
+   <section className="space-y-3 pt-4 border-t border-line" aria-label="目标库位与数量">
+    <h3 className="text-sm font-semibold">目标库位与数量</h3>
+    {select('targetId','目标库位',storageLeaves.filter(r=>id(r)!==f('locationId')))}
+    {inferredCabinets.cabinets.length>0&&<div className="studio-inset space-y-2.5">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-xs font-medium text-muted">快捷点选柜格作为目标库位</span>
+      <div className="flex flex-wrap gap-1.5">
+       {inferredCabinets.cabinets.map(c=><Button key={c.rootId} type="button" size="sm" variant={!tgtStandalone&&tgtCab?.rootId===c.rootId?'primary':'secondary'} onClick={()=>setTransferTargetCabId(c.rootId)}>{c.title}</Button>)}
+       {inferredCabinets.standalone.length>0&&<Button type="button" size="sm" variant={tgtStandalone?'primary':'secondary'} onClick={()=>setTransferTargetCabId('__standalone__')}>其他库位（{inferredCabinets.standalone.length}）</Button>}
+      </div>
+     </div>
+     {tgtStandalone?<div className="flex flex-wrap gap-1.5">{inferredCabinets.standalone.filter(l=>l.id!==f('locationId')).map(l=><Button key={l.id} type="button" size="sm" variant={f('targetId')===l.id?'primary':'secondary'} onClick={()=>set('targetId',l.id)}>{l.name}</Button>)}</div>:tgtCab&&<><CabinetMatrix key={'tgt-'+tgtCab.rootId} cabinet={tgtCab.cabinet} names={tgtCab.names} showZoom={false} confirmSubcompartment occupied={()=>false} stockLabels={{occupied:'有库存',empty:'可选'}} selection={locId=>locId===f('targetId')?'assigned':locId===f('locationId')?'blocked':'available'} onSelect={locId=>{if(locId!==f('locationId'))set('targetId',locId)}}/>{tgtCab.extras.length>0&&<div className="flex flex-wrap gap-1.5">{tgtCab.extras.filter(x=>x.id!==f('locationId')).map(x=><Button key={x.id} type="button" size="sm" variant={f('targetId')===x.id?'primary':'secondary'} onClick={()=>set('targetId',x.id)}>{x.name}</Button>)}</div>}</>}
+    </div>}
+    <div className="flex flex-wrap items-end gap-2">
+     <div className="flex-1 min-w-[140px]">{input('quantity','转移数量')}</div>
+     {selectedStock&&stockQtyNum>0&&<div className="flex flex-wrap gap-1.5 pb-1">
+      <Button type="button" size="sm" variant={!isPartial&&f('quantity')===String(selectedStock.quantity)?'primary':'secondary'} disabled={busy} onClick={()=>{set('quantity',String(selectedStock.quantity));set('split','false')}}>全部 ({String(selectedStock.quantity)})</Button>
+      {stockQtyNum>1&&<Button type="button" size="sm" variant="secondary" disabled={busy} onClick={()=>{const half=Math.max(1,Math.floor(stockQtyNum/2));set('quantity',String(half));set('split','true')}}>对半 ({Math.max(1,Math.floor(stockQtyNum/2))})</Button>}
+      {stockQtyNum>1&&<Button type="button" size="sm" variant="secondary" disabled={busy} onClick={()=>{set('quantity','1');set('split','true')}}>拆 1 件</Button>}
+     </div>}
+    </div>
+    <div className={'rounded-lg border px-3 py-2 '+(isPartial||f('split')==='true'?'border-[#e8d49b] bg-[#fef9ee]':'border-line bg-canvas')}>
+     <label className="flex gap-2.5 min-h-10 items-center text-sm cursor-pointer"><input type="checkbox" disabled={busy} checked={f('split')==='true'} onChange={e=>set('split',String(e.target.checked))}/>确认部分库存拆分（非序列化库存）</label>
+    </div>
+   </section>
+  </div>;
+ })()}
  {kind==='layout'&&<>{layoutStock&&layout?<><Button variant="ghost" onClick={invalidateLayoutReview}>返回布局</Button><p className="font-medium">{layout.name} · {layout.dimensions.rows} 层 × {layout.dimensions.cols} 列</p><NativeCabinetRelocation layout={layout} bindings={bindings} stocks={layoutStock} affected={cabinetAffectedLeaves(oldCabinet,layout)} locations={locations} moves={layoutMoves} onChange={setLayoutMoves} busy={busy}/></>:<>{(cabinetIntent==='bind'||!layout)&&select('rootId','柜体根库位',structural)}{(cabinetIntent==='bind'||cabinetIntent==='settings'&&layout)&&input('name','柜体名称')}{(cabinetIntent==='bind'||(cabinetIntent==='expand'||cabinetIntent==='number')&&layout)&&input('prefix','格子编号前缀')}{(cabinetIntent==='bind'||cabinetIntent==='expand'&&layout)&&<div className="grid grid-cols-2 gap-3">{input('rows','层数','number')}{input('cols','列数','number')}</div>}{layout&&layout.dimensions.layers>1&&<p className="text-sm text-muted">历史分区：{layout.dimensions.layers}（保留）</p>}{(cabinetIntent==='bind'||cabinetIntent==='expand'&&layout)&&<fieldset disabled={busy} className="space-y-3"><legend>默认抽屉</legend><CountChoice value={templateCount} onChange={setTemplateCount}/>{templateValid&&templateN>1&&<AxisChoice value={templateAxis} onChange={setTemplateAxis}/>} {templateValid&&<RatioPreview weights={Array(templateN).fill(1)} axis={templateAxis}/>}</fieldset>}{!layout&&<Button variant="secondary" disabled={busy||!f('rootId')} onClick={()=>void perform(loadLayout)}>读取现有布局 / 创建绑定草稿</Button>}{layout&&<>{(cabinetIntent==='bind'||cabinetIntent==='expand')&&<Button variant="secondary" disabled={busy} onClick={()=>void perform(async()=>{const dims=dimensions(),added=dims.layers*dims.rows*dims.cols-layout.cells.length;if(!Number.isSafeInteger(added)||added<=0||added*templateN+layout.cells.reduce((n,c)=>n+c.drawer.compartments.length,0)>999)throw Error('cabinet queue capacity');const next=expandCabinet(layout,dims,f('prefix')||'A',template());updateLayout(next,cabinetDraftBindings(oldCabinet,next,bindings))})}>扩容草稿</Button>}{(cabinetIntent==='bind'||cabinetIntent==='edit'||cabinetIntent==='expand')&&<><div className="flex gap-2"><Button variant="secondary" disabled={busy||!past.length} onClick={undoLayout}>撤销布局</Button><Button variant="secondary" disabled={busy||!future.length} onClick={redoLayout}>重做布局</Button></div><div className="ux-editor">{(wide||!selectedDrawer)&&<section className="min-w-0 space-y-3"><h3>柜体布局</h3>{layout.dimensions.layers>1&&<label>历史分区<select disabled={busy} value={visiblePlane} onChange={e=>{setPlane(Number(e.target.value));setCellId('')}}>{Array.from({length:layout.dimensions.layers},(_,i)=><option key={i} value={i}>分区 {i+1}</option>)}</select></label>}<div className="studio-matrix-scroll" role="region" aria-label="柜体编辑矩阵"><div className="grid gap-1" style={{gridTemplateColumns:'repeat('+layout.dimensions.cols+',minmax(48px,1fr))'}}>{layout.cells.filter(c=>c.layer===visiblePlane).map(c=><button type="button" disabled={busy} key={c.id} aria-label={'编辑抽屉 '+c.name} aria-pressed={cellId===c.id} style={{gridRow:c.row+1,gridColumn:c.col+1}} className={'ux-cabinet-cell '+(cellId===c.id?'ux-selected':'')} onClick={()=>setCellId(c.id)}><span>{c.name}</span><svg viewBox="0 0 48 24" className="ux-cabinet-mini" aria-hidden="true">{c.drawer.compartments.slice(0,100).map(r=><rect key={r.id} x={48*r.x/c.drawer.width} y={24*r.y/c.drawer.height} width={48*r.width/c.drawer.width} height={24*r.height/c.drawer.height} fill="none" stroke="currentColor" strokeWidth=".6"/>)}</svg><small>{c.drawer.compartments.length} 格</small></button>)}</div></div></section>}{selectedDrawer&&<section className="min-w-0">{!wide&&<Button variant="ghost" onClick={()=>setCellId('')}>返回柜体</Button>}<h3>{selectedDrawer.name}</h3><NativeDrawerEditor key={selectedDrawer.id+':'+selectedDrawer.drawer.revision} drawer={selectedDrawer.drawer} busy={busy} onApply={editDrawer}/></section>}</div></>}{cabinetIntent==='number'&&oldCabinet&&<section className="space-y-2"><h3>命名迁移预览</h3>{numberingError?<p role="alert" className="text-warn">编号无效或与现有库位冲突。</p>:<><p>{numberingPreview?.changes.length??0} 项重命名 · 库存与库位 ID 保持不变</p>{numberingPreview?.changes.map(c=><div key={c.locationId} className="grid grid-cols-2 gap-2 text-sm"><span className="break-all">{c.from}</span><strong className="break-all">{c.to}</strong></div>)}</>}</section>}{cabinetIntent==='settings'&&<p className="text-sm">修改柜体显示名称，不重命名实际根库位。</p>}{(wide||!selectedDrawer)&&layout.cells.flatMap(c=>c.drawer.compartments.map((x,i)=><label key={x.id} className="block">{c.name} · {i+1}<select aria-label={c.name+' · '+(i+1)+' 库位'} disabled={busy||Object.hasOwn(preserved,x.id)} value={bindings[x.id]??''} onChange={e=>updateLayout(layout,{...bindings,[x.id]:e.target.value})}><option value="">选择实际叶库位</option><option value="@new">创建新库位</option>{cabinetEligibleLeaves(nativeLocationTree(locations),f('rootId')).filter(r=>r.id===bindings[x.id]||!Object.values(bindings).includes(r.id)).map(r=><option key={r.id} value={r.id}>{r.name} ({r.id})</option>)}</select></label>))}{(wide||!selectedDrawer)&&<Button variant="secondary" disabled={busy||layout.cells.some(c=>c.drawer.compartments.some(x=>!bindings[x.id]))} onClick={()=>void perform(loadLayoutStock)}>读取库存并分配迁移</Button>}</>}</>}</>}
 
  {kind==='source'&&<>{input('url','已核验 HTTPS 资料链接','url')}{input('description','资料名称')}</>}
  {kind==='parameter'&&<>{select('templateId','参数模板',templates.filter(r=>r.model_type==='part.part'&&r.enabled===true&&!r.checkbox&&!r.choices&&r.selectionlist===null))}{input('value','参数值')}{input('url','来源 HTTPS 链接','url')}{input('locator','来源位置（章节/表格）')}</>}
  <Button disabled={busy||!store||pending.length>0||kind==='layout'&&(!layoutStock||numberingError||cabinetIntent==='settings'&&!f('name').trim())||kind==='new-cabinet'&&(!f('name').trim()||!templateValid||Number(f('rows'))*Number(f('cols'))*templateN>999)||kind==='merge'&&(!runner.stockMergeAllowed||mergeItems.length<2||!mergeHistory)||kind==='batch-transfer'&&(batchMoves.length<2||!f('targetId'))} onClick={()=>void perform(()=>prepareNext(build()))}>读取基线并生成审核</Button></Panel>}
  {prepared&&<Panel variant="surface" className="space-y-4"><h3>本次变更审核</h3><p className="text-sm">目标：{production?'正式库存':'隔离测试实例'} · 尚未发送</p>{prepared.input.kind==='operation'&&prepared.input.payload.kind==='merge-stock'&&<p role="status">按清单保留第一条库存记录；其余库存 ID 将被移除。执行后核验合计数量与原有记录。</p>}<pre className="whitespace-pre-wrap break-all text-xs max-h-64 overflow-auto">{JSON.stringify(prepared.input.payload,null,2)}</pre><details><summary className="min-h-11">当前记录与原生请求证据</summary><pre className="whitespace-pre-wrap break-all text-xs max-h-80 overflow-auto">{JSON.stringify(prepared.prepared.value,null,2)}</pre></details>{checkLabels.map((t,i)=><label key={t} className="flex gap-3 min-h-11 items-start text-sm"><input type="checkbox" checked={checks[i]} disabled={busy} onChange={e=>setChecks(a=>a.map((v,j)=>i===j?e.target.checked:v))}/>{t}</label>)}<Button disabled={busy||!checks.every(Boolean)||pending.length>0} onClick={()=>void perform(execute)}>{busy?'正在执行并读回…':production?'确认正式写入':'确认执行本项'}</Button></Panel>}
- {history.some(r=>r.state==='verified')&&<details className="studio-surface"><summary className="min-h-11">本地已验证操作记录</summary>{history.filter(r=>r.state==='verified').map(r=><p key={r.preparation.id} className="text-sm break-words py-2">{r.preparation.input.kind} · {stateLabel[r.state]}</p>)}</details>}
+ {history.some(r=>r.state==='verified')&&<details className="studio-surface"><summary className="studio-summary min-h-11 cursor-pointer"><span className="font-medium text-sm">本地已验证操作记录</span><span className="studio-status-pill" data-tone="ok">{history.filter(r=>r.state==='verified').length} 项</span></summary><div className="divide-y divide-line pt-2">{history.filter(r=>r.state==='verified').map(r=>{const opLabel=r.preparation.input.kind==='operation'?String(r.preparation.input.payload.kind):r.preparation.input.kind;return <div key={r.preparation.id} className="flex items-center justify-between gap-2 py-2 text-sm"><span className="break-words text-ink">{opLabel}</span><span className="studio-status-pill" data-tone="ok">{stateLabel[r.state]}</span></div>})}</div></details>}
  <Modal open={confirmClose} onClose={()=>setConfirmClose(false)} title="返回库存？" presentation="alert" footer={<div className="grid grid-cols-2 gap-3"><Button variant="secondary" onClick={()=>setConfirmClose(false)}>继续审核</Button><Button variant="destructive" onClick={onClose}>返回库存</Button></div>}><p>已保存的待办队列和操作日志保留；返回业务操作后继续逐项审核。未保存的表单草稿不会保留。</p></Modal>
  </main>
 }

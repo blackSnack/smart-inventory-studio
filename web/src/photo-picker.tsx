@@ -18,7 +18,7 @@ export function PhotoPicker({file,onChange,disabled=false,compact=false,simplifi
  const removeBtn=simplified
   ?<Button variant="ghost" size="icon" aria-label="移除照片" title="移除照片" className="text-danger studio-danger-ghost" disabled={disabled} onClick={()=>{setError('');onChange(null)}}><Trash/></Button>
   :<Button variant="ghost" size="sm" disabled={disabled} onClick={()=>{setError('');onChange(null)}}>移除照片</Button>;
- return <div className={compact&&file?"studio-upload space-y-2 py-2.5":"studio-upload space-y-3"}>
+ return <div className={simplified&&!file?'space-y-2':compact&&file?'studio-upload space-y-2 py-2.5':'studio-upload space-y-3'}>
   <input ref={camera} data-testid="receipt-camera" aria-label="相机图片" type="file" accept="image/*" capture="environment" className="!hidden" onChange={take}/>
   <input ref={album} data-testid="receipt-album" aria-label="相册图片" type="file" accept="image/*" className="!hidden" onChange={take}/>
   <input ref={files} data-testid="receipt-file" aria-label="本地图片文件" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.avif" className="!hidden" onChange={take}/>
@@ -53,9 +53,9 @@ export function PhotoPicker({file,onChange,disabled=false,compact=false,simplifi
    </div>
   </>}
   {!file&&(simplified
-   ?<div className="grid grid-cols-2 gap-2">
-    <Button variant="tertiary" className="studio-photo-action min-h-24 flex-col gap-2 text-sm" disabled={disabled} onClick={()=>camera.current?.click()}><Camera/><span>拍照</span></Button>
-    <Button variant="secondary" className="studio-photo-action min-h-24 flex-col gap-2 text-sm" disabled={disabled} onClick={()=>album.current?.click()}><Upload/><span>上传文件</span></Button>
+   ?<div className="grid grid-cols-2 gap-2.5">
+    <Button variant="ghost" className="studio-drop-tile flex-col gap-1.5 text-sm font-medium text-ink" disabled={disabled} onClick={()=>camera.current?.click()}><Camera/><span>拍照</span><span className="text-xs font-normal text-muted">拍摄标签或元件</span></Button>
+    <Button variant="ghost" className="studio-drop-tile flex-col gap-1.5 text-sm font-medium text-ink" disabled={disabled} onClick={()=>album.current?.click()}><Upload/><span>上传文件</span><span className="text-xs font-normal text-muted">相册或本地图片</span></Button>
    </div>
    :<><Button aria-label="拍照" variant="tertiary" className="studio-photo-capture w-full" disabled={disabled} onClick={()=>camera.current?.click()}><Camera/><strong>添加元件照片</strong><span className="text-xs text-muted">包装标签、二维码或元件本体</span></Button><div className="grid grid-cols-2 gap-2">{pickButtons.map(({label,Icon,ref})=><Button key={label} variant="secondary" disabled={disabled} className="min-h-20 flex-col gap-2 text-sm" onClick={()=>ref.current?.click()}><Icon />{label}</Button>)}</div></>)}
   {error&&<p role="alert" className="text-sm text-warn">{error}</p>}
