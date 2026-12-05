@@ -8,3 +8,26 @@ test('sibling collision, wrong parent, missing physical approval and nonfixture 
 test('lost response remains unknown and never retries a create',async()=>{const f=fixture(),t=await IsolatedLocationCreateTransport.open(cfg,f.request),s=store();f.lose();assert.equal((await executeNext(s,t,'p','fixture')).steps[0].state,'unknown');assert.equal((await reconcile(s,t,'p','fixture')).steps[0].state,'unknown');await assert.rejects(executeNext(s,t,'p','fixture'));assert.equal(f.writes.length,1)});
 
 test('official location responses need no invented exclusion field; contradictory extension fails readback',async()=>{const f=fixture(),t=await IsolatedLocationCreateTransport.open(cfg,f.request);assert.equal((await executeNext(store(),t,'p','fixture')).steps[0].state,'verified');assert.equal(Object.hasOwn(f.writes[0],'exclude_from_stock'),false);f.rows.find(r=>r.pk===2).exclude_from_stock=true;assert.equal((await t.observe(op)).status,'blocked');assert.equal(f.writes.length,1)});
+
+test('allowNonStructuralParent permits creating leaf under empty non-structural container and rejects stocked parent',async()=>{
+ const rows=[{pk:1,name:'Box L1',parent:null,structural:false}],writes=[],parentStock=[];
+ const request=async(u,i)=>{
+  const url=new URL(u),method=i.method??'GET';
+  if(url.pathname==='/api/schema/')return Response.json(schema);
+  if(url.pathname==='/api/stock/')return Response.json(url.searchParams.get('location')==='1'?parentStock:[]);
+  if(url.pathname==='/api/stock/location/2/')return Response.json(rows.find(r=>r.pk===2));
+  assert.equal(url.pathname,'/api/stock/location/');
+  if(method==='GET')return Response.json(rows);
+  const body=JSON.parse(i.body);writes.push(body);const created={pk:2,...body};rows.push(created);return Response.json(created,{status:201});
+ };
+ const t=await IsolatedLocationCreateTransport.open(cfg,request);
+ const allowedOp={id:'p:ns',kind:'create-location',payload:{expectedAbsent:true,physicalConfirmed:true,parentId:'1',parentName:'Box L1',name:'6-1',description:'Drawer',structural:false,allowNonStructuralParent:true}};
+ let j=createJournal({id:'p2',instanceId:'fixture',catalogHash:'c',snapshotHash:'s',approvalId:'a',operations:[allowedOp]});
+ const st={read:async()=>structuredClone(j),compareAndSet:async(id,rev,next)=>{if(id!==j.plan.id||rev!==j.revision)return false;j=structuredClone(next);return true}};
+ assert.equal((await executeNext(st,t,'p2','fixture')).steps[0].state,'verified');
+ assert.equal(writes.length,1);
+ parentStock.push({pk:9,location:1,quantity:'5'});
+ await assert.rejects(t.send({...allowedOp,id:'p:ns2',payload:{...allowedOp.payload,name:'6-2'}}),/holds stock/);
+ assert.equal((await t.observe(allowedOp)).status,'blocked');
+ await assert.rejects(t.send({...allowedOp,id:'p:ns3',payload:{...allowedOp.payload,structural:true,name:'6-3'}}),/invalid location approval/);
+});
