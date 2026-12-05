@@ -373,9 +373,12 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             decoded={(item['format'],item['raw']) for item in photo_evidence['codes']}
             assert ('qr_code','C123456') in decoded and ('code_128','C123456') in decoded,decoded
             assert photo_evidence['draft'].get('sku')!='C123456','locally decoded raw code must not silently replace the reviewed SKU'
-            page.get_by_text('原始标签文字与编码',exact=True).click()
-            page.get_by_text('qr_code：C123456',exact=True).wait_for()
-            page.get_by_text('code_128：C123456',exact=True).wait_for()
+            page.get_by_role('button',name='原始数据').click()
+            evidence_dialog=page.get_by_role('dialog',name='原始识别数据')
+            evidence_dialog.get_by_text('原始标签文字与编码',exact=True).click()
+            evidence_dialog.get_by_text('qr_code：C123456',exact=True).wait_for()
+            evidence_dialog.get_by_text('code_128：C123456',exact=True).wait_for()
+            evidence_dialog.get_by_role('button',name='关闭').first.click()
             assert len(ai_calls)>=2
             assert any(isinstance(c['messages'][-1]['content'],list) and any(x.get('type')=='image_url' and x['image_url']['url'].startswith('data:image/jpeg;base64,') for x in c['messages'][-1]['content']) for c in ai_calls)
             case_evidence.finish(gateway=[('POST','/api/v1/photo-intake/recognize')],upstream=[('POST','/v1/chat/completions')],inventory_writes=0)

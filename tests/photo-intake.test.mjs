@@ -26,11 +26,15 @@ test('extraction uses low reasoning effort and parses fenced JSON or uppercase S
 test('isLcscBinCode filters warehouse bin/order codes and isOcrNearMatch tolerates minor OCR typos',()=>{
  assert.equal(isLcscBinCode('3113-A-G11-012'),true);
  assert.equal(isLcscBinCode('4440-A-B07-004'),true);
+ assert.equal(isLcscBinCode('1440-A-BO7-004'),true);
  assert.equal(isLcscBinCode('SO2611211384'),true);
  for(const valid of ['25121WJ0221T4E','BT136S-800E','RT0805BRD074K3L','SS34'])assert.equal(isLcscBinCode(valid),false);
  const stripped=parseLabelEvidence({...fixture,rawText:'3113-A-G11-012\nLCSC C38808\n220Ω 2512\nQTY: 20',mpn:'3113-A-G11-012',sku:'C38808'},catalog);
  assert.equal(stripped.draft.mpn,null);assert.equal(stripped.draft.sku,'C38808');
  assert.equal(isOcrNearMatch('BT1365-800E','BT136S-800E'),true);
+ assert.equal(isOcrNearMatch('B71355-800E','BT136S-800E'),true);
  assert.equal(isOcrNearMatch('2512W4702T4E','25121WF4702T4E'),true);
+ assert.equal(isOcrNearMatch('2512W4F702T4E','25121WF4702T4E'),true);
  assert.equal(isOcrNearMatch('25121WJ0221T4E','25121WF4702T4E'),false);
+ assert.equal(isOcrNearMatch('LM358','NE555'),false);
 });

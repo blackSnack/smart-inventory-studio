@@ -97,7 +97,7 @@ export function mapLcscParamsToCatalog(
  catalog: Catalog
 ): {parameters: Record<string, string>; conversions: Record<string, ParamConversionRecord>} {
  const category = catalog.categories.find(c => c.key === categoryKey);
- const allowed = new Set(category?.parameters ?? Object.keys(catalog.fieldDefinitions));
+ const allowed = new Set(category ? category.parameters : ['package']);
  const parameters: Record<string, string> = {};
  const conversions: Record<string, ParamConversionRecord> = {};
 
@@ -138,7 +138,7 @@ export function extractLabelSupplementParams(
  catalog: Catalog
 ): {parameters: Record<string, string | null>; conversions: Record<string, ParamConversionRecord>} {
  const category = catalog.categories.find(c => c.key === categoryKey);
- const allowed = new Set(category?.parameters ?? Object.keys(catalog.fieldDefinitions));
+ const allowed = new Set(category ? category.parameters : ['package']);
  const next: Record<string, string | null> = {...existing};
  const conversions: Record<string, ParamConversionRecord> = {};
 

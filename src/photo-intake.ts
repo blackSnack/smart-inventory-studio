@@ -40,7 +40,7 @@ export function normalizeCodes(input:readonly CodeObservation[]):CodeObservation
 export function isLcscBinCode(value:string|null|undefined):boolean{
  const s=(value??'').normalize('NFKC').trim();
  if(!s)return false;
- return /^\d{3,4}-[A-Z]-[A-Z]\d{2}-\d{3}$/i.test(s)||/^S[OC]\d{8,}$/i.test(s);
+ return /^\d{3,4}-[A-Z]-[A-Z][0-9O]{2}-[0-9O]{3}$/i.test(s)||/^S[OC]\d{8,}$/i.test(s);
 }
 export function isOcrNearMatch(ocrValue:string|null|undefined,officialValue:string|null|undefined):boolean{
  const clean=(v:string|null|undefined)=>(v??'').normalize('NFKC').toUpperCase().replace(/[\s\-_]+/g,'');
@@ -53,9 +53,11 @@ export function isOcrNearMatch(ocrValue:string|null|undefined,officialValue:stri
  for(let j=0;j<cols;j++)dp[j]=j;
  for(let i=1;i<rows;i++)for(let j=1;j<cols;j++){
   const cost=a[i-1]===b[j-1]?0:1;
-  dp[i*cols+j]=Math.min(dp[(i-1)*cols+j]+1,dp[i*cols+j-1]+1,dp[(i-1)*cols+j-1]+cost);
+  let best=Math.min(dp[(i-1)*cols+j]+1,dp[i*cols+j-1]+1,dp[(i-1)*cols+j-1]+cost);
+  if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])best=Math.min(best,dp[(i-2)*cols+(j-2)]+1);
+  dp[i*cols+j]=best;
  }
- return dp[rows*cols-1]<=Math.min(2,Math.floor(Math.max(a.length,b.length)/5));
+ return dp[rows*cols-1]<=Math.min(4,Math.floor(Math.max(a.length,b.length)/3));
 }
 // Strict LCSC shipping-label payload parser; never evaluate code or retain order metadata.
 export type LcscLabelCode={sku:string;mpn:string;quantity:number};
