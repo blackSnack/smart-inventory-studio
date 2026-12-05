@@ -47,7 +47,8 @@ export function enrichmentWork(plan:ApprovedPlan,parts:PartSummary[]):NativeWork
   throw Error('unsupported reviewed enrichment operation');
  });
 }
-export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onClose,onVerified}:{runner:BrowserNativeWorkflow|GatewayNativeRunner;catalog:Catalog;entry?:Entry;initialQueue?:NativeWorkInput[];onClose:()=>void;onVerified:()=>void}){
+type SlotStockSnapshot={locationId:string;hasPositiveQuantity:boolean;items:ReadonlyArray<{partId:string;quantity:string}>};
+export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,readSlotStock,knownOccupancy,onClose,onVerified}:{runner:BrowserNativeWorkflow|GatewayNativeRunner;catalog:Catalog;entry?:Entry;initialQueue?:NativeWorkInput[];readSlotStock?:(locationId:string,signal?:AbortSignal)=>Promise<SlotStockSnapshot>;knownOccupancy?:Record<string,boolean>;onClose:()=>void;onVerified:()=>void}){
  const wide=useMediaQuery('(min-width:768px)'),[cabinetIntent,setCabinetIntent]=useState<CabinetIntent>(entry?.cabinetIntent??'bind');
  const production=runner.mode==='production',checkLabels=[production?'已确认目标为正式库存，且本地验收授权仍有效':'已确认这是独立的可丢弃测试实例，不是生产库存','已核对 Token 权限、记录可见范围及独占操作窗口','已核对元件身份、来源证据、库位及实际物理操作',production?'明确授权对正式库存执行本次审核后的写入':'允许对该测试实例执行本次审核后的写入'];
  const [kind,setKind]=useState<Kind>(entry?.kind??'receipt'),[fields,setFields]=useState<Record<string,string>>(()=>({rootId:entry?.rootId??'',locationId:entry?.sourceLocationId??'',partId:entry?.part?.id??'',ipn:entry?.part?.ipn??'',name:entry?.draft?.name??'',description:entry?.draft?.description??'',manufacturerId:'',mpn:entry?.partialIdentity?'':entry?.draft?.mpn??'',manufacturerLink:!entry?.partialIdentity&&(entry?.draft?.manufacturer||entry?.draft?.mpn)?entry?.draft?.datasheetUrl??entry?.draft?.sourceUrls?.[0]??'':'',supplierId:'',sku:entry?.partialIdentity?'':entry?.draft?.sku??'',supplierLink:!entry?.partialIdentity&&(entry?.draft?.supplier||entry?.draft?.sku)?entry?.draft?.datasheetUrl??entry?.draft?.sourceUrls?.[0]??'':'',sourceReviewed:'false',identityConfirmed:'false',companyRole:'manufacturer',currency:'',website:'',categoryId:entry?.categoryId??'',receiveAfter:entry?.receiveAfter?'true':'false',units:'pcs',quantity:String(entry?.quantity??1),rows:'1',cols:'1',layers:'1',prefix:'A',structural:'false'})),[parts,setParts]=useState<Row[]>(entry?.part?[{pk:entry.part.id,name:entry.part.name,IPN:entry.part.ipn}]:[]),[query,setQuery]=useState(''),[categories,setCategories]=useState<Row[]>([]),[templates,setTemplates]=useState<Row[]>([]),[locations,setLocations]=useState<Row[]>([]),[manufacturers,setManufacturers]=useState<Row[]>([]),[suppliers,setSuppliers]=useState<Row[]>([]),[stocks,setStocks]=useState<Row[]>([]),[allocations,setAllocations]=useState<{locationId:string;quantity:string}[]>([{locationId:(entry?.kind==='receipt'||entry?.receiveAfter)?(entry?.sourceLocationId??''):'',quantity:String(entry?.quantity??1)}]),[batch,setBatch]=useState<{ipn:string;name:string;description:string}[]>([]),[layout,setLayout]=useState<CabinetLayout|null>(null),[bindings,setBindings]=useState<Record<string,string>>({}),[oldMeta,setOldMeta]=useState<Row|null>(null);
@@ -60,12 +61,24 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
  const mergeBase=mergeItems[0],mergeCandidate=stocks.find(r=>id(r)===fMergeStock(fields));
  const [quantityReviewed,setQuantityReviewed]=useState(entry?.quantity===undefined),[companyError,setCompanyError]=useState(false),[partialIdentityConfirmed,setPartialIdentityConfirmed]=useState(false);
  const [photoFields,setPhotoFields]=useState<PhotoInheritanceField[]|null>(null),[photoReviews,setPhotoReviews]=useState<InheritanceReview[]>([]);
- const [store,setStore]=useState<NativeQueueStore|null>(null),[history,setHistory]=useState<BrowserWorkRecord[]>([]),[queue,setQueue]=useState<NativeQueueItem[]>(initialQueue??[]),[prepared,setPrepared]=useState<BrowserPreparation|null>(null),[checks,setChecks]=useState<boolean[]>([false,false,false,false]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[completed,setCompleted]=useState(0),[confirmClose,setConfirmClose]=useState(false),[ipnStatus,setIpnStatus]=useState(''),[ipnBusy,setIpnBusy]=useState(false),[transferSourceCabId,setTransferSourceCabId]=useState(''),[transferTargetCabId,setTransferTargetCabId]=useState(''),[showTransferSourceGrid,setShowTransferSourceGrid]=useState(false),[transferStockLoading,setTransferStockLoading]=useState(false);
- const mounted=useRef(true),running=useRef(false),autoIpnDone=useRef(false),ipnTouched=useRef(false),transferStockGen=useRef(0),transferQtyTouched=useRef(false),transferStockIdRef=useRef(fields.stockId??'');
+ const [store,setStore]=useState<NativeQueueStore|null>(null),[history,setHistory]=useState<BrowserWorkRecord[]>([]),[queue,setQueue]=useState<NativeQueueItem[]>(initialQueue??[]),[prepared,setPrepared]=useState<BrowserPreparation|null>(null),[checks,setChecks]=useState<boolean[]>([false,false,false,false]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[completed,setCompleted]=useState(0),[confirmClose,setConfirmClose]=useState(false),[ipnStatus,setIpnStatus]=useState(''),[ipnBusy,setIpnBusy]=useState(false),[transferSourceCabId,setTransferSourceCabId]=useState(''),[transferTargetCabId,setTransferTargetCabId]=useState(''),[showTransferSourceGrid,setShowTransferSourceGrid]=useState(false),[transferStockLoading,setTransferStockLoading]=useState(false),[transferSlotParts,setTransferSlotParts]=useState<Record<string,string[]>>({}),[transferScanBusy,setTransferScanBusy]=useState(false),[transferPickError,setTransferPickError]=useState('');
+ const mounted=useRef(true),running=useRef(false),autoIpnDone=useRef(false),ipnTouched=useRef(false),transferStockGen=useRef(0),transferQtyTouched=useRef(false),transferStockIdRef=useRef(fields.stockId??''),transferSlotPartsRef=useRef<Record<string,string[]>>({}),transferScanAbort=useRef<AbortController|null>(null),readSlotStockRef=useRef(readSlotStock),allowKnownOccupancy=useRef(true);
+ readSlotStockRef.current=readSlotStock;
  transferStockIdRef.current=fields.stockId??'';
+ const mergeTransferSlotParts=useCallback((patch:Record<string,string[]>)=>{transferSlotPartsRef.current={...transferSlotPartsRef.current,...patch};setTransferSlotParts(transferSlotPartsRef.current)},[]);
+ const clearTransferSlotCache=useCallback(()=>{transferScanAbort.current?.abort();allowKnownOccupancy.current=false;transferSlotPartsRef.current={};setTransferSlotParts({});setTransferScanBusy(false);setTransferPickError('')},[]);
+ const readSlotPartIds=useCallback(async(lid:string,signal?:AbortSignal):Promise<string[]>=>{
+  const fast=readSlotStockRef.current;
+  if(fast){
+   const res=await fast(lid,signal);
+   return [...new Set(res.items.filter(x=>Number(x.quantity)>0).map(x=>String(x.partId)))];
+  }
+  const rows=records(await runner.listChoices('stock',lid));
+  return [...new Set(rows.filter(r=>Number(r.quantity)>0).map(r=>String(r.part)))];
+ },[runner]);
  const pending=history.filter(x=>x.state==='reviewed'||x.state==='sent'||x.state==='unknown'||x.state==='blocked'&&x.ackBinding!==undefined);
  const f=(k:string)=>fields[k]??'';
- const set=(k:string,v:string)=>{if(k==='ipn'){ipnTouched.current=true;setIpnStatus('')}if(k==='quantity'){if(entry?.quantity!==undefined)setQuantityReviewed(false);transferQtyTouched.current=true}if(k==='locationId')transferQtyTouched.current=false;setFields(p=>({...p,[k]:v,...(k==='locationId'?{stockId:''}:{})}));if(k==='categoryId'){setPhotoFields(null);setPhotoReviews([])}if(k==='locationId')setStocks([]);if(k==='rootId'){setOldMeta(null);setLayout(null);setBindings({});setLayoutStock(null);setLayoutMoves([]);setCellId('');setPast([]);setFuture([])}setPrepared(null);setChecks([false,false,false,false]);setPartialIdentityConfirmed(false);setMessage('')};
+ const set=(k:string,v:string)=>{if(k==='ipn'){ipnTouched.current=true;setIpnStatus('')}if(k==='quantity'){if(entry?.quantity!==undefined)setQuantityReviewed(false);transferQtyTouched.current=true}if(k==='locationId')transferQtyTouched.current=false;if(['locationId','stockId','targetId'].includes(k))setTransferPickError('');setFields(p=>({...p,[k]:v,...(k==='locationId'?{stockId:'',...(p.targetId===v?{targetId:''}:{})}:{})}));if(k==='categoryId'){setPhotoFields(null);setPhotoReviews([])}if(k==='locationId')setStocks([]);if(k==='rootId'){setOldMeta(null);setLayout(null);setBindings({});setLayoutStock(null);setLayoutMoves([]);setCellId('');setPast([]);setFuture([])}setPrepared(null);setChecks([false,false,false,false]);setPartialIdentityConfirmed(false);setMessage('')};
  async function refresh(s=store){if(!s)return;const rows=await s.list(runner.scope);if(mounted.current)setHistory(rows)}
  const needsCompanies=(k:Kind)=>(k==='part'&&!entry?.partialIdentity)||k==='company'||k==='manufacturer-part'||k==='supplier-part';
  async function loadCompanies(){
@@ -81,7 +94,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
   setCategories(records(a[0]));setTemplates(records(a[1]));setLocations(records(a[2]));
   if(includeCompanies)await loadCompanies();
  }
- useEffect(()=>{mounted.current=true;let opened:NativeQueueStore|undefined;void (__GATEWAY_BUILD__?Promise.resolve((runner as GatewayNativeRunner).store()):IndexedDbNativeWorkStore.open()).then(async s=>{opened=s;if(!mounted.current){s.close();return}setStore(s);await refresh(s);const saved=await s.resumeQueue(runner.scope);if(mounted.current&&saved.length)setQueue(saved);await choices(false)}).catch(()=>{if(mounted.current)setError('读取真实分类、模板、库位或操作日志失败。请检查连接和权限。')});return()=>{mounted.current=false;opened?.close()}},[runner]);
+ useEffect(()=>{mounted.current=true;let opened:NativeQueueStore|undefined;void (__GATEWAY_BUILD__?Promise.resolve((runner as GatewayNativeRunner).store()):IndexedDbNativeWorkStore.open()).then(async s=>{opened=s;if(!mounted.current){s.close();return}setStore(s);await refresh(s);const saved=await s.resumeQueue(runner.scope);if(mounted.current&&saved.length)setQueue(saved);await choices(false)}).catch(()=>{if(mounted.current)setError('读取真实分类、模板、库位或操作日志失败。请检查连接和权限。')});return()=>{mounted.current=false;transferScanAbort.current?.abort();opened?.close()}},[runner]);
  useEffect(()=>{if(needsCompanies(kind))void loadCompanies()},[runner,kind]);
  const ipnSourceNote=(r:GeneratedIpnResult)=>r.source==='mpn'?(r.deduplicated?'已按 MPN 生成并避开重号':'已按 MPN 自动填入（库内唯一）'):r.source==='sku'?(r.deduplicated?'已按 SKU 生成并避开重号':'已按 SKU 自动填入（库内唯一）'):r.source==='spec'?'已按分类与规格自动生成唯一 IPN':'已自动生成唯一内部 IPN';
  async function suggestUniqueIpn(silent=false){
@@ -114,6 +127,8 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
   try{
    const rows=records(await runner.listChoices('stock',locId));
    if(!mounted.current||g!==transferStockGen.current)return;
+   const sourcePids=[...new Set(rows.filter(r=>Number(r.quantity)>0).map(r=>String(r.part)))];
+   mergeTransferSlotParts({[locId]:sourcePids});
    setStocks(rows);
    const prevId=transferStockIdRef.current;
    const preferred=entry?.sourceLocationId===locId&&rows.some(r=>id(r)===entry.stockItemId)?entry.stockItemId??'':prevId&&rows.some(r=>id(r)===prevId)?prevId:rows.length===1?id(rows[0]):'';
@@ -124,10 +139,86 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
     ...(!transferQtyTouched.current&&chosenRow&&preferred!==prevId?{quantity:String(chosenRow.quantity),split:'false'}:{})
    }));
   }finally{if(mounted.current&&g===transferStockGen.current)setTransferStockLoading(false)}
- },[runner,entry?.sourceLocationId,entry?.stockItemId]);
+ },[runner,entry?.sourceLocationId,entry?.stockItemId,mergeTransferSlotParts]);
  useEffect(()=>{
   if(kind==='transfer'&&fields.locationId)void loadTransferStocks(fields.locationId).catch(()=>{});
  },[kind,fields.locationId,loadTransferStocks]);
+ const transferSrcCab=inferredCabinets.cabinets.find(c=>c.rootId===transferSourceCabId)??inferredCabinets.cabinets[0]??null;
+ const transferSrcStandalone=inferredCabinets.cabinets.length>0&&transferSourceCabId==='__standalone__';
+ const transferTgtCab=inferredCabinets.cabinets.find(c=>c.rootId===transferTargetCabId)??inferredCabinets.cabinets[0]??null;
+ const transferTgtStandalone=inferredCabinets.cabinets.length>0&&transferTargetCabId==='__standalone__';
+ useEffect(()=>{
+  transferScanAbort.current?.abort();
+  if(kind!=='transfer'||inferredCabinets.cabinets.length===0){setTransferScanBusy(false);return}
+  const ids=new Set<string>();
+  if(transferTgtStandalone)inferredCabinets.standalone.forEach(l=>ids.add(l.id));
+  else if(transferTgtCab){transferTgtCab.leafIds.forEach(x=>ids.add(x));transferTgtCab.extras.forEach(x=>ids.add(x.id))}
+  if(showTransferSourceGrid){
+   if(transferSrcStandalone)inferredCabinets.standalone.forEach(l=>ids.add(l.id));
+   else if(transferSrcCab){transferSrcCab.leafIds.forEach(x=>ids.add(x));transferSrcCab.extras.forEach(x=>ids.add(x.id))}
+  }
+  if(allowKnownOccupancy.current&&knownOccupancy){
+   const seed:Record<string,string[]>={};
+   for(const lid of ids){
+    if(!Object.hasOwn(transferSlotPartsRef.current,lid)&&knownOccupancy[lid]===false)seed[lid]=[];
+   }
+   if(Object.keys(seed).length>0)mergeTransferSlotParts(seed);
+  }
+  const missing=[...ids].filter(lid=>!Object.hasOwn(transferSlotPartsRef.current,lid));
+  if(!missing.length){setTransferScanBusy(false);return}
+  const ac=new AbortController();transferScanAbort.current=ac;setTransferScanBusy(true);
+  void (async()=>{
+   try{
+    const queue=[...missing];
+    const workers=Array.from({length:Math.min(6,queue.length)},async()=>{
+     while(queue.length&&!ac.signal.aborted&&mounted.current){
+      const lid=queue.shift();if(!lid)break;
+      try{
+       const pids=await readSlotPartIds(lid,ac.signal);
+       if(ac.signal.aborted||!mounted.current)return;
+       mergeTransferSlotParts({[lid]:pids});
+      }catch{/**/}
+     }
+    });
+    await Promise.all(workers);
+   }finally{if(mounted.current&&!ac.signal.aborted)setTransferScanBusy(false)}
+  })();
+  return()=>ac.abort();
+ },[kind,inferredCabinets,transferTgtStandalone,transferTgtCab?.rootId,showTransferSourceGrid,transferSrcStandalone,transferSrcCab?.rootId,knownOccupancy,readSlotPartIds,mergeTransferSlotParts]);
+ const transferSelectedStock=stocks.find(r=>id(r)===fields.stockId);
+ const transferSelectedPartId=transferSelectedStock?String(transferSelectedStock.part):'';
+ const slotHasOtherPart=(locId:string,partId=transferSelectedPartId)=>{
+  if(!Object.hasOwn(transferSlotParts,locId))return false;
+  const pids=transferSlotParts[locId];
+  if(!pids.length)return false;
+  return !partId||pids.some(pid=>pid!==partId);
+ };
+ const transferLiveOccupancy=useMemo(()=>Object.fromEntries(Object.entries(transferSlotParts).map(([k,pids])=>[k,pids.length>0])),[transferSlotParts]);
+ useEffect(()=>{
+  if(kind==='transfer'&&fields.targetId&&slotHasOtherPart(fields.targetId)){
+   setFields(p=>({...p,targetId:''}));
+   setTransferPickError('已清空原目标库位：该格存放的是其他元件，不可混放。');
+  }
+ },[kind,fields.targetId,transferSelectedPartId,transferSlotParts]);
+ async function pickTransferTarget(locId:string){
+  if(!locId||locId===f('locationId'))return;
+  setTransferPickError('');
+  if(Object.hasOwn(transferSlotPartsRef.current,locId)){
+   if(slotHasOtherPart(locId)){setTransferPickError('该库位已有其他元件，一格仅限存放同一种元件。');return}
+   set('targetId',locId);
+   return;
+  }
+  try{
+   const pids=await readSlotPartIds(locId);
+   if(!mounted.current)return;
+   mergeTransferSlotParts({[locId]:pids});
+   const conflict=pids.length>0&&(!transferSelectedPartId||pids.some(pid=>pid!==transferSelectedPartId));
+   if(conflict){setTransferPickError('该库位已有其他元件，一格仅限存放同一种元件。');return}
+   set('targetId',locId);
+  }catch{
+   if(mounted.current)setTransferPickError('读取目标库位库存失败，为避免混放，暂不可选择该库位。');
+  }
+ }
  const newPart=(row:{ipn:string;name:string;description:string}):NativeWorkInput=>({id:uid(),kind:'create-part',payload:{...row,categoryId:f('categoryId'),categoryName:name(categories.find(r=>id(r)===f('categoryId'))!),units:f('units')}});
  const oldCabinet=oldMeta&&f('rootId')?readCabinetMetadata(oldMeta,nativeLocationTree(locations),f('rootId')):null;
  const preserved=layout?preservedCabinetBindings(oldCabinet,layout):{};
@@ -191,7 +282,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
   setLayout(draft);const hasChildren=tree.some(x=>x.parentId===root);setBindings(hasChildren?{}:Object.fromEntries(draft.cells.flatMap(c=>c.drawer.compartments.map(x=>[x.id,'@new']))));setMessage('柜体根库位已验证。请审核格子与实际库位绑定，再保存柜体。');
  }
  async function reloadSavedCabinet(rootId:string){const rows=records(await runner.listChoices('locations')),raw=await runner.readMetadata(rootId),saved=readCabinetMetadata(raw,nativeLocationTree(rows),rootId);if(!saved)throw Error('saved cabinet missing');setLocations(rows);setOldMeta(raw);setLayout(saved.layout);setBindings(Object.fromEntries(saved.leafBindings.map(b=>[b.compartmentId,b.locationId])));setPast([]);setFuture([]);setCellId('');invalidateLayoutReview()}
- async function execute(){if(!store||!prepared||!checks.every(Boolean))return;const p=prepared;if(p.input.kind==='create-part'&&entry?.beforeCreate)await entry.beforeCreate();const a:BrowserApproval={preparationSha256:await browserPreparationHash(p),...(production?{productionConfirmed:true,productionEvidenceSha256:runner.productionEvidenceSha256}:{disposableConfirmed:true}),visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};const r=__GATEWAY_BUILD__?await (runner as GatewayNativeRunner).execute(p,a):await (runner as BrowserNativeWorkflow).execute(p,a,store as IndexedDbNativeWorkStore);await refresh();setPrepared(null);setChecks([false,false,false,false]);if(r.status==='verified'){setCompleted(n=>n+1);const remaining=await store.resumeQueue(runner.scope);setQueue(remaining);if(!remaining.length&&p.input.kind==='create-part')setBatch([]);if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='transfer-stock'&&kind==='batch-transfer'){setBatchMoves([]);setStocks([])}if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='merge-stock'){setMergeItems([]);setMergeHistory(false);setStocks([])}setMessage('本项已读回验证。');await choices();onVerified();if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='update-location-metadata'&&kind==='layout')await reloadSavedCabinet(String(p.input.payload.payload.locationId));if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='create-location'&&p.input.payload.payload.cabinetDraft){const record=await store.get(runner.scope,p.id);if(!record)throw Error('cabinet root evidence missing');await continueCabinet(record)}}else{setError(r.status==='unknown'?'写入结果未知，请先恢复读取。':'操作被阻止，未通过读回校验。')}}
+ async function execute(){if(!store||!prepared||!checks.every(Boolean))return;const p=prepared;if(p.input.kind==='create-part'&&entry?.beforeCreate)await entry.beforeCreate();const a:BrowserApproval={preparationSha256:await browserPreparationHash(p),...(production?{productionConfirmed:true,productionEvidenceSha256:runner.productionEvidenceSha256}:{disposableConfirmed:true}),visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};const r=__GATEWAY_BUILD__?await (runner as GatewayNativeRunner).execute(p,a):await (runner as BrowserNativeWorkflow).execute(p,a,store as IndexedDbNativeWorkStore);await refresh();setPrepared(null);setChecks([false,false,false,false]);if(r.status==='verified'){setCompleted(n=>n+1);const remaining=await store.resumeQueue(runner.scope);setQueue(remaining);if(!remaining.length&&p.input.kind==='create-part')setBatch([]);if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='transfer-stock'&&kind==='batch-transfer'){setBatchMoves([]);setStocks([])}if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='merge-stock'){setMergeItems([]);setMergeHistory(false);setStocks([])}if(p.input.kind==='operation'&&p.input.payload.kind==='transfer-stock'){clearTransferSlotCache();if(fields.locationId)void loadTransferStocks(fields.locationId).catch(()=>{})}setMessage('本项已读回验证。');await choices();onVerified();if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='update-location-metadata'&&kind==='layout')await reloadSavedCabinet(String(p.input.payload.payload.locationId));if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='create-location'&&p.input.payload.payload.cabinetDraft){const record=await store.get(runner.scope,p.id);if(!record)throw Error('cabinet root evidence missing');await continueCabinet(record)}}else{setError(r.status==='unknown'?'写入结果未知，请先恢复读取。':'操作被阻止，未通过读回校验。')}}
  const partPicker=<><SearchField label="查找真实元件" placeholder="名称 / IPN / 型号" value={query} onChange={setQuery} submitDisabled={busy||!query.trim()} onSubmit={()=>void perform(async()=>setParts(records(await runner.searchParts(query))))}/>{select('partId','元件',parts)}</>;
  const close=()=>{if(busy)return;if(prepared||queue.length||batch.length||kind==='layout'&&(layout||f('rootId'))||kind==='new-cabinet'&&!!f('name')||kind==='company'&&!!f('name')||kind==='move-category'&&!!f('categoryId')||kind==='manufacturer-part'&&!!f('mpn')||kind==='supplier-part'&&!!f('sku')||kind==='merge'&&mergeItems.length||kind==='batch-transfer'&&batchMoves.length){setConfirmClose(true);return}onClose()};
  return <main className="mx-auto max-w-[1100px] px-4 md:px-8 py-6 space-y-5 pb-28"><div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{kind==='new-cabinet'?'新建柜体':kind==='layout'&&cabinetIntent!=='bind'?({expand:'扩容柜体',edit:'编辑布局',number:'修改库位编号',settings:'柜体设置'}[cabinetIntent]):production?'真实库存业务操作':'隔离实例业务验收'}</h2><Button variant="secondary" disabled={busy} onClick={close}>返回库存</Button></div>
@@ -221,14 +312,13 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
  {kind==='transfer'&&(()=>{
   const sourceLoc=storageLeaves.find(r=>id(r)===f('locationId'));
   const targetLoc=storageLeaves.find(r=>id(r)===f('targetId'));
-  const selectedStock=stocks.find(r=>id(r)===f('stockId'));
+  const selectedStock=transferSelectedStock;
   const stockQtyNum=selectedStock?Number(selectedStock.quantity):0;
   const qtyNum=Number(f('quantity'));
   const isPartial=Number.isFinite(stockQtyNum)&&stockQtyNum>0&&Number.isFinite(qtyNum)&&qtyNum>0&&qtyNum<stockQtyNum;
-  const srcCab=inferredCabinets.cabinets.find(c=>c.rootId===transferSourceCabId)??inferredCabinets.cabinets[0]??null;
-  const srcStandalone=inferredCabinets.cabinets.length>0&&transferSourceCabId==='__standalone__';
-  const tgtCab=inferredCabinets.cabinets.find(c=>c.rootId===transferTargetCabId)??inferredCabinets.cabinets[0]??null;
-  const tgtStandalone=inferredCabinets.cabinets.length>0&&transferTargetCabId==='__standalone__';
+  const srcCab=transferSrcCab,srcStandalone=transferSrcStandalone;
+  const tgtCab=transferTgtCab,tgtStandalone=transferTgtStandalone;
+  const targetLeaves=storageLeaves.filter(r=>id(r)!==f('locationId'));
   return <div className="space-y-5">
    <div className="studio-transfer-route" aria-label="移库路径预览">
     <div className="min-w-0">
@@ -245,7 +335,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
     <div className="min-w-0 sm:text-right">
      <span className="block text-xs text-muted">目标库位</span>
      <strong className="block text-sm truncate">{targetLoc?locationLabel(targetLoc):'待选择目标'}</strong>
-     <span className="block text-xs text-muted truncate">{targetLoc?'点击下方柜格可快速切换':'可通过下拉或柜格分配'}</span>
+     <span className="block text-xs text-muted truncate">{targetLoc?'点击下方柜格可快速切换':'仅空闲格与同元件格可选'}</span>
     </div>
    </div>
 
@@ -263,11 +353,11 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
       {inferredCabinets.cabinets.map(c=><Button key={c.rootId} type="button" size="sm" variant={!srcStandalone&&srcCab?.rootId===c.rootId?'primary':'secondary'} onClick={()=>setTransferSourceCabId(c.rootId)}>{c.title}</Button>)}
       {inferredCabinets.standalone.length>0&&<Button type="button" size="sm" variant={srcStandalone?'primary':'secondary'} onClick={()=>setTransferSourceCabId('__standalone__')}>其他库位（{inferredCabinets.standalone.length}）</Button>}
      </div>
-     {srcStandalone?<div className="flex flex-wrap gap-1.5">{inferredCabinets.standalone.map(l=><Button key={l.id} type="button" size="sm" variant={f('locationId')===l.id?'primary':'secondary'} onClick={()=>set('locationId',l.id)}>{l.name}</Button>)}</div>:srcCab&&<CabinetMatrix key={'src-'+srcCab.rootId} cabinet={srcCab.cabinet} names={srcCab.names} showZoom={false} confirmSubcompartment occupied={()=>false} stockLabels={{occupied:'有库存',empty:'可选'}} selection={locId=>locId===f('locationId')?'assigned':'available'} onSelect={locId=>set('locationId',locId)}/>}
+     {srcStandalone?<div className="flex flex-wrap gap-1.5">{inferredCabinets.standalone.map(l=>{const empty=Object.hasOwn(transferSlotParts,l.id)&&transferSlotParts[l.id].length===0;return <Button key={l.id} type="button" size="sm" disabled={empty} variant={f('locationId')===l.id?'primary':'secondary'} onClick={()=>set('locationId',l.id)}>{l.name}{empty?'（空闲）':''}</Button>})}</div>:srcCab&&<CabinetMatrix key={'src-'+srcCab.rootId} cabinet={srcCab.cabinet} names={srcCab.names} showZoom={false} confirmSubcompartment liveOccupancy={transferLiveOccupancy} occupied={()=>false} stockLabels={{occupied:'有库存',empty:'空闲'}} selection={locId=>locId===f('locationId')?'assigned':Object.hasOwn(transferSlotParts,locId)&&transferSlotParts[locId].length===0?'blocked':'available'} onSelect={locId=>set('locationId',locId)}/>}
     </div>}
     <label className="block min-w-0">库存条目<select aria-label="库存条目" disabled={busy} value={f('stockId')} onChange={e=>set('stockId',e.target.value)}><option value="">{transferStockLoading?'正在读取库存条目…':'请选择'}</option>{stocks.map(r=><option key={id(r)} value={id(r)}>Part {String(r.part)} · {String(r.quantity)} 件 · {String(r.batch??'无批次')} (#{id(r)})</option>)}</select></label>
     {stocks.length>0&&<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-     {stocks.map(r=>{const active=f('stockId')===id(r);return <button key={id(r)} type="button" disabled={busy} onClick={()=>{transferQtyTouched.current=false;setFields(p=>({...p,stockId:id(r),quantity:String(r.quantity),split:'false'}));setPrepared(null);setChecks([false,false,false,false]);setMessage('')}} className={'text-left rounded-lg border px-3 py-2 transition-colors '+(active?'border-primary bg-[#f4f8f5]':'border-line bg-canvas hover:border-control')}>
+     {stocks.map(r=>{const active=f('stockId')===id(r);return <button key={id(r)} type="button" disabled={busy} onClick={()=>{transferQtyTouched.current=false;setTransferPickError('');setFields(p=>({...p,stockId:id(r),quantity:String(r.quantity),split:'false'}));setPrepared(null);setChecks([false,false,false,false]);setMessage('')}} className={'text-left rounded-lg border px-3 py-2 transition-colors '+(active?'border-primary bg-[#f4f8f5]':'border-line bg-canvas hover:border-control')}>
       <div className="flex items-center justify-between gap-2">
        <strong className="text-sm">{entry?.part?.id===String(r.part)&&entry?.part?.name?entry.part.name:`Part ${String(r.part)}`}</strong>
        <span className="studio-status-pill" data-tone={active?'ok':'neutral'}>{String(r.quantity)} 件</span>
@@ -280,16 +370,17 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,onC
 
    <section className="space-y-3 pt-4 border-t border-line" aria-label="目标库位与数量">
     <h3 className="text-sm font-semibold">目标库位与数量</h3>
-    {select('targetId','目标库位',storageLeaves.filter(r=>id(r)!==f('locationId')))}
+    <label className="block min-w-0">目标库位<select aria-label="目标库位" disabled={busy} value={f('targetId')} onChange={e=>{const v=e.target.value;if(!v)set('targetId','');else void pickTransferTarget(v)}}><option value="">请选择</option>{targetLeaves.map(r=>{const lid=id(r),blocked=slotHasOtherPart(lid),samePart=!blocked&&(transferSlotParts[lid]?.length??0)>0;return <option key={lid} value={lid} disabled={blocked}>{name(r)} ({lid}){blocked?' · 已有其他元件':samePart?' · 同元件':''}</option>})}</select></label>
     {inferredCabinets.cabinets.length>0&&<div className="studio-inset space-y-2.5">
      <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-xs font-medium text-muted">快捷点选柜格作为目标库位</span>
+      <span className="text-xs font-medium text-muted">{transferScanBusy?'正在读取柜格占用与元件归属…':'快捷点选目标柜格（仅空闲与同元件可选）'}</span>
       <div className="flex flex-wrap gap-1.5">
        {inferredCabinets.cabinets.map(c=><Button key={c.rootId} type="button" size="sm" variant={!tgtStandalone&&tgtCab?.rootId===c.rootId?'primary':'secondary'} onClick={()=>setTransferTargetCabId(c.rootId)}>{c.title}</Button>)}
        {inferredCabinets.standalone.length>0&&<Button type="button" size="sm" variant={tgtStandalone?'primary':'secondary'} onClick={()=>setTransferTargetCabId('__standalone__')}>其他库位（{inferredCabinets.standalone.length}）</Button>}
       </div>
      </div>
-     {tgtStandalone?<div className="flex flex-wrap gap-1.5">{inferredCabinets.standalone.filter(l=>l.id!==f('locationId')).map(l=><Button key={l.id} type="button" size="sm" variant={f('targetId')===l.id?'primary':'secondary'} onClick={()=>set('targetId',l.id)}>{l.name}</Button>)}</div>:tgtCab&&<><CabinetMatrix key={'tgt-'+tgtCab.rootId} cabinet={tgtCab.cabinet} names={tgtCab.names} showZoom={false} confirmSubcompartment occupied={()=>false} stockLabels={{occupied:'有库存',empty:'可选'}} selection={locId=>locId===f('targetId')?'assigned':locId===f('locationId')?'blocked':'available'} onSelect={locId=>{if(locId!==f('locationId'))set('targetId',locId)}}/>{tgtCab.extras.length>0&&<div className="flex flex-wrap gap-1.5">{tgtCab.extras.filter(x=>x.id!==f('locationId')).map(x=><Button key={x.id} type="button" size="sm" variant={f('targetId')===x.id?'primary':'secondary'} onClick={()=>set('targetId',x.id)}>{x.name}</Button>)}</div>}</>}
+     {tgtStandalone?<div className="flex flex-wrap gap-1.5">{inferredCabinets.standalone.filter(l=>l.id!==f('locationId')).map(l=>{const blocked=slotHasOtherPart(l.id);return <Button key={l.id} type="button" size="sm" disabled={blocked} title={blocked?'已有其他元件，不可混放':undefined} variant={f('targetId')===l.id?'primary':'secondary'} onClick={()=>void pickTransferTarget(l.id)}>{l.name}{blocked?'（已有其他元件）':''}</Button>})}</div>:tgtCab&&<><CabinetMatrix key={'tgt-'+tgtCab.rootId} cabinet={tgtCab.cabinet} names={tgtCab.names} showZoom={false} confirmSubcompartment liveOccupancy={transferLiveOccupancy} occupied={()=>false} stockLabels={{occupied:'同元件',empty:'空闲'}} selection={locId=>locId===f('targetId')?'assigned':locId===f('locationId')||slotHasOtherPart(locId)?'blocked':'available'} onSelect={locId=>void pickTransferTarget(locId)}/>{tgtCab.extras.length>0&&<div className="flex flex-wrap gap-1.5">{tgtCab.extras.filter(x=>x.id!==f('locationId')).map(x=>{const blocked=slotHasOtherPart(x.id);return <Button key={x.id} type="button" size="sm" disabled={blocked} title={blocked?'已有其他元件，不可混放':undefined} variant={f('targetId')===x.id?'primary':'secondary'} onClick={()=>void pickTransferTarget(x.id)}>{x.name}{blocked?'（已有其他元件）':''}</Button>})}</div>}</>}
+     {transferPickError&&<p role="alert" className="text-xs text-danger">{transferPickError}</p>}
     </div>}
     <div className="flex flex-wrap items-end gap-2">
      <div className="flex-1 min-w-[140px]">{input('quantity','转移数量')}</div>
