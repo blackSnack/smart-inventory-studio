@@ -266,3 +266,11 @@ textarea.studio-csv-editor{min-height:160px;height:160px;font-size:16px;line-hei
 .studio-review-diff{border:1px solid var(--color-line);border-radius:10px;background:var(--color-canvas);overflow:hidden}
 .studio-review-step{padding:10px 12px;display:flex;flex-direction:column;gap:4px}
 .studio-review-step+.studio-review-step{border-top:1px solid var(--color-line)}
+.studio-dialog-progress{position:absolute;inset-inline:0;bottom:-1px;height:2px;overflow:hidden;background:transparent;pointer-events:none}
+.studio-dialog-progress::after{content:'';position:absolute;inset-block:0;left:0;width:36%;background:var(--color-primary);border-radius:9999px;animation:studio-indeterminate 1.15s ease-in-out infinite}
+@keyframes studio-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
+.studio-spin svg{animation:studio-spin .85s linear infinite}
+@keyframes studio-spin{to{transform:rotate(360deg)}}
+.studio-skeleton{border-radius:8px;background:linear-gradient(90deg,var(--color-sage) 25%,#e7eaee 50%,var(--color-sage) 75%);background-size:200% 100%;animation:studio-shimmer 1.2s ease-in-out infinite}
+@keyframes studio-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.studio-action-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}

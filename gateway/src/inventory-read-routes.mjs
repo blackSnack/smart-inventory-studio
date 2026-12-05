@@ -12,7 +12,7 @@ const root='/api/v1/';
 const known=/^\/api\/v1\/(?:capabilities|parts(?:\/[1-9]\d{0,17})?|enrichment-baseline\/[1-9]\d{0,17}|categories|parameters|locations|stock|search|metadata)$/;
 const routePrefix=/^\/api\/v1\/(?:parts)(?:\/|$)/;
 export function createInventoryReadCache(){
-  return {schemas:new Map(),inFlightSchemas:new Map()};
+  return {schemas:new Map(),inFlightSchemas:new Map(),versions:new Map(),inFlightVersions:new Map()};
 }
 function pruneMap(map,max){
   while(map.size>max){
@@ -101,12 +101,13 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
   const operation=path.slice(root.length);
   const keys=operation==='parts'||operation==='search'?['q','limit','offset']:
     operation==='parameters'?['partId','categoryId','templateId','limit','offset']:
-    operation==='stock'?['partId','locationId','limit','offset']:
+    operation==='stock'?['partId','locationId','cascade','limit','offset']:
     operation==='metadata'?['locationId']:['categories','locations'].includes(operation)?['limit','offset']:[];
   const query=parseQuery(searchParams,keys);
   const paged=keys.includes('limit')?page(query):null;
   if(query.q!==undefined&&query.q.length>200)throw invalid();
   for(const key of ['partId','categoryId','templateId','locationId'])if(query[key]!==undefined&&!validId(query[key]))throw invalid();
+  if(query.cascade!==undefined&&(query.cascade!=='true'||!query.locationId||!!query.partId))throw invalid();
   if(operation==='stock'&&Number(!!query.partId)+Number(!!query.locationId)!==1||
     operation==='parameters'&&[query.partId,query.categoryId,query.templateId].filter(Boolean).length>1||
     operation==='metadata'&&!query.locationId)throw invalid();
@@ -140,6 +141,27 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
     return localInFlightSchema;
   };
   const forceFreshSchema=includeVersion;
+  const versionUrl=new URL('api/',bridge.base);
+  const readFreshVersion=()=>{
+    const inFlightMap=readCache?.inFlightVersions;
+    if(inFlightMap&&inFlightMap.has(cacheScope))return inFlightMap.get(cacheScope);
+    const pending=baseFetch(versionUrl,{method:'GET'}).then(async versionResponse=>{
+      let raw;try{raw=await versionResponse.json()}catch{throw fail()}
+      try{nativeApiVersion(raw)}catch{throw unsupported()}
+      if(readCache){
+        readCache.versions.set(cacheScope,{raw,expiresAt:Date.now()+CACHE_TTL_MS});
+        pruneMap(readCache.versions,MAX_SCHEMA_CACHE);
+      }
+      return raw;
+    }).catch(err=>{
+      if(readCache)readCache.versions.delete(cacheScope);
+      throw err;
+    }).finally(()=>{
+      if(inFlightMap&&inFlightMap.get(cacheScope)===pending)inFlightMap.delete(cacheScope);
+    });
+    if(inFlightMap)inFlightMap.set(cacheScope,pending);
+    return pending;
+  };
   const request=async(input,init={})=>{
     const u=new URL(input instanceof URL?input.href:input);
     if(u.pathname===schemaUrl.pathname&&u.searchParams.get('format')==='json'&&(init.method??'GET')==='GET'){
@@ -153,8 +175,8 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
   // is never placed in adapter headers; the server transport injects it itself.
   const token='server-owned';
   try{
-    const versionResponse=await request(new URL('api/',bridge.base),{method:'GET'});
-    let raw;try{raw=await versionResponse.json()}catch{throw fail()}
+    const cachedVersion=!forceFreshSchema&&readCache?readCache.versions.get(cacheScope):null;
+    const raw=cachedVersion&&cachedVersion.expiresAt>Date.now()?cachedVersion.raw:await readFreshVersion();
     let version;try{version=nativeApiVersion(raw)}catch{throw unsupported()}
     versionCacheKey=cacheScope+'\0'+String(version)+'\0'+String(raw?.version??'');
     const schema=await probeSchema(bridge.base,token,declarations,request);
@@ -198,7 +220,11 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
     }else if(operation==='stock'){
       if(!caps.stock)throw unsupported();
       if(query.partId)result=paginate(await reader.getStockByPart(query.partId),paged);
-      else {
+      else if(query.cascade==='true'){
+        const stock=await InvenTreeLocationStockReader.open(bridge.base,token,request);
+        const items=await stock.getStockUnderLocation(query.locationId);
+        result={rootLocationId:query.locationId,...paginate(items,paged)};
+      }else{
         const stock=await InvenTreeLocationStockReader.open(bridge.base,token,request);
         const readback=await stock.getLocationStock(query.locationId);
         result={locationId:readback.locationId,hasPositiveQuantity:readback.hasPositiveQuantity,...paginate(readback.items,paged)};

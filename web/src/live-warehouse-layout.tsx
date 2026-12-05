@@ -1,7 +1,7 @@
 import type {CabinetIntent} from '../../src/native-cabinet-edit';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button,Panel,Modal,SearchField} from './ui';
-import {Grid3X3,Refresh} from './icons';
+import {Edit,Grid3X3,Maximize,Plus,Refresh,Settings} from './icons';
 import {CabinetMatrix} from './cabinet-matrix';
 import {inferLiveCabinets} from './infer-live-cabinets';
 import type {LocationStockReadback} from '../../src/inventree-location-stock';
@@ -9,7 +9,7 @@ import type {CabinetMetadata} from '../../src/cabinet-metadata';
 import type {LocationSummary} from '../../src/inventory-provider';
 import type {StockPort,MetadataPort} from './gateway-ports';
 
-export function LiveWarehouseLayout({locations,open,openStock,openCatalog,managed=false,canWrite=false,sharedOccupancy,onOccupancyUpdate,onTransfer,canMerge=false,onMerge,onBatchTransfer,onCabinetAction,onNewCabinet}:{locations:LocationSummary[];open:(model:string)=>Promise<MetadataPort>;openStock:()=>Promise<StockPort>;openCatalog?:()=>Promise<{getPart(id:string):Promise<{name:string;ipn?:string|null}>}>;managed?:boolean;canWrite?:boolean;sharedOccupancy?:Record<string,boolean>;onOccupancyUpdate?:(patch:Record<string,boolean>)=>void;onTransfer?:(locationId:string,stockId:string)=>void;canMerge?:boolean;onMerge?:(locationId:string,stockId:string)=>void;onBatchTransfer?:(locationId:string,stockId:string)=>void;onCabinetAction?:(intent:CabinetIntent,rootId:string)=>void;onNewCabinet?:()=>void}){
+export function LiveWarehouseLayout({locations,open,openStock,openCatalog,managed=false,canWrite=false,sharedOccupancy,onOccupancyUpdate,sharedSlotItems,onSlotItemsUpdate,onCreateSlot,onTransfer,canMerge=false,onMerge,onBatchTransfer,onCabinetAction,onNewCabinet}:{locations:LocationSummary[];open:(model:string)=>Promise<MetadataPort>;openStock:()=>Promise<StockPort>;openCatalog?:()=>Promise<{getPart(id:string):Promise<{name:string;ipn?:string|null}>}>;managed?:boolean;canWrite?:boolean;sharedOccupancy?:Record<string,boolean>;onOccupancyUpdate?:(patch:Record<string,boolean>)=>void;sharedSlotItems?:Record<string,{partId:string;quantity:string}[]>;onSlotItemsUpdate?:(patch:Record<string,{partId:string;quantity:string}[]>)=>void;onCreateSlot?:(parentId:string)=>void;onTransfer?:(locationId:string,stockId:string)=>void;canMerge?:boolean;onMerge?:(locationId:string,stockId:string)=>void;onBatchTransfer?:(locationId:string,stockId:string)=>void;onCabinetAction?:(intent:CabinetIntent,rootId:string)=>void;onNewCabinet?:()=>void}){
  const [model,setModel]=useState(managed?'stocklocation':''),[root,setRoot]=useState(''),[layout,setLayout]=useState<CabinetMetadata|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[unmanaged,setUnmanaged]=useState(false);
  const [stockStatus,setStockStatus]=useState<Record<string,boolean>>({}),[stockBusy,setStockBusy]=useState(false),[stockError,setStockError]=useState(''),[stockRead,setStockRead]=useState(false);const stockAbort=useRef<AbortController|null>(null);
  const [selectedLocation,setSelectedLocation]=useState<string|null>(null),[locationStock,setLocationStock]=useState<LocationStockReadback|null>(null),[locationBusy,setLocationBusy]=useState(false),[locationError,setLocationError]=useState(false);const detailAbort=useRef<AbortController|null>(null);
@@ -18,6 +18,8 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  const [autoStatus,setAutoStatus]=useState<Record<string,boolean>>({});const [autoBusy,setAutoBusy]=useState(false);const [autoError,setAutoError]=useState('');const [autoGeneration,setAutoGeneration]=useState(0);const autoAbort=useRef<AbortController|null>(null);
  const sharedOccRef=useRef<Record<string,boolean>>(sharedOccupancy??{});sharedOccRef.current=sharedOccupancy??{};
  const onOccUpdateRef=useRef(onOccupancyUpdate);onOccUpdateRef.current=onOccupancyUpdate;
+ const sharedSlotsRef=useRef(sharedSlotItems??{});sharedSlotsRef.current=sharedSlotItems??{};
+ const onSlotItemsUpdateRef=useRef(onSlotItemsUpdate);onSlotItemsUpdateRef.current=onSlotItemsUpdate;
  const autoStatusRef=useRef(autoStatus);autoStatusRef.current=autoStatus;
  const [locationFilter,setLocationFilter]=useState('');
  const generation=useRef(0);
@@ -41,8 +43,8 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  useEffect(()=>{
   autoAbort.current?.abort();
   if(!activeCabinet){setAutoBusy(false);return}
-  const allIds=activeCabinet.leafIds;
-  const ids=autoGeneration>0?allIds:allIds.filter(id=>!Object.hasOwn(sharedOccRef.current,id)&&!Object.hasOwn(autoStatusRef.current,id));
+  const allIds=[...activeCabinet.leafIds,...activeCabinet.extras.map(x=>x.id)];
+  const ids=autoGeneration>0?allIds:allIds.filter(id=>!Object.hasOwn(sharedOccRef.current,id)&&!Object.hasOwn(autoStatusRef.current,id)||!Object.hasOwn(sharedSlotsRef.current,id));
   if(!ids.length){setAutoBusy(false);return}
   const ac=new AbortController();autoAbort.current=ac;
   setAutoBusy(true);setAutoError('');
@@ -51,7 +53,29 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
    try{
     const reader=await openStock();
     if(cancelled||ac.signal.aborted)return;
-    const queue=[...ids];
+    if(reader.getStockUnderLocation){
+     try{
+      const rows=await reader.getStockUnderLocation(activeCabinet.rootId,ac.signal);
+      if(ac.signal.aborted||cancelled)return;
+      const slotPatch:Record<string,{partId:string;quantity:string}[]>={};
+      for(const lid of allIds)slotPatch[lid]=[];
+      for(const row of rows){
+       if(Number(row.quantity)>0&&Object.hasOwn(slotPatch,row.locationId)){
+        slotPatch[row.locationId].push({partId:row.partId,quantity:row.quantity});
+       }
+      }
+      const occPatch:Record<string,boolean>={};
+      for(const [lid,entries] of Object.entries(slotPatch))occPatch[lid]=entries.length>0;
+      setAutoStatus(prev=>({...prev,...occPatch}));
+      onOccUpdateRef.current?.(occPatch);
+      onSlotItemsUpdateRef.current?.(slotPatch);
+      return;
+     }catch{
+      if(ac.signal.aborted||cancelled)return;
+     }
+    }
+    const queue=[...activeCabinet.leafIds.filter(id=>autoGeneration>0||(!Object.hasOwn(sharedOccRef.current,id)&&!Object.hasOwn(autoStatusRef.current,id)))];
+    if(!queue.length)return;
     let failedCount=0;
     const workerCount=Math.min(6,queue.length);
     const workers=Array.from({length:workerCount},async()=>{
@@ -64,6 +88,7 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
         const patch={[id]:res.hasPositiveQuantity};
         setAutoStatus(prev=>({...prev,...patch}));
         onOccUpdateRef.current?.(patch);
+        onSlotItemsUpdateRef.current?.({[id]:res.items.filter(x=>Number(x.quantity)>0).map(x=>({partId:x.partId,quantity:x.quantity}))});
        }
       }catch{
        failedCount++;
@@ -97,6 +122,7 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
     const patch={[id]:result.hasPositiveQuantity};
     setAutoStatus(prev=>({...prev,...patch}));
     onOccUpdateRef.current?.(patch);
+    onSlotItemsUpdateRef.current?.({[id]:result.items.filter(x=>Number(x.quantity)>0).map(x=>({partId:x.partId,quantity:x.quantity}))});
     const missing=[...new Set(result.items.map(i=>i.partId))].filter(pid=>!partMetaRef.current[pid]).slice(0,20);
     if(missing.length&&openCatalog){
      try{
@@ -134,6 +160,7 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  const mergedAutoStatus=useMemo(()=>sharedOccupancy?{...sharedOccupancy,...autoStatus}:autoStatus,[sharedOccupancy,autoStatus]);
  const occupiedCount=activeCabinet?activeCabinet.leafIds.filter(id=>mergedAutoStatus[id]===true).length:0;
  const emptyCount=activeCabinet?activeCabinet.leafIds.filter(id=>mergedAutoStatus[id]===false).length:0;
+ const activeRootStructural=activeCabinet?Boolean(byId.get(activeCabinet.rootId)?.structural):false;
 
  return <div className="space-y-4">
   {inferred.cabinets.length>0&&<>
@@ -146,12 +173,13 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
    {activeCabinet&&!showStandalone&&<Panel variant="surface" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <h3 className="font-semibold text-lg">{activeCabinet.title}</h3>
-     <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="secondary" disabled={autoBusy} onClick={()=>setAutoGeneration(g=>g+1)}><Refresh/>{autoBusy?'读取占用中…':'刷新库存状态'}</Button>
-      {canWrite&&onCabinetAction&&<>
-       <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('edit',activeCabinet.rootId)}>编辑布局</Button>
-       <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('expand',activeCabinet.rootId)}>扩容柜体</Button>
-       <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('settings',activeCabinet.rootId)}>柜体设置</Button>
+     <div className="flex flex-wrap items-center gap-1.5">
+      <Button size="sm" variant="ghost" aria-label="刷新库存" disabled={autoBusy} onClick={()=>setAutoGeneration(g=>g+1)}><Refresh className={autoBusy?'studio-spin':''}/>刷新</Button>
+      {canWrite&&onCreateSlot&&<Button size="sm" variant="secondary" onClick={()=>onCreateSlot(activeCabinet.rootId)}><Plus/>新格位</Button>}
+      {canWrite&&onCabinetAction&&activeRootStructural&&<>
+       <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('edit',activeCabinet.rootId)}><Edit/>布局</Button>
+       <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('expand',activeCabinet.rootId)}><Maximize/>扩容</Button>
+       <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('settings',activeCabinet.rootId)}><Settings/>设置</Button>
       </>}
      </div>
     </div>
@@ -194,6 +222,6 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
    {inferred.cabinets.length===0&&<section className="space-y-3"><h3 className="font-semibold">库位库存</h3>{filteredLocations.length===0?<p className="text-sm text-muted">未发现可读取的末级储物库位。</p>:<div className="studio-list-group">{filteredLocations.map(l=><Button key={l.id} variant="ghost" className="studio-result w-full justify-between" onClick={()=>void inspectLocation(l.id)}><span className="break-all text-left">{`${l.name} (${l.id})`}</span><span className="text-xs text-muted">查看库存</span></Button>)}</div>}</section>}
   </Panel>
 
-  <Modal presentation="detail" open={selectedLocation!==null} title="库位库存详情" onClose={closeLocation}>{selectedLocation!==null&&<div className="space-y-3"><h3>{locPath(selectedLocation)||selectedLocation}</h3>{locationBusy&&<p role="status">正在读取库存…</p>}{locationError&&<div role="alert">库存读取失败。<Button variant="secondary" onClick={()=>void inspectLocation(selectedLocation)}>重试</Button></div>}{locationStock&&<>{!canWrite&&<p className="text-sm text-muted">当前库存只读，库存移动与拆分需要写入授权。</p>}{locationStock.items.length===0?<p className="text-sm text-muted">当前库位无库存记录</p>:locationStock.items.map(item=>{const meta=partMeta[item.partId];return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-line last:border-b-0"><div><div className="flex flex-wrap items-baseline gap-1.5"><strong>{meta?.name||('Part '+item.partId)}</strong>{meta?.ipn&&meta.ipn!==meta.name&&<span className="text-xs text-muted">{meta.ipn}</span>}</div><p className="text-sm text-muted">库存 #{item.id} · {item.quantity} 件</p><p className="text-xs text-muted break-all">{item.batch===undefined?'批次未知':item.batch?'批次 '+item.batch:'无批次'}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={!canWrite||!onTransfer||Number(item.quantity)<=0} onClick={()=>onTransfer?.(selectedLocation,item.id)}>移库 / 拆分</Button>{onMerge&&<Button variant="secondary" size="sm" disabled={!canMerge||Number(item.quantity)<=0} onClick={()=>onMerge(selectedLocation,item.id)}>合并库存</Button>}{onBatchTransfer&&<Button variant="secondary" size="sm" disabled={!canWrite||Number(item.quantity)<=0} onClick={()=>onBatchTransfer(selectedLocation,item.id)}>批量移库</Button>}</div></div>})}</>}</div>}</Modal>
+  <Modal presentation="detail" loading={locationBusy} open={selectedLocation!==null} title="库位库存详情" onClose={closeLocation}>{selectedLocation!==null&&<div className="space-y-3"><h3>{locPath(selectedLocation)||selectedLocation}</h3><span role="status" className="sr-only">{locationBusy?'正在读取库存…':''}</span>{locationBusy&&!locationStock&&<div className="space-y-2.5 py-1" aria-hidden="true"><div className="studio-skeleton h-14 w-full"/><div className="studio-skeleton h-14 w-full"/></div>}{locationError&&<div role="alert">库存读取失败。<Button variant="secondary" onClick={()=>void inspectLocation(selectedLocation)}>重试</Button></div>}{locationStock&&<>{!canWrite&&<p className="text-sm text-muted">当前库存只读，库存移动与拆分需要写入授权。</p>}{locationStock.items.length===0?<p className="text-sm text-muted">当前库位无库存记录</p>:locationStock.items.map(item=>{const meta=partMeta[item.partId];return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-line last:border-b-0"><div><div className="flex flex-wrap items-baseline gap-1.5"><strong>{meta?.name||('Part '+item.partId)}</strong>{meta?.ipn&&meta.ipn!==meta.name&&<span className="text-xs text-muted">{meta.ipn}</span>}</div><p className="text-sm text-muted">库存 #{item.id} · {item.quantity} 件</p><p className="text-xs text-muted break-all">{item.batch===undefined?'批次未知':item.batch?'批次 '+item.batch:'无批次'}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={!canWrite||!onTransfer||Number(item.quantity)<=0} onClick={()=>onTransfer?.(selectedLocation,item.id)}>移库 / 拆分</Button>{canMerge&&onMerge&&<Button variant="secondary" size="sm" disabled={Number(item.quantity)<=0} onClick={()=>onMerge(selectedLocation,item.id)}>合并库存</Button>}{onBatchTransfer&&<Button variant="secondary" size="sm" disabled={!canWrite||Number(item.quantity)<=0} onClick={()=>onBatchTransfer(selectedLocation,item.id)}>批量移库</Button>}</div></div>})}</>}</div>}</Modal>
  </div>;
 }

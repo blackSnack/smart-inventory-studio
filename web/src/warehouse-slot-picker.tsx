@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {CabinetMatrix} from './cabinet-matrix';
 import {Button} from './ui';
+import {Refresh} from './icons';
 import type {InferredLiveCabinet,InferredWarehouseView} from './infer-live-cabinets';
 import {isRetiredLocationName} from '../../src/native-retired-location';
 
@@ -24,7 +25,7 @@ export function summarizeSlotMix(items:ReadonlyArray<SlotStockEntry>,currentPart
 
 export function WarehouseSlotPicker({
  inferredCabinets,locations,value,onChange,currentPartId,excludeLocationId,allowCreateNew=false,
- readSlotStock,fallbackLoadStock,knownOccupancy,onOccupancyUpdate,partNames,mixConfirmed=false,
+ readSlotStock,fallbackLoadStock,readCabinetStock,knownOccupancy,onOccupancyUpdate,knownSlotItems,onSlotItemsUpdate,partNames,mixConfirmed=false,
  onMixConfirmedChange,onRequiresMixChange,onInspectOccupied,initialCabinetId='',resetKey=0,label='目标库位',compact=false
 }:{
  inferredCabinets:InferredWarehouseView;
@@ -36,8 +37,11 @@ export function WarehouseSlotPicker({
  allowCreateNew?:boolean;
  readSlotStock?:(locationId:string,signal?:AbortSignal)=>Promise<SlotSnapshot>;
  fallbackLoadStock?:(locationId:string)=>Promise<SlotStockEntry[]>;
+ readCabinetStock?:(rootId:string,signal?:AbortSignal)=>Promise<ReadonlyArray<{locationId:string;partId:string;quantity:string}>|null>;
  knownOccupancy?:Record<string,boolean>;
  onOccupancyUpdate?:(patch:Record<string,boolean>)=>void;
+ knownSlotItems?:Record<string,SlotStockEntry[]>;
+ onSlotItemsUpdate?:(patch:Record<string,SlotStockEntry[]>)=>void;
  partNames?:Record<string,PartNameInfo>;
  mixConfirmed?:boolean;
  onMixConfirmedChange?:(confirmed:boolean)=>void;
@@ -49,7 +53,7 @@ export function WarehouseSlotPicker({
  compact?:boolean;
 }){
  const [cabinetId,setCabinetId]=useState(initialCabinetId);
- const [slotItems,setSlotItems]=useState<Record<string,SlotStockEntry[]>>({});
+ const [slotItems,setSlotItems]=useState<Record<string,SlotStockEntry[]>>(()=>resetKey===0&&knownSlotItems?knownSlotItems:{});
  const [scanBusy,setScanBusy]=useState(false);
  const [extraDims,setExtraDims]=useState<Record<string,{rows:number;cols:number}>>({});
  const [customOpen,setCustomOpen]=useState(false);
@@ -59,12 +63,14 @@ export function WarehouseSlotPicker({
  const [pickError,setPickError]=useState('');
 
  const mounted=useRef(true);
- const slotItemsRef=useRef<Record<string,SlotStockEntry[]>>({});
+ const slotItemsRef=useRef<Record<string,SlotStockEntry[]>>(resetKey===0&&knownSlotItems?knownSlotItems:{});
  const scanAbort=useRef<AbortController|null>(null);
  const allowSeed=useRef(true);
  const readRef=useRef(readSlotStock);readRef.current=readSlotStock;
  const fallbackRef=useRef(fallbackLoadStock);fallbackRef.current=fallbackLoadStock;
+ const readCabinetRef=useRef(readCabinetStock);readCabinetRef.current=readCabinetStock;
  const occupancyUpdateRef=useRef(onOccupancyUpdate);occupancyUpdateRef.current=onOccupancyUpdate;
+ const slotItemsUpdateRef=useRef(onSlotItemsUpdate);slotItemsUpdateRef.current=onSlotItemsUpdate;
  const requiresMixRef=useRef(onRequiresMixChange);requiresMixRef.current=onRequiresMixChange;
 
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanAbort.current?.abort()}},[]);
@@ -96,6 +102,7 @@ export function WarehouseSlotPicker({
   const occPatch:Record<string,boolean>={};
   for(const [k,items] of Object.entries(patch))occPatch[k]=items.some(x=>Number(x.quantity)>0);
   if(Object.keys(occPatch).length>0)occupancyUpdateRef.current?.(occPatch);
+  if(Object.keys(patch).length>0)slotItemsUpdateRef.current?.(patch);
  },[]);
 
  const fetchSlotEntries=useCallback(async(lid:string,signal?:AbortSignal):Promise<SlotStockEntry[]>=>{
@@ -115,7 +122,7 @@ export function WarehouseSlotPicker({
 
  useEffect(()=>{
   scanAbort.current?.abort();
-  if(!readRef.current&&!fallbackRef.current){setScanBusy(false);return}
+  if(!readRef.current&&!fallbackRef.current&&!readCabinetRef.current){setScanBusy(false);return}
   const ids=new Set<string>();
   if(showStandalone||inferredCabinets.cabinets.length===0){
    inferredCabinets.standalone.forEach(l=>ids.add(l.id));
@@ -123,18 +130,43 @@ export function WarehouseSlotPicker({
    activeCabinet.leafIds.forEach(x=>ids.add(x));
    activeCabinet.extras.forEach(x=>ids.add(x.id));
   }
-  if(allowSeed.current&&knownOccupancy){
+  if(allowSeed.current){
    const seed:Record<string,SlotStockEntry[]>={};
    for(const lid of ids){
-    if(!Object.hasOwn(slotItemsRef.current,lid)&&knownOccupancy[lid]===false)seed[lid]=[];
+    if(!Object.hasOwn(slotItemsRef.current,lid)){
+     if(knownSlotItems&&Object.hasOwn(knownSlotItems,lid))seed[lid]=knownSlotItems[lid];
+     else if(knownOccupancy?.[lid]===false)seed[lid]=[];
+    }
    }
-   if(Object.keys(seed).length>0)mergeSlots(seed);
+   if(Object.keys(seed).length>0){
+    slotItemsRef.current={...slotItemsRef.current,...seed};
+    setSlotItems(slotItemsRef.current);
+   }
   }
   const missing=[...ids].filter(lid=>!Object.hasOwn(slotItemsRef.current,lid));
   if(!missing.length){setScanBusy(false);return}
   const ac=new AbortController();scanAbort.current=ac;setScanBusy(true);
   void (async()=>{
    try{
+    if(!showStandalone&&activeCabinet&&readCabinetRef.current){
+     try{
+      const bulk=await readCabinetRef.current(activeCabinet.rootId,ac.signal);
+      if(ac.signal.aborted||!mounted.current)return;
+      if(bulk){
+       const patch:Record<string,SlotStockEntry[]>={};
+       for(const lid of ids)patch[lid]=[];
+       for(const row of bulk){
+        if(Number(row.quantity)>0&&Object.hasOwn(patch,row.locationId)){
+         patch[row.locationId].push({partId:String(row.partId),quantity:String(row.quantity)});
+        }
+       }
+       mergeSlots(patch);
+       return;
+      }
+     }catch{
+      if(ac.signal.aborted||!mounted.current)return;
+     }
+    }
     const queue=[...missing];
     const workers=Array.from({length:Math.min(6,queue.length)},async()=>{
      while(queue.length&&!ac.signal.aborted&&mounted.current){
@@ -150,7 +182,7 @@ export function WarehouseSlotPicker({
    }finally{if(mounted.current&&!ac.signal.aborted)setScanBusy(false)}
   })();
   return()=>ac.abort();
- },[inferredCabinets,showStandalone,activeCabinet?.rootId,knownOccupancy,fetchSlotEntries,mergeSlots]);
+ },[inferredCabinets,showStandalone,activeCabinet?.rootId,knownOccupancy,knownSlotItems,fetchSlotEntries,mergeSlots]);
 
  const selectExisting=useCallback(async(locId:string)=>{
   if(!locId||locId===excludeLocationId)return;
@@ -300,8 +332,9 @@ export function WarehouseSlotPicker({
  return <div className="space-y-3 min-w-0" aria-label={label}>
   <div className="studio-inset space-y-2.5">
    <div className="flex flex-wrap items-center justify-between gap-2">
-    <span className="text-xs font-medium text-muted">
-     {scanBusy?'正在读取柜格占用状态…':allowCreateNew?'点选空闲、同元件、已占格（可混放），或直接点未建格新建':'点选目标柜格'}
+    <span className="text-xs font-medium text-muted inline-flex items-center gap-1.5">
+     {scanBusy&&<Refresh className="studio-spin"/>}
+     {scanBusy?'同步格位…':allowCreateNew?'点选格位（支持混放或点未建格新建）':'点选目标柜格'}
     </span>
     <div className="flex flex-wrap gap-1.5">
      {inferredCabinets.cabinets.map(c=><Button key={c.rootId} type="button" size="sm" variant={!showStandalone&&activeCabinet?.rootId===c.rootId?'primary':'secondary'} onClick={()=>{setCabinetId(c.rootId);setCustomOpen(false)}}>{c.title}</Button>)}
