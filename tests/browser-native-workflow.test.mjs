@@ -58,3 +58,28 @@ test('232 disposable browser connects, binds API version and executes reviewed r
  assert.deepEqual(f.writes,[{part:42,location:2,quantity:3}]);
  await assert.rejects(runner.execute(p,a,store));assert.equal(f.writes.length,1);
 });
+
+test('dependent transfer and receipt after location creation accept only verified exact create-location ack',async()=>{
+ const store=memory(),scope='disposable:'+base;
+ const locInput={id:'loc:new',kind:'operation',payload:{id:'loc:new',kind:'create-location',payload:{expectedAbsent:true,physicalConfirmed:true,parentId:'1',parentName:'Box',name:'6-1',description:'Drawer',structural:false,allowNonStructuralParent:true}}};
+ const txItem={id:'tx:1',kind:'after-location-transfer',createId:'loc:new',parentId:'1',locationName:'6-1',sourceId:'2',stockItemId:'9',partId:'42',quantity:'5',splitConfirmed:true};
+ const rcItem={id:'rc:1',kind:'after-location-receipt',createId:'loc:new',parentId:'1',locationName:'6-1',partId:'42',quantity:4};
+ await assert.rejects(resolveNativeQueueItem(txItem,scope,store),/location/);
+ await assert.rejects(resolveNativeQueueItem(rcItem,scope,store),/location/);
+ await store.admit({state:'reviewed',preparation:{scope,id:'loc:new',input:locInput}});
+ await store.claim(scope,'loc:new','b'.repeat(64));
+ await store.acknowledge(scope,'loc:new','b'.repeat(64),{id:'88'});
+ await assert.rejects(resolveNativeQueueItem(txItem,scope,store),/location/);
+ await store.finish(scope,'loc:new',{status:'verified'});
+ assert.deepEqual(await resolveNativeQueueItem(txItem,scope,store),{id:'tx:1',kind:'operation',payload:{id:'tx:1',kind:'transfer-stock',payload:{physicalConfirmed:true,sourceId:'2',targetId:'88',stockItemId:'9',partId:'42',quantity:'5',splitConfirmed:true}}});
+ assert.deepEqual(await resolveNativeQueueItem(rcItem,scope,store),{id:'rc:1',kind:'receive-existing-part',payload:{partId:'42',locationId:'88',quantity:4}});
+ await assert.rejects(resolveNativeQueueItem({...txItem,locationName:'6-2'},scope,store),/mismatch/);
+ // Also test after-part-and-location-receipt
+ const bothItem={id:'rc:both',kind:'after-part-and-location-receipt',createPartId:'part:new',ipn:'NEW-1',createLocationId:'loc:new',parentId:'1',locationName:'6-1',quantity:10};
+ await assert.rejects(resolveNativeQueueItem(bothItem,scope,store),/Part/);
+ await store.admit({state:'reviewed',preparation:{scope,id:'part:new',input:{id:'part:new',kind:'create-part',payload:{ipn:'NEW-1'}}}});
+ await store.claim(scope,'part:new','c'.repeat(64));
+ await store.acknowledge(scope,'part:new','c'.repeat(64),{stockId:'77'});
+ await store.finish(scope,'part:new',{status:'verified'});
+ assert.deepEqual(await resolveNativeQueueItem(bothItem,scope,store),{id:'rc:both',kind:'receive-existing-part',payload:{partId:'77',locationId:'88',quantity:10,expectedIpn:'NEW-1'}});
+});

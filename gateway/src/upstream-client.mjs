@@ -107,6 +107,7 @@ export function createUpstreamClient(provider,connection,options={}){
 export function createNativeOperationClient(connection,{disposableConfirmed=false,productionTarget}={},options={}){
   if(!connection||(productionTarget?disposableConfirmed!==false:disposableConfirmed!==true))throw blocked();
   const base=normalizeUpstreamBase(connection.baseUrl,connection.allowInsecureHttpOnPrivateNetwork??false);
+  if(productionTarget&&base.startsWith('http://')&&(!productionTarget.allowPrivateHttp||connection.allowInsecureHttpOnPrivateNetwork!==true))throw blocked();
   try{authorizedNativeBase(base,productionTarget)}catch{throw blocked()}
   const client=createClient('inventree',connection,options,true);
   return Object.freeze({async request(fixedPath,init){

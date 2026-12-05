@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {validateCatalog} from '../dist/catalog.js';import {parseLabelEvidence,parseLcscLabelCode,reconcileLcscEvidence,mergeLabelEvidence,lcscSearchUrl,validPhotoField,photoReviewValues,photoReviewComplete,photoReviewAfterEdit,PhotoIntakeProvider} from '../dist/photo-intake.js';import {matchPhotoInventory,resolvePhotoAssociations} from '../dist/photo-inventory-match.js';
+import {validateCatalog} from '../dist/catalog.js';import {parseLabelEvidence,parseLcscLabelCode,reconcileLcscEvidence,mergeLabelEvidence,lcscSearchUrl,validPhotoField,photoReviewValues,photoReviewComplete,photoReviewAfterEdit,isLcscBinCode,isOcrNearMatch,PhotoIntakeProvider} from '../dist/photo-intake.js';import {matchPhotoInventory,resolvePhotoAssociations} from '../dist/photo-inventory-match.js';
 const catalog=validateCatalog(JSON.parse(readFileSync(new URL('../catalog/electronic-parts.json',import.meta.url))));
 const fixture={kind:'package',readability:'clear',rawText:'LCSC C123456 YAGEO RC0603FR-0710KL 贴片电阻 10kΩ 0603 QTY: 15',name:'贴片电阻',manufacturer:'YAGEO',mpn:'RC0603FR-0710KL',supplier:'LCSC',sku:'C123456',category:'capacitor.ceramic',parameters:{resistance:'10kΩ',package:'0603',rated_power:'0.1W'}};
 test('packaging evidence rejects forced class and unobserved values',()=>{const r=parseLabelEvidence(fixture,catalog);assert.equal(r.draft.category,'resistor.smd');assert.equal(r.quantity,15);assert.equal(r.draft.mpn,fixture.mpn);assert.equal(r.draft.parameters.rated_power,undefined);assert.deepEqual(r.draft.sourceUrls,[]);assert.equal(r.draft.datasheetUrl,null)});
@@ -22,3 +22,19 @@ test('structured code conflicts with written SKU MPN and quantity are not silent
 test('simple package quantity suffix, unknown manufacturer and package evidence survive unmapped category',()=>{const r=parseLabelEvidence(simple,catalog);assert.equal(r.quantity,20);assert.equal(r.draft.mpn,'TEST-DIODE');assert.equal(r.draft.manufacturer,null);assert.equal(r.draft.parameters.package,'SMA');assert.equal(r.draft.parameters.rated_voltage,undefined);assert.equal(r.draft.category,null);assert.equal(r.candidateCategory,'diode.single');assert.equal(parseLabelEvidence({...simple,rawText:'TEST-DIODE SMA\n20 PCS\nQTY: 15'},catalog).quantity,null)});
 test('one known label can use a decoded structured code, but multiple packages cannot',()=>{const r=parseLabelEvidence({...fixture,readability:'unreadable'},catalog,[structured()]);assert.equal(r.draft.sku,'C123456');assert.equal(r.quantity,5);const multiple=parseLabelEvidence({...fixture,kind:'multiple'},catalog,[structured()]);assert.equal(multiple.draft.sku,null);assert.equal(multiple.quantity,null)});
 test('extraction uses low reasoning effort and parses fenced JSON or uppercase STOP',async()=>{let body;const p=new PhotoIntakeProvider('https://gateway.example.test/v1','fixture','fixture',async(_url,init)=>{body=JSON.parse(init.body);return Response.json({choices:[{finish_reason:'STOP',message:{role:'assistant',content:'```json\n'+JSON.stringify(fixture)+'\n```'}}]})});const r=await p.extract('data:image/jpeg;base64,AAAA',catalog,[]);assert.equal(body.reasoning_effort,'low');assert.equal(r.quantity,15);assert.equal(r.draft.mpn,fixture.mpn)});
+
+test('isLcscBinCode filters warehouse bin/order codes and isOcrNearMatch tolerates minor OCR typos',()=>{
+ assert.equal(isLcscBinCode('3113-A-G11-012'),true);
+ assert.equal(isLcscBinCode('4440-A-B07-004'),true);
+ assert.equal(isLcscBinCode('1440-A-BO7-004'),true);
+ assert.equal(isLcscBinCode('SO2611211384'),true);
+ for(const valid of ['25121WJ0221T4E','BT136S-800E','RT0805BRD074K3L','SS34'])assert.equal(isLcscBinCode(valid),false);
+ const stripped=parseLabelEvidence({...fixture,rawText:'3113-A-G11-012\nLCSC C38808\n220Ω 2512\nQTY: 20',mpn:'3113-A-G11-012',sku:'C38808'},catalog);
+ assert.equal(stripped.draft.mpn,null);assert.equal(stripped.draft.sku,'C38808');
+ assert.equal(isOcrNearMatch('BT1365-800E','BT136S-800E'),true);
+ assert.equal(isOcrNearMatch('B71355-800E','BT136S-800E'),true);
+ assert.equal(isOcrNearMatch('2512W4702T4E','25121WF4702T4E'),true);
+ assert.equal(isOcrNearMatch('2512W4F702T4E','25121WF4702T4E'),true);
+ assert.equal(isOcrNearMatch('25121WJ0221T4E','25121WF4702T4E'),false);
+ assert.equal(isOcrNearMatch('LM358','NE555'),false);
+});

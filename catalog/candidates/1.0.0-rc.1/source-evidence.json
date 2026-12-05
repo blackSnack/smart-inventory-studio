@@ -1,6 +1,6 @@
 {
   "catalogVersion": "1.0.0-rc.1",
-  "catalogSha256": "3a66e893d490ce3e54d82d94ecb958942e88015f51cc6359d674eadb5daf2ecb",
+  "catalogSha256": "799f2ca44db3b5082c46895fefe199897344798e1d9b8733732a23d509b3105b",
   "scope": "public product vocabulary only; no source or semantic freeze approval",
   "fieldPairs": [
     {

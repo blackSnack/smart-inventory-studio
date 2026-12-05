@@ -74,10 +74,11 @@ export class SQLiteNativeWorkStore{
   }
   saveQueue(scope,raw){
     const items=structuredClone(raw);
-    if(!validScope(scope)||!Array.isArray(items)||!items.length||items.length>1000||items.some(x=>!isRecord(x)||!validId(x.id)||!['receive-existing-part','create-part','enrichment','operation','after-part-create','after-part-enrichment','cabinet-transfer','cabinet-finalize'].includes(x.kind))||new Set(items.map(x=>x.id)).size!==items.length)throw Error('invalid native queue');
+    if(!validScope(scope)||!Array.isArray(items)||!items.length||items.length>1000||items.some(x=>!isRecord(x)||!validId(x.id)||!['receive-existing-part','create-part','enrichment','operation','after-part-create','after-part-enrichment','after-location-transfer','after-location-receipt','after-part-and-location-receipt','cabinet-transfer','cabinet-finalize'].includes(x.kind))||new Set(items.map(x=>x.id)).size!==items.length)throw Error('invalid native queue');
     for(let i=0;i<items.length;i++){
       const x=items[i],prior=items.slice(0,i);
-      if(layoutDependencies(x).some(id=>!prior.some(p=>p.id===id))||(['after-part-create','after-part-enrichment'].includes(x.kind)&&!prior.some(p=>p.id===x.createId&&p.kind==='create-part')))throw Error('missing prior native operation');
+      const hasLocCreate=id=>prior.some(p=>p.id===id&&p.kind==='operation'&&p.payload?.kind==='create-location');
+      if(layoutDependencies(x).some(id=>!prior.some(p=>p.id===id))||(['after-part-create','after-part-enrichment'].includes(x.kind)&&!prior.some(p=>p.id===x.createId&&p.kind==='create-part'))||(['after-location-transfer','after-location-receipt'].includes(x.kind)&&!hasLocCreate(x.createId))||(x.kind==='after-part-and-location-receipt'&&(!prior.some(p=>p.id===x.createPartId&&p.kind==='create-part')||!hasLocCreate(x.createLocationId))))throw Error('missing prior native operation');
     }
     return transact(this.db,()=>{
       if(this.getQueue(scope).length||this.rows(scope).some(pending)||items.some(x=>this.lookup(x.id)))throw Error('pending native queue or duplicate ID');

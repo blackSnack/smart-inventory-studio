@@ -23,7 +23,7 @@ test('candidate exact bytes and additive stable keys; active seed unchanged and 
  assert.deepEqual(a.baseline,{categories:19,fields:111,pairs:191,semanticAnnotated:44});
  assert.deepEqual(a.candidate,{categories:24,fields:137,pairs:241,semanticAnnotated:137});
  assert.deepEqual(a.addedFields,d.addedFields);assert.deepEqual(a.addedCategories,d.addedCategories);assert.equal(d.candidateSha256,candidateHash);
- assert.equal(base.catalogVersion,'0.5.0-draft');assert.equal(c.catalogVersion,'1.0.0-rc.1');
+ assert.equal(base.catalogVersion,'1.0.0');assert.equal(c.catalogVersion,'1.0.0-rc.1');
  for(const cat of c.categories)assert.equal(categoryPolicy(validateCatalog(c),cat.key).genericPooling,false);
  await assert.rejects(authorizeProductionNativeTarget('https://inventory.example/',c,{},true),/freeze is required/);
 });

@@ -46,3 +46,52 @@ test('LCSC Chinese parameter mapping populates resistor_type, normalized specs, 
  assert.equal(mapped.parameters.rated_voltage,'200 V');
  assert.ok(mapped.conversions.rated_power?.note.includes('500mW'));
 });
+
+test('uncategorized fuse ignores resistor parameters and retains package only',()=>{
+ const lcscFuse=mapLcscParamsToCatalog(null,[
+  {name:'封装',nameEn:'Package',value:'2F'},
+  {name:'类型',nameEn:'Type',value:'电阻式保险丝'},
+  {name:'精度',nameEn:'Tolerance',value:'1%'}
+ ],catalog);
+ assert.equal(lcscFuse.parameters.package,'2F');
+ assert.equal(lcscFuse.parameters.resistor_type,undefined);
+ assert.equal(lcscFuse.parameters.tolerance,undefined);
+
+ const supFuse=extractLabelSupplementParams('一次性保险丝 250V 2A 1% 0603',null,lcscFuse.parameters,catalog);
+ assert.equal(supFuse.parameters.package,'2F');
+ assert.equal(supFuse.parameters.resistor_type,undefined);
+ assert.equal(supFuse.parameters.tolerance,undefined);
+});
+
+test('generic Chinese category names upgrade to MPN while synthetic English names stay intact',()=>{
+ const upgraded=buildCleanNameAndDescription({
+  name:'厚膜电阻',
+  description:null,
+  manufacturer:'UNI-ROYAL',
+  mpn:'25121WJ0221T4E',
+  supplier:'LCSC',
+  sku:'C38808',
+  category:'resistor.smd',
+  parameters:{resistance:'220 Ω',package:'2512'},
+  sourceUrls:[],
+  datasheetUrl:null,
+  imageUrl:null
+ },{lcscMpn:'25121WJ0221T4E',lcscDescription:'220Ω 1W 2512 Thick Film Resistor',catalog});
+ assert.equal(upgraded.name,'25121WJ0221T4E');
+ assert.equal(upgraded.description,'220Ω 1W 2512 Thick Film Resistor');
+
+ const untouched=buildCleanNameAndDescription({
+  name:'SMD resistor',
+  description:null,
+  manufacturer:'Fixture Maker',
+  mpn:'FIX-10K',
+  supplier:null,
+  sku:null,
+  category:'resistor.smd',
+  parameters:{},
+  sourceUrls:[],
+  datasheetUrl:null,
+  imageUrl:null
+ },{catalog});
+ assert.equal(untouched.name,'SMD resistor');
+});

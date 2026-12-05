@@ -115,8 +115,8 @@
     "single_supply_range",
     "dual_supply_range"
   ],
-  "candidateSha256": "3a66e893d490ce3e54d82d94ecb958942e88015f51cc6359d674eadb5daf2ecb",
-  "baselineSha256": "627b30641c6f85708fe35a5178c32e5cd68ee7bd4e4c3af60dc1a55adce8a184",
+  "candidateSha256": "799f2ca44db3b5082c46895fefe199897344798e1d9b8733732a23d509b3105b",
+  "baselineSha256": "a414c7dd414ddc4984777d031cf9d329c34d27c0cc53b41c8c0ed4aff75f18b1",
   "privateCoverage": null,
   "productionApproval": false
 }
