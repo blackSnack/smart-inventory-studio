@@ -314,7 +314,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,rea
    }else if(p.input.kind==='receive-existing-part'){
     setReceiptSlot(null);setReceiptMixConfirmed(false);setReceiptRequiresMix(false);setSlotResetKey(k=>k+1);
    }
-   setMessage(remaining.length===0?'操作已完成并读回验证。':'本项已读回验证。');
+   setMessage(production&&remaining.length===0?'操作已完成并读回验证。':'本项已读回验证。');
    await choices();onVerified();
    if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='update-location-metadata'&&kind==='layout')await reloadSavedCabinet(String(p.input.payload.payload.locationId));
    if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='create-location'&&p.input.payload.payload.cabinetDraft){const record=await store.get(runner.scope,p.id);if(!record)throw Error('cabinet root evidence missing');await continueCabinet(record)}
