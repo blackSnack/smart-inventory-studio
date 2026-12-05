@@ -18,7 +18,7 @@ export function GatewayApp(){
  }
  return <><WorkspaceHeader versionRequest={versionRequest}/><WorkspaceShell page={page} onPage={setPage} gateway={noBrowserCredentials} onGateway={()=>{}} onOpenVersion={()=>setVersionRequest(n=>n+1)} managed>
  {!connections&&<SignedOutFrame onPage={setPage}/>}
- {page==='settings'&&<GatewayAdmin client={gatewayClient} onChanged={handleConnections}/>}
+ {page==='settings'&&<GatewayAdmin client={gatewayClient} initialConnections={connections} onChanged={handleConnections}/>}
  {connections?<LiveWorkspace page={page} setPage={setPage} gateway={noBrowserCredentials} setGateway={()=>{}} onExit={()=>setPage('settings')} managed={{client:gatewayClient,connections}}/>:page!=='settings'?<Button onClick={()=>setPage('settings')}>登录本地 Gateway</Button>:null}
  </WorkspaceShell></>
 }

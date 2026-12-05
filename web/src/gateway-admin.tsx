@@ -4,14 +4,16 @@ import {GatewayClient,GatewayError,type Connections,type Provider,type Connectio
 const label:Record<Provider,string>={inventree:'InvenTree',ai:'AI Agent',lcsc:'LCSC 官方 API'};
 const blank={baseUrl:'',secret:'',secret2:'',model:'',consent:false};
 function failure(e:unknown){if(e instanceof GatewayError)return 'Gateway 请求失败（HTTP '+e.status+'）'+(e.correlationId?' · '+e.correlationId:'');return '无法连接本地 Gateway，请检查服务状态和 HTTPS 证书。'}
-export function GatewayAdmin({client,onChanged}:{client:GatewayClient;onChanged?:(v:Connections|null,source?:'resume'|'login'|'setup'|'update')=>void}){
- const [ready,setReady]=useState(false),[setup,setSetup]=useState(false),[connections,setConnections]=useState<Connections|null>(null),[password,setPassword]=useState(''),[setupToken,setSetupToken]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState<Provider|null>(null),[draft,setDraft]=useState(blank),[remove,setRemove]=useState<Provider|null>(null);
+export function GatewayAdmin({client,initialConnections,onChanged}:{client:GatewayClient;initialConnections?:Connections|null;onChanged?:(v:Connections|null,source?:'resume'|'login'|'setup'|'update')=>void}){
+ const [ready,setReady]=useState(Boolean(initialConnections)),[setup,setSetup]=useState(false),[connections,setConnections]=useState<Connections|null>(initialConnections??null),[password,setPassword]=useState(''),[setupToken,setSetupToken]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState<Provider|null>(null),[draft,setDraft]=useState(blank),[remove,setRemove]=useState<Provider|null>(null);
  const [verified,setVerified]=useState<Partial<Record<Provider,string>>>({});
- const running=useRef(false),mounted=useRef(true);
+ const running=useRef(false),mounted=useRef(true),prevInitial=useRef(initialConnections);
  const publish=(v:Connections|null,source:'resume'|'login'|'setup'|'update'='update')=>{setConnections(v);setVerified({});onChanged?.(v,source)};
  async function perform(fn:()=>Promise<void>){if(running.current)return;running.current=true;setBusy(true);setError('');try{await fn()}catch(e){if(mounted.current){if(e instanceof GatewayError&&e.status===401)publish(null,'update');setError(failure(e))}}finally{running.current=false;if(mounted.current)setBusy(false)}}
  async function refresh(){const s=await client.setupStatus();setSetup(s.required);if(!s.required&&await client.resume())publish(await client.connections(),'resume');else publish(null,'update');setReady(true)}
- useEffect(()=>{mounted.current=true;let active=true;void (async()=>{try{const s=await client.setupStatus();const session=!s.required?await client.resume():null;const data=session?await client.connections():null;if(active){setSetup(s.required);publish(data,'resume');setReady(true)}}catch(e){if(active){setError(failure(e));setReady(true)}}})();return()=>{active=false;mounted.current=false}},[client]);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
+ useEffect(()=>{if(prevInitial.current&&initialConnections===null){setConnections(null);setVerified({})}prevInitial.current=initialConnections},[initialConnections]);
+ useEffect(()=>{if(initialConnections)return;let active=true;void (async()=>{try{const s=await client.setupStatus();const session=!s.required?await client.resume():null;const data=session?await client.connections():null;if(active){setSetup(s.required);publish(data,'resume');setReady(true)}}catch(e){if(active){setError(failure(e));setReady(true)}}})();return()=>{active=false}},[client]);
  function start(provider:Provider,row:ConnectionStatus){setDraft({baseUrl:row.baseUrl,secret:'',secret2:'',model:row.model??'',consent:false});setEditing(provider);setError('')}
  function close(){if(busy)return;setDraft(blank);setEditing(null);setRemove(null)}
  let protocol='';try{const u=new URL(draft.baseUrl);if(!u.username&&!u.password&&!u.search&&!u.hash)protocol=u.protocol}catch{}
