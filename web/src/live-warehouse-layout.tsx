@@ -1,5 +1,5 @@
 import type {CabinetIntent} from '../../src/native-cabinet-edit';
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Button,Panel,Modal,SearchField} from './ui';
 import {Edit,Grid3X3,Maximize,Plus,Refresh,Settings} from './icons';
 import {CabinetMatrix} from './cabinet-matrix';
@@ -109,7 +109,7 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  },[activeCabinet?.rootId,openStock,autoGeneration]);
 
  const byId=useMemo(()=>new Map(locations.map(l=>[l.id,l])),[locations]);
- const locPath=(id:string)=>{const parts:string[]=[];const visited=new Set<string>();let cur:string|null=id;while(cur&&!visited.has(cur)){visited.add(cur);const node=byId.get(cur);if(!node)break;parts.unshift(node.name);cur=node.parentId}return parts.join(' / ')};
+ const locPath=useCallback((id:string)=>{const parts:string[]=[];const visited=new Set<string>();let cur:string|null=id;while(cur&&!visited.has(cur)){visited.add(cur);const node=byId.get(cur);if(!node)break;parts.unshift(node.name);cur=node.parentId}return parts.join(' / ')},[byId]);
 
  function closeLocation(){detailAbort.current?.abort();setSelectedLocation(null);setLocationStock(null);setLocationBusy(false);setLocationError(false)}
  async function inspectLocation(id:string){
@@ -149,17 +149,24 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
   try{const reader=await openStock();if(controller.signal.aborted||n!==generation.current)return;const results=await reader.getLocationStocks(ids,controller.signal);if(controller.signal.aborted||n!==generation.current)return;const entries=results.flatMap(r=>r.status==='fulfilled'?[[r.value.locationId,r.value.hasPositiveQuantity] as const]:[]);setStockStatus(Object.fromEntries(entries));setStockRead(true);if(entries.length!==ids.length)setStockError('部分库位读取失败，库存状态保持未知。')}
   catch{if(!controller.signal.aborted&&n===generation.current)setStockError('库存记录读取失败，布局仍可查看。')}finally{if(!controller.signal.aborted&&n===generation.current)setStockBusy(false)}}
 
- const childCountByParent=new Map<string,number>();
- for(const l of inferred.activeLocations){if(l.parentId!==null)childCountByParent.set(l.parentId,(childCountByParent.get(l.parentId)??0)+1)}
- const roots=inferred.activeLocations.filter(l=>l.structural||(childCountByParent.get(l.id)??0)>0);
+ const childCountByParent=useMemo(()=>{const counts=new Map<string,number>();for(const l of inferred.activeLocations){if(l.parentId!==null)counts.set(l.parentId,(counts.get(l.parentId)??0)+1)}return counts},[inferred.activeLocations]);
+ const roots=useMemo(()=>inferred.activeLocations.filter(l=>l.structural||(childCountByParent.get(l.id)??0)>0),[inferred.activeLocations,childCountByParent]);
  const trimmedFilter=locationFilter.trim().toLowerCase();
- const filteredLocations=trimmedFilter
+ const filteredLocations=useMemo(()=>trimmedFilter
   ?inferred.activeLocations.filter(l=>l.name.toLowerCase().includes(trimmedFilter)||l.id===trimmedFilter||locPath(l.id).toLowerCase().includes(trimmedFilter)).slice(0,80)
-  :(inferred.cabinets.length>0?inferred.standalone:inferred.activeLocations.filter(l=>!l.structural&&(childCountByParent.get(l.id)??0)===0));
+  :(inferred.cabinets.length>0?inferred.standalone:inferred.activeLocations.filter(l=>!l.structural&&(childCountByParent.get(l.id)??0)===0)),[trimmedFilter,inferred,childCountByParent,locPath]);
 
  const mergedAutoStatus=useMemo(()=>sharedOccupancy?{...sharedOccupancy,...autoStatus}:autoStatus,[sharedOccupancy,autoStatus]);
- const occupiedCount=activeCabinet?activeCabinet.leafIds.filter(id=>mergedAutoStatus[id]===true).length:0;
- const emptyCount=activeCabinet?activeCabinet.leafIds.filter(id=>mergedAutoStatus[id]===false).length:0;
+ const {occupiedCount,emptyCount}=useMemo(()=>{
+  if(!activeCabinet)return {occupiedCount:0,emptyCount:0};
+  let occupied=0,empty=0;
+  for(const lid of activeCabinet.leafIds){
+   const state=mergedAutoStatus[lid];
+   if(state===true)occupied++;
+   else if(state===false)empty++;
+  }
+  return {occupiedCount:occupied,emptyCount:empty};
+ },[activeCabinet,mergedAutoStatus]);
  const activeRootStructural=activeCabinet?Boolean(byId.get(activeCabinet.rootId)?.structural):false;
 
  return <div className="space-y-4">

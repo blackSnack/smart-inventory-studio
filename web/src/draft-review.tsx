@@ -70,7 +70,7 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
  return <Panel className="space-y-4">
   {photoReview&&lcscProduct&&<section className="studio-surface space-y-3" aria-label="商品参数卡">
    <div className="flex items-start gap-3">
-    {cardImage&&!imgFailed&&<button type="button" className="studio-photo-thumb relative w-16 h-16 shrink-0 rounded-lg border border-line bg-paper p-1 overflow-hidden" aria-label="放大查看商品图片" onClick={()=>setImgLightbox(true)}><img src={cardImage} alt={draft.name||draft.mpn||'元件图片'} className="w-full h-full object-contain" onError={()=>setImgFailed(true)}/><span aria-hidden="true" className="studio-photo-zoom-badge"><ZoomIn/></span></button>}
+    {cardImage&&!imgFailed&&<button type="button" className="studio-photo-thumb relative w-16 h-16 shrink-0 rounded-lg border border-line bg-paper p-1 overflow-hidden" aria-label="放大查看商品图片" onClick={()=>setImgLightbox(true)}><img src={cardImage} alt={draft.name||draft.mpn||'元件图片'} loading="lazy" decoding="async" className="w-full h-full object-contain" onError={()=>setImgFailed(true)}/><span aria-hidden="true" className="studio-photo-zoom-badge"><ZoomIn/></span></button>}
     <div className="min-w-0 flex-1 space-y-1">
      <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold break-all">{lcscMode==='reference'?(draft.name||'未命名元件'):(draft.mpn||draft.name||'未命名元件')}</h3>
@@ -87,7 +87,7 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
     <label className="flex items-center gap-2 text-sm font-medium">
      <span>入库数量</span>
-     <input aria-label="入库数量" type="number" inputMode="numeric" min="1" className="!w-24 !min-h-9 !py-1 !px-2 text-center tabular-nums" value={qtyText} onChange={e=>{setQtyText(e.target.value);const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>0)onQuantityChange?.(n)}}/>
+     <input aria-label="入库数量" type="number" inputMode="numeric" min="1" className="studio-editor-input !w-24 text-center tabular-nums" value={qtyText} onChange={e=>{setQtyText(e.target.value);const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>0)onQuantityChange?.(n)}}/>
      <span className="text-xs text-muted">件</span>
     </label>
     <div className="flex flex-wrap gap-3 text-sm">
