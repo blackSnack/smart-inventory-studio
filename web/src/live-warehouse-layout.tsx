@@ -184,7 +184,14 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  const activeRootStructural=activeCabinet?Boolean(byId.get(activeCabinet.rootId)?.structural):false;
  const canDeleteLeaf=useCallback((id:string)=>{const loc=byId.get(id);return !!loc&&!loc.structural&&(childCountByParent.get(id)??0)===0},[byId,childCountByParent]);
  useEffect(()=>{setDeleteMode(false);setSelectedDeleteIds([]);setDeleteError('');setDeleteBlocked([]);setDeleteMessage('')},[activeCabinet?.rootId]);
- useEffect(()=>{setSelectedDeleteIds(prev=>prev.filter(id=>byId.has(id)))},[byId]);
+ useEffect(()=>{
+  setSelectedDeleteIds(prev=>prev.filter(id=>byId.has(id)));
+  setDeleteConfirmIds(prev=>{
+   if(!prev)return null;
+   const next=prev.filter(id=>byId.has(id));
+   return next.length?next:null;
+  });
+ },[byId]);
  const deleteGridInfo=useMemo(()=>{
   if(!activeCabinet)return {emptyByRow:[] as [number,string[]][],allEmptyIds:[] as string[]};
   const byRow=new Map<number,string[]>(),allEmptyIds:string[]=[];

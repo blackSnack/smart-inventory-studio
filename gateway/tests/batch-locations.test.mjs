@@ -75,7 +75,8 @@ test('batch-locations/create and batch-locations/delete enforce safety checks, b
   let stocks=[
     {pk:9001,part:1,location:101,quantity:5},
   ];
-  const counts={schema:0,locGet:0,locPost:0,locDelete:0,stockGet:0};
+  const counts={schema:0,locGet:0,locPost:0,locDelete:0,stockGet:0,inFlightDeletes:0,maxInFlightDeletes:0};
+  let transient500Id=null,postDelete500Id=null;
   const upstream=createSyntheticUpstream((req,res)=>{
     const u=new URL(req.url,'http://127.0.0.1');
     const chunks=[];
@@ -123,11 +124,28 @@ test('batch-locations/create and batch-locations/delete enforce safety checks, b
       const delMatch=u.pathname.match(/^\/api\/stock\/location\/(\d+)\/$/);
       if(delMatch&&req.method==='DELETE'){
         counts.locDelete++;
+        counts.inFlightDeletes++;
+        if(counts.inFlightDeletes>counts.maxInFlightDeletes)counts.maxInFlightDeletes=counts.inFlightDeletes;
         assert.equal(u.search,'');
         assert.equal(raw,'');
         const id=Number(delMatch[1]);
-        locations=locations.filter(l=>l.pk!==id);
-        res.writeHead(204);res.end();
+        setTimeout(()=>{
+          counts.inFlightDeletes--;
+          if(transient500Id===id){
+            transient500Id=null;
+            res.writeHead(500,{'Content-Type':'application/json'});
+            res.end(JSON.stringify({detail:'Error details can be found in the admin panel'}));
+            return;
+          }
+          if(postDelete500Id===id){
+            locations=locations.filter(l=>l.pk!==id);
+            res.writeHead(500,{'Content-Type':'application/json'});
+            res.end(JSON.stringify({detail:'Error details can be found in the admin panel'}));
+            return;
+          }
+          locations=locations.filter(l=>l.pk!==id);
+          res.writeHead(204);res.end();
+        },10);
         return;
       }
       if(u.pathname==='/api/stock/'&&req.method==='GET'){
@@ -208,6 +226,7 @@ test('batch-locations/create and batch-locations/delete enforce safety checks, b
   assert.equal(counts.locGet,2);
   assert.equal(counts.stockGet,1);
   assert.equal(counts.locDelete,8);
+  assert.equal(counts.maxInFlightDeletes,1);
   assert.equal(counts.schema,1);
 
   // 4. Deleting slot with active stock + slot with historical qty=0 + structural + parent with child -> all blocked, 0 DELETEs sent
@@ -223,4 +242,21 @@ test('batch-locations/create and batch-locations/delete enforce safety checks, b
   assert.equal(byId[histSlot].code,'HAS_HISTORICAL_STOCK');
   assert.equal(byId['102'].code,'STRUCTURAL_LOCATION');
   assert.equal(byId['103'].code,'HAS_SUBLOCATIONS');
+
+  // 5. Transient 500 retry + post-delete 500 (already deleted in DB) authoritative readback reconciliation
+  const extraCreate=await call(port,'/api/v1/native/batch-locations/create',{method:'POST',body:{mode:'disposable',disposableConfirmed:true,physicalConfirmed:true,items:[
+    {parentId:'155',name:'3-1',structural:false,allowNonStructuralParent:true},
+    {parentId:'155',name:'3-2',structural:false,allowNonStructuralParent:true},
+  ]},headers,ca:f.ca});
+  assert.equal(extraCreate.status,200);
+  assert.equal(extraCreate.body.created.length,2);
+  const idA=extraCreate.body.created[0].id,idB=extraCreate.body.created[1].id;
+  transient500Id=Number(idA);
+  postDelete500Id=Number(idB);
+  const faultDelRes=await call(port,'/api/v1/native/batch-locations/delete',{method:'POST',body:{mode:'disposable',disposableConfirmed:true,physicalConfirmed:true,locationIds:[idA,idB]},headers,ca:f.ca});
+  assert.equal(faultDelRes.status,200);
+  assert.equal(faultDelRes.body.status,'verified');
+  assert.equal(faultDelRes.body.deleted.length,2);
+  assert.equal(faultDelRes.body.failed.length,0);
+  assert.equal(faultDelRes.body.treeConsistent,true);
 });

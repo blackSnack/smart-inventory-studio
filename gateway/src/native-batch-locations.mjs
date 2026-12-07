@@ -5,11 +5,20 @@ import {nativeApiVersion} from '../../dist/native-api-version.js';
 import {authorizeProductionNativeTarget} from '../../dist/native-production-authorization.js';
 import {createNativeOperationClient,normalizeUpstreamBase} from './upstream-client.mjs';
 
-const MAX_RESPONSE=16*1024*1024,CACHE_TTL_MS=5*60*1000,MAX_SCHEMA_CACHE=16,BATCH_CONCURRENCY=5,MAX_BATCH_ITEMS=100;
+const MAX_RESPONSE=16*1024*1024,CACHE_TTL_MS=5*60*1000,MAX_SCHEMA_CACHE=16,BATCH_CONCURRENCY=5,CREATE_CONCURRENCY=2,DELETE_CONCURRENCY=1,MAX_BATCH_ITEMS=100;
 const idPattern=/^[1-9]\d{0,17}$/;
 const pendingRow=row=>['prepared','reviewed','sent','unknown'].includes(row.state)||row.state==='blocked'&&row.ackBinding!==undefined;
 const isPlainObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.getPrototypeOf(v)===Object.prototype;
 const exactKeys=(value,allowed,required=[])=>isPlainObject(value)&&Object.keys(value).every(k=>allowed.includes(k))&&required.every(k=>Object.hasOwn(value,k));
+
+function waitRetryMs(ms,signal){
+  if(signal?.aborted)return Promise.resolve();
+  return new Promise(resolve=>{
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',onAbort);resolve()},ms);
+    const onAbort=()=>{clearTimeout(timer);resolve()};
+    signal?.addEventListener('abort',onAbort,{once:true});
+  });
+}
 
 function routeFail(status,code,message){
   const err=new Error(message);
@@ -208,8 +217,8 @@ export async function handleBatchCreateLocations({body,connection,mode,contextVa
     }
   }
 
-  // Concurrent creation with bounded worker pool
-  const postResults=await runBounded(normalizedItems,BATCH_CONCURRENCY,async item=>{
+  // Creation with bounded concurrency (<= 2) to avoid InvenTree MPTT tree lock contention
+  const sendCreate=async item=>{
     const wireBody={
       name:item.name,
       description:item.description,
@@ -228,25 +237,46 @@ export async function handleBatchCreateLocations({body,connection,mode,contextVa
     }catch(error){
       return {index:item.index,name:item.name,parentId:item.parentId,ok:false,status:0,error:String(error?.message??'请求异常')};
     }
-  });
+  };
+  const beforeIds=new Set(before.map(l=>l.id));
+  const postResults=await runBounded(normalizedItems,CREATE_CONCURRENCY,sendCreate);
 
-  // 1x unified readback snapshot
-  const after=(await fetchAllPages(ctx.transport,'api/stock/location/',{},signal)).map(normLoc);
-  const afterById=new Map(after.map(l=>[l.id,l]));
-  const created=[],failed=[],verifiedIds=new Set();
-  for(const res of postResults){
-    if(!res.ok){
-      failed.push({index:res.index,name:res.name,parentId:res.parentId,status:res.status,error:res.error});
-      continue;
+  // Unified readback snapshot + serial retry for confirmed-absent transient 5xx items
+  let after=(await fetchAllPages(ctx.transport,'api/stock/location/',{},signal)).map(normLoc);
+  const reconcileCreates=(results,snapshot)=>{
+    const bySnapId=new Map(snapshot.map(l=>[l.id,l]));
+    const newByKey=new Map(snapshot.filter(l=>!beforeIds.has(l.id)).map(l=>[`${l.parentId??''}\0${l.name.toLowerCase()}`,l]));
+    const verified=[],unresolved=[];
+    for(const res of results){
+      const row=res.ok?bySnapId.get(res.id):newByKey.get(`${res.parentId??''}\0${res.name.toLowerCase()}`);
+      if(row&&row.name===res.name&&row.parentId===res.parentId&&row.structural===false){
+        verified.push({index:res.index,id:row.id,name:res.name,parentId:res.parentId});
+      }else{
+        unresolved.push(res);
+      }
     }
-    const row=afterById.get(res.id);
-    if(row&&row.name===res.name&&row.parentId===res.parentId&&row.structural===false){
-      verifiedIds.add(res.id);
-      created.push({index:res.index,id:res.id,name:res.name,parentId:res.parentId});
-    }else{
-      failed.push({index:res.index,name:res.name,parentId:res.parentId,status:res.status,error:'读回校验未匹配到新建记录'});
-    }
+    return {verified,unresolved};
+  };
+  let rec=reconcileCreates(postResults,after);
+  const transientUnresolved=rec.unresolved.filter(r=>r.status>=500||r.status===0);
+  if(transientUnresolved.length>0&&!signal?.aborted){
+    await waitRetryMs(250,signal);
+    const retryItems=transientUnresolved.map(r=>normalizedItems[r.index]);
+    const retryResults=await runBounded(retryItems,1,sendCreate);
+    const retryByIndex=new Map(retryResults.map(r=>[r.index,r]));
+    const mergedResults=postResults.map(r=>retryByIndex.get(r.index)??r);
+    after=(await fetchAllPages(ctx.transport,'api/stock/location/',{},signal)).map(normLoc);
+    rec=reconcileCreates(mergedResults,after);
   }
+  const created=rec.verified.sort((a,b)=>a.index-b.index);
+  const verifiedIds=new Set(created.map(c=>c.id));
+  const failed=rec.unresolved.map(res=>({
+    index:res.index,
+    name:res.name,
+    parentId:res.parentId,
+    status:res.status,
+    error:res.ok?'读回校验未匹配到新建记录':res.error,
+  }));
   const treeConsistent=sameLocationSet(before,after.filter(l=>!verifiedIds.has(l.id)));
   const status=failed.length===0&&treeConsistent?'verified':created.length>0?'partial':'failed';
   return {status,requested:normalizedItems.length,created,failed,treeConsistent};
@@ -345,12 +375,19 @@ export async function handleBatchDeleteLocations({body,connection,mode,contextVa
     return {status:'blocked',requested:uniqueIds.length,deleted:[],blocked,failed:[],treeConsistent:true};
   }
 
-  // Concurrent DELETE with bounded worker pool (no query, no body)
-  const delResults=await runBounded(treeEligible,BATCH_CONCURRENCY,async loc=>{
+  // Serial DELETE (concurrency 1) to avoid InvenTree MPTT tree lock deadlocks, with 1 retry on 5xx
+  const delResults=await runBounded(treeEligible,DELETE_CONCURRENCY,async loc=>{
     try{
-      const r=await fetchJson(ctx.transport,`api/stock/location/${loc.id}/`,{method:'DELETE',signal});
+      let r=await fetchJson(ctx.transport,`api/stock/location/${loc.id}/`,{method:'DELETE',signal});
       if(r.status===200||r.status===204){
         return {id:loc.id,name:loc.name,parentId:loc.parentId,ok:true,status:r.status};
+      }
+      if(r.status>=500&&!signal?.aborted){
+        await waitRetryMs(250,signal);
+        r=await fetchJson(ctx.transport,`api/stock/location/${loc.id}/`,{method:'DELETE',signal});
+        if(r.status===200||r.status===204||r.status===404){
+          return {id:loc.id,name:loc.name,parentId:loc.parentId,ok:true,status:r.status};
+        }
       }
       return {id:loc.id,name:loc.name,parentId:loc.parentId,ok:false,status:r.status,error:extractUpstreamError(r,'删除失败')};
     }catch(error){
@@ -358,12 +395,12 @@ export async function handleBatchDeleteLocations({body,connection,mode,contextVa
     }
   });
 
-  // 1x unified readback snapshot
+  // 1x authoritative unified readback snapshot: any ID gone from afterIds is verified deleted
   const after=(await fetchAllPages(ctx.transport,'api/stock/location/',{},signal)).map(normLoc);
   const afterIds=new Set(after.map(l=>l.id));
   const deleted=[],failed=[],deletedIds=new Set();
   for(const res of delResults){
-    if(res.ok&&!afterIds.has(res.id)){
+    if(!afterIds.has(res.id)){
       deletedIds.add(res.id);
       deleted.push({id:res.id,name:res.name,parentId:res.parentId});
     }else if(res.ok){
