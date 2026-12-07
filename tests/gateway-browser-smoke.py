@@ -290,8 +290,8 @@ with tempfile.TemporaryDirectory(prefix='studio-gateway-browser-') as tmp:
             page.on('response',lambda res:case_evidence.browser_response(res,origin))
             case_evidence.begin('GW-01')
             page.goto(public_origin+'/')
-            page.locator('#bottom').get_by_text('设置').click()
-            page.get_by_role('link',name='连接本地 Gateway').click()
+            page.wait_for_url(public_origin+'/react-preview/')
+            page.get_by_role('button',name='设置',exact=True).click()
             page.get_by_label('Gateway HTTPS 地址').fill(origin)
             before=[]
             page.on('request',lambda req:before.append(req.url) if req.url.startswith(origin+'/api/') and page.url.startswith(public_origin) else None)

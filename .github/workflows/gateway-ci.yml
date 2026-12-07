@@ -5,6 +5,11 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_plan_artifact:
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -35,11 +40,25 @@ jobs:
           if (-not (Test-Path -LiteralPath $openssl)) { throw 'Git for Windows OpenSSL prerequisite unavailable' }
           $env:GATEWAY_TEST_OPENSSL = $openssl
           npm --prefix gateway test
+      - name: Install web dependencies
+        if: runner.os == 'Windows'
+        run: npm --prefix web ci --ignore-scripts --no-audit --no-fund
+      - name: Apply planned release metadata
+        if: runner.os == 'Windows' && inputs.release_plan_artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.release_plan_artifact }}
+          path: ${{ runner.temp }}/release-plan-meta
+      - name: Sync planned release metadata into web
+        if: runner.os == 'Windows' && inputs.release_plan_artifact != ''
+        shell: pwsh
+        run: |
+          Copy-Item -Force "${{ runner.temp }}/release-plan-meta/package.json" "web/package.json"
+          Copy-Item -Force "${{ runner.temp }}/release-plan-meta/package-lock.json" "web/package-lock.json"
+          Copy-Item -Force "${{ runner.temp }}/release-plan-meta/release-history.json" "web/release-history.json"
       - name: Build packaged React PWA
         if: runner.os == 'Windows'
-        run: |
-          npm --prefix web ci --ignore-scripts --no-audit --no-fund
-          npm --prefix web run build:gateway
+        run: npm --prefix web run build:gateway
       - name: Build and install-test Windows x64 package
         if: runner.os == 'Windows'
         shell: pwsh
