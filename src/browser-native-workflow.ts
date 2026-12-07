@@ -23,9 +23,30 @@ type Part=Awaited<ReturnType<NativePartCreateAcceptance['prepare']>>;
 type Enrichment=Awaited<ReturnType<NativeEnrichmentAcceptance['prepare']>>;
 type Operations=Awaited<ReturnType<NativeOperationsAcceptance['prepare']>>;
 export type NativeWorkInput={id:string;kind:'receive-existing-part';payload:{partId:string;locationId:string;quantity:number;expectedIpn?:string}}|{id:string;kind:'create-part';payload:unknown}|{id:string;kind:'enrichment';payload:unknown;expectedBefore?:unknown;photoMapping?:{categoryId:string;categoryKey:string;fieldKey?:string}}|{id:string;kind:'operation';payload:Operation};
-export type NativeQueueItem=NativeWorkInput|NativeLayoutQueueItem|{id:string;kind:'after-part-create';createId:string;ipn:string;locationId:string;quantity:number}|{id:string;kind:'after-part-operation';createId:string;ipn:string;operation:{kind:'create-manufacturer-part'|'create-supplier-part';payload:Record<string,unknown>}}|{id:string;kind:'after-part-enrichment';createId:string;ipn:string;categoryId:string;categoryKey:string;fieldKey?:string;payload:Record<string,unknown>};
+export type NativeQueueItem=NativeWorkInput|NativeLayoutQueueItem|{id:string;kind:'after-part-create';createId:string;ipn:string;locationId:string;quantity:number}|{id:string;kind:'after-part-operation';createId:string;ipn:string;operation:{kind:'create-manufacturer-part'|'create-supplier-part';payload:Record<string,unknown>}}|{id:string;kind:'after-part-enrichment';createId:string;ipn:string;categoryId:string;categoryKey:string;fieldKey?:string;payload:Record<string,unknown>}|{id:string;kind:'after-location-transfer';createId:string;parentId:string|null;locationName:string;sourceId:string;stockItemId:string;partId:string;quantity:string;splitConfirmed:boolean}|{id:string;kind:'after-location-receipt';createId:string;parentId:string|null;locationName:string;partId:string;quantity:number;expectedIpn?:string}|{id:string;kind:'after-part-and-location-receipt';createPartId:string;ipn:string;createLocationId:string;parentId:string|null;locationName:string;quantity:number};
+async function resolveCreatedLocation(createId:string,expectedParentId:string|null,expectedName:string,scope:string,store:Pick<BrowserWorkStore,'get'>){
+ const row=await store.get(scope,createId);
+ if(!row||row.state!=='verified'||row.preparation.scope!==scope||row.preparation.input.kind!=='operation'||row.preparation.input.payload.kind!=='create-location'||!row.ackBinding)throw Error('new location has not been verified');
+ const p=row.preparation.input.payload.payload;
+ if(p.name!==expectedName||(p.parentId??null)!==expectedParentId||p.structural!==false)throw Error('created location mismatch');
+ return validId(obj(row.ack).id);
+}
 export async function resolveNativeQueueItem(item:NativeQueueItem,scope:string,store:Pick<BrowserWorkStore,'get'>):Promise<NativeWorkInput>{
  if(item.kind==='cabinet-transfer'||item.kind==='cabinet-finalize')throw Error('native layout resolver required');
+ if(item.kind==='after-location-transfer'){
+  const targetId=await resolveCreatedLocation(item.createId,item.parentId,item.locationName,scope,store);
+  return {id:item.id,kind:'operation',payload:{id:item.id,kind:'transfer-stock',payload:{physicalConfirmed:true,sourceId:item.sourceId,targetId,stockItemId:item.stockItemId,partId:item.partId,quantity:item.quantity,splitConfirmed:item.splitConfirmed}}};
+ }
+ if(item.kind==='after-location-receipt'){
+  const locationId=await resolveCreatedLocation(item.createId,item.parentId,item.locationName,scope,store);
+  return {id:item.id,kind:'receive-existing-part',payload:{partId:item.partId,locationId,quantity:item.quantity,...(item.expectedIpn!==undefined?{expectedIpn:item.expectedIpn}:{})}};
+ }
+ if(item.kind==='after-part-and-location-receipt'){
+  const partRow=await store.get(scope,item.createPartId);
+  if(!partRow||partRow.state!=='verified'||partRow.preparation.scope!==scope||partRow.preparation.input.kind!=='create-part'||obj(partRow.preparation.input.payload).ipn!==item.ipn||!partRow.ackBinding)throw Error('new Part has not been verified');
+  const locationId=await resolveCreatedLocation(item.createLocationId,item.parentId,item.locationName,scope,store);
+  return {id:item.id,kind:'receive-existing-part',payload:{partId:validId(obj(partRow.ack).stockId),locationId,quantity:item.quantity,expectedIpn:item.ipn}};
+ }
  if(item.kind!=='after-part-create'&&item.kind!=='after-part-operation'&&item.kind!=='after-part-enrichment')return structuredClone(item);
  const row=await store.get(scope,item.createId);
  if(!row||row.state!=='verified'||row.preparation.scope!==scope||row.preparation.input.kind!=='create-part'||obj(row.preparation.input.payload).ipn!==item.ipn||!row.ackBinding)throw Error('new Part has not been verified');

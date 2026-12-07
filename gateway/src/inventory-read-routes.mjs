@@ -101,12 +101,13 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
   const operation=path.slice(root.length);
   const keys=operation==='parts'||operation==='search'?['q','limit','offset']:
     operation==='parameters'?['partId','categoryId','templateId','limit','offset']:
-    operation==='stock'?['partId','locationId','limit','offset']:
+    operation==='stock'?['partId','locationId','cascade','limit','offset']:
     operation==='metadata'?['locationId']:['categories','locations'].includes(operation)?['limit','offset']:[];
   const query=parseQuery(searchParams,keys);
   const paged=keys.includes('limit')?page(query):null;
   if(query.q!==undefined&&query.q.length>200)throw invalid();
   for(const key of ['partId','categoryId','templateId','locationId'])if(query[key]!==undefined&&!validId(query[key]))throw invalid();
+  if(query.cascade!==undefined&&(query.cascade!=='true'||!query.locationId||!!query.partId))throw invalid();
   if(operation==='stock'&&Number(!!query.partId)+Number(!!query.locationId)!==1||
     operation==='parameters'&&[query.partId,query.categoryId,query.templateId].filter(Boolean).length>1||
     operation==='metadata'&&!query.locationId)throw invalid();
@@ -198,7 +199,11 @@ export async function readInventoryRoute({path,searchParams,baseUrl,transport,si
     }else if(operation==='stock'){
       if(!caps.stock)throw unsupported();
       if(query.partId)result=paginate(await reader.getStockByPart(query.partId),paged);
-      else {
+      else if(query.cascade==='true'){
+        const stock=await InvenTreeLocationStockReader.open(bridge.base,token,request);
+        const items=await stock.getStockUnderLocation(query.locationId);
+        result={rootLocationId:query.locationId,...paginate(items,paged)};
+      }else{
         const stock=await InvenTreeLocationStockReader.open(bridge.base,token,request);
         const readback=await stock.getLocationStock(query.locationId);
         result={locationId:readback.locationId,hasPositiveQuantity:readback.hasPositiveQuantity,...paginate(readback.items,paged)};

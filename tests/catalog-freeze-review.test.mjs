@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {reviewCatalogFreeze} from '../dist/catalog-freeze-review.js';
-const bytes=readFileSync(new URL('../catalog/electronic-parts.json',import.meta.url)),catalog=JSON.parse(bytes),hash=createHash('sha256').update(bytes).digest('hex');
+const frozenBytes=readFileSync(new URL('../catalog/electronic-parts.json',import.meta.url)),frozenCatalog=JSON.parse(frozenBytes),frozenHash=createHash('sha256').update(frozenBytes).digest('hex');
+const catalog={...frozenCatalog,catalogVersion:'0.5.0-draft',status:'seed_not_approved_for_production'},hash=createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
 const rows=catalog.categories.flatMap(c=>c.parameters.map(key=>{
  const f=catalog.fieldDefinitions[key];
  return {categoryKey:c.key,fieldKey:key,reviewed:true,type:f.type,unit:f.unit,nullable:f.nullable,semantics:f.semantics??'classification',sourceLabel:'Fixture label',rawEvidence:'Fixture evidence',locator:'Table 1',sourceUrl:'https://example.test/fixture',observedDate:'2026-01-01',conditions:f.semantics==='conditioned'?'Fixture conditions':''};
@@ -13,6 +14,8 @@ const check=x=>reviewCatalogFreeze(catalog,hash,x);
 test('all category/field pairs require explicit reviews; ready does not grant freeze or production approval',()=>{
  const r=check(fixture);assert.equal(r.status,'proposal-ready');assert.equal(r.productionApproval,false);assert.equal(r.requiresG2Approval,true);assert.equal(r.fieldReviewCount,rows.length);
  assert.ok(!JSON.stringify(r).includes('Fixture evidence'));assert.ok(!JSON.stringify(r).includes('example.test'));
+ const frozenResult=reviewCatalogFreeze(frozenCatalog,frozenHash,{...fixture,catalogVersion:frozenCatalog.catalogVersion,catalogSha256:frozenHash,coverage:{...fixture.coverage,catalogVersion:frozenCatalog.catalogVersion,catalogSha256:frozenHash}});
+ assert.equal(frozenResult.status,'incomplete');assert.ok(frozenResult.blockers.includes('already-approved-catalog'));
  const incomplete=check({...fixture,fieldReviews:rows.slice(1),visibilityConfirmed:false});
  assert.equal(incomplete.status,'incomplete');assert.equal(incomplete.missingFields.length,1);assert.ok(incomplete.blockers.includes('local-visibility-not-confirmed'));
 });

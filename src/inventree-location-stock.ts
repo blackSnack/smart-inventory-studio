@@ -27,6 +27,23 @@ export class InvenTreeLocationStockReader{
   await Promise.all(Array.from({length:Math.min(4,ids.length)},async()=>{while(next<ids.length){signal?.throwIfAborted();const i=next++;try{results[i]={status:'fulfilled',value:await this.readLeaf(ids[i],locations)}}catch(reason){results[i]={status:'rejected',reason}}}}));
   signal?.throwIfAborted();return results;
  }
+ async getStockUnderLocation(rootLocationId:string):Promise<LocationStockRow[]>{
+  if(id(rootLocationId)!==rootLocationId)throw Error('invalid location ID');
+  const seen=new Set<string>();
+  const rows=await this.transport.list('api/stock/',{location:rootLocationId,cascade:'true',in_stock:'true'});
+  const items:LocationStockRow[]=[];
+  for(const raw of rows){
+   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid stock row');
+   const r=raw as Record<string,unknown>;
+   if(r.location===null||r.location===undefined)continue;
+   const stockId=id(r.pk),partId=id(r.part),locationId=id(r.location);
+   if(seen.has(stockId))continue;
+   const batch=r.batch;if(batch!==undefined&&batch!==null&&typeof batch!=='string')throw Error('invalid stock batch');
+   seen.add(stockId);
+   items.push({id:stockId,partId,locationId,quantity:this.legacy?legacyStockDecimal(r.quantity):decimal(r.quantity),...(batch===undefined?{}:{batch})});
+  }
+  return items;
+ }
  private async readLeaf(locationId:string,locations:LocationSummary[]):Promise<LocationStockReadback>{
   const location=locations.find(l=>l.id===locationId);
   if(!location||location.structural||locations.some(l=>l.parentId===locationId))throw Error('not a storage leaf');

@@ -88,3 +88,17 @@ test('read cache reuses schema for data and capability reads, and stays fresh wh
   await readInventoryRoute({path:'/api/v1/capabilities',searchParams:new URLSearchParams(),baseUrl,transport:f.transport,readCache,connectionKey:'conn-1',includeVersion:true});
   assert.equal(f.calls.filter(c=>c.path==='api/schema/').length,2);
 });
+
+test('cascaded cabinet stock route returns rootLocationId with normalized items and validates cascade param',async()=>{
+  const f=fixture(570);
+  const res=await route(f,'stock','locationId=8&cascade=true');
+  assert.equal(res.rootLocationId,'8');
+  assert.deepEqual(res.items,[{id:'10',partId:'1',locationId:'9',quantity:'2.5'}]);
+  const stockCall=f.calls.find(c=>c.path==='api/stock/');
+  assert.equal(stockCall.query.location,'8');
+  assert.equal(stockCall.query.cascade,'true');
+  assert.equal(stockCall.query.in_stock,'true');
+  for(const bad of ['locationId=8&cascade=false','partId=1&cascade=true']){
+    await assert.rejects(route(f,'stock',bad),e=>e.code==='INVALID_QUERY');
+  }
+});

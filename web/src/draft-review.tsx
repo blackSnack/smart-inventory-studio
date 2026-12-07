@@ -70,7 +70,7 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
  return <Panel className="space-y-4">
   {photoReview&&lcscProduct&&<section className="studio-surface space-y-3" aria-label="商品参数卡">
    <div className="flex items-start gap-3">
-    {cardImage&&!imgFailed&&<button type="button" className="studio-photo-thumb relative w-16 h-16 shrink-0 rounded-lg border border-line bg-paper p-1 overflow-hidden" aria-label="放大查看商品图片" onClick={()=>setImgLightbox(true)}><img src={cardImage} alt={draft.name||draft.mpn||'元件图片'} className="w-full h-full object-contain" onError={()=>setImgFailed(true)}/><span aria-hidden="true" className="studio-photo-zoom-badge"><ZoomIn/></span></button>}
+    {cardImage&&!imgFailed&&<button type="button" className="studio-photo-thumb relative w-16 h-16 shrink-0 rounded-lg border border-line bg-paper p-1 overflow-hidden" aria-label="放大查看商品图片" onClick={()=>setImgLightbox(true)}><img src={cardImage} alt={draft.name||draft.mpn||'元件图片'} loading="lazy" decoding="async" className="w-full h-full object-contain" onError={()=>setImgFailed(true)}/><span aria-hidden="true" className="studio-photo-zoom-badge"><ZoomIn/></span></button>}
     <div className="min-w-0 flex-1 space-y-1">
      <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold break-all">{lcscMode==='reference'?(draft.name||'未命名元件'):(draft.mpn||draft.name||'未命名元件')}</h3>
@@ -87,7 +87,7 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
     <label className="flex items-center gap-2 text-sm font-medium">
      <span>入库数量</span>
-     <input aria-label="入库数量" type="number" inputMode="numeric" min="1" className="!w-24 !min-h-9 !py-1 !px-2 text-center tabular-nums" value={qtyText} onChange={e=>{setQtyText(e.target.value);const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>0)onQuantityChange?.(n)}}/>
+     <input aria-label="入库数量" type="number" inputMode="numeric" min="1" className="studio-editor-input !w-24 text-center tabular-nums" value={qtyText} onChange={e=>{setQtyText(e.target.value);const n=Number(e.target.value);if(Number.isSafeInteger(n)&&n>0)onQuantityChange?.(n)}}/>
      <span className="text-xs text-muted">件</span>
     </label>
     <div className="flex flex-wrap gap-3 text-sm">
@@ -115,8 +115,8 @@ export function DraftReview({draft,catalog,onChange,onApproved,actionLabel='导�
    {category&&<section className="studio-surface space-y-3"><div className="flex items-center justify-between gap-2"><h3>{compact?'关键技术参数':'技术参数'}</h3><span className="text-xs text-muted">{(compact?essential:category.parameters).filter(k=>!!draft.parameters[k]).length} / {(compact?essential:category.parameters).length} 已填</span></div><div className="studio-parameter-grid">{(compact?essential:category.parameters).map(renderParam)}</div>{compact&&others.length>0&&(photoReview?<div className="studio-parameter-grid pt-2 border-t border-line">{others.map(renderParam)}</div>:<details className="space-y-2"><summary className="studio-summary cursor-pointer min-h-10 text-sm">其他技术参数（{others.filter(k=>!!draft.parameters[k]).length}/{others.length}）</summary><div className="studio-parameter-grid pt-2">{others.map(renderParam)}</div></details>)}</section>}
    {compact&&!photoReview?<details className="studio-surface space-y-3" open={identityRequired||undefined}><summary className="studio-summary cursor-pointer min-h-10 text-sm font-medium">型号、供应商及资料来源</summary><div className="pt-2 space-y-2.5">{sources}</div></details>:sources}
    {extra.length>0&&<div className="space-y-2"><p className="text-warn text-sm">未映射字段</p>{extra.map(k=><div key={k} className="flex items-center justify-between gap-2"><span className="text-sm">{k}：{draft.parameters[k]??'未知'}</span><Button variant="ghost" size="sm" onClick={()=>{const parameters={...draft.parameters};delete parameters[k];edit({...draft,parameters})}}>移除</Button></div>)}</div>}
-   {photoReview&&!draft.category&&<p role="status" className="text-xs text-warn">未识别到分类，请手动选择。</p>}
-   {photoReview&&(draft.mpn||draft.sku)&&!hasStrongPhotoIdentity(draft)&&<p role="status" className="text-xs text-warn">仅识别到部分型号，缺少制造商或供应商，将按独立元件核对。</p>}
+   {photoReview&&!draft.category&&<p role="status" className="text-xs text-warn">标签分类尚未映射，请手动选择。</p>}
+   {photoReview&&(draft.mpn||draft.sku)&&!hasStrongPhotoIdentity(draft)&&<p role="status" className="text-xs text-warn">只识别到部分型号，缺少制造商或供应商，将按独立元件核对。</p>}
    {__GATEWAY_BUILD__&&photoReview&&<GatewayPhotoResearch key={JSON.stringify([draft.name,draft.manufacturer,draft.mpn,draft.supplier,draft.sku,draft.category,draft.parameters])} draft={draft} catalog={catalog} provider={managedResearch} client={gatewayClient} lcscConfigured={lcscConfigured} onChange={d=>edit(d,true)} onLcscApplied={onLcscApplied} enabled={conflictsResolved&&identityConfirmed&&hasStrongPhotoIdentity(draft)&&!!category}/>}
    {!__GATEWAY_BUILD__&&!__PAGES_DEMO__&&photoReview&&gateway&&<PhotoResearch key={JSON.stringify([draft.manufacturer,draft.mpn,draft.supplier,draft.sku,draft.category])} draft={draft} catalog={catalog} gateway={gateway} enabled={conflictsResolved&&identityConfirmed&&hasStrongPhotoIdentity(draft)&&!!category} onChange={d=>edit(d,true)} onPending={setResearchPending}/>}
    {photoReview&&conflicts.length>0&&<div className="space-y-1">{conflicts.map(c=><p key={c} className="text-xs text-warn">{c}</p>)}</div>}

@@ -14,7 +14,7 @@ import type {PhotoInventoryMatch} from '../../src/photo-inventory-match';
 export type CatalogPort=Pick<InvenTreeCatalogReadAdapter,'getPart'|'getCategories'|'getParameterTemplates'|'readEnrichmentCandidate'|'getParameterRecords'>;
 export type AssociationPort=Pick<InvenTreeAssociationReader,'readCandidate'>;
 export type MetadataPort=Pick<InvenTreeMetadataReadAdapter,'getCabinet'>;
-export type StockPort=Pick<InvenTreeLocationStockReader,'getLocationStock'|'getLocationStocks'>;
+export type StockPort=Pick<InvenTreeLocationStockReader,'getLocationStock'|'getLocationStocks'>&{getStockUnderLocation?:(rootLocationId:string,signal?:AbortSignal)=>Promise<LocationStockRow[]>};
 export type ManagedGateway={client:GatewayClient;connections:Connections};
 export function gatewayInventory(client:GatewayClient){
  let cachedCaps:{value:InventoryFeatureSet;expiresAt:number}|null=null;
@@ -33,7 +33,7 @@ export function gatewayInventory(client:GatewayClient){
  const association:AssociationPort={readCandidate:(instanceId:string,reviews:readonly ScalarTypeReview[]=[])=>client.request('/api/v1/association-baseline','POST',{instanceId,reviews})};
  const metadata:MetadataPort={getCabinet:async id=>(await client.request<{cabinet:CabinetMetadata|null}>('/api/v1/metadata?'+new URLSearchParams({locationId:id}))).cabinet};
  const getStock=async(id:string,signal?:AbortSignal):Promise<LocationStockReadback>=>{const items=await client.all<LocationStockRow>('stock',{locationId:id},signal);return {locationId:id,items,hasPositiveQuantity:items.some(x=>Number(x.quantity)>0)}};
- const stock:StockPort={getLocationStock:getStock,getLocationStocks:async(ids,signal)=>{const results:PromiseSettledResult<LocationStockReadback>[]=[];for(const id of ids){signal?.throwIfAborted();try{results.push({status:'fulfilled',value:await getStock(id,signal)})}catch(reason){results.push({status:'rejected',reason})}}return results}};
+ const stock:StockPort={getLocationStock:getStock,getLocationStocks:async(ids,signal)=>{const results:PromiseSettledResult<LocationStockReadback>[]=[];for(const id of ids){signal?.throwIfAborted();try{results.push({status:'fulfilled',value:await getStock(id,signal)})}catch(reason){results.push({status:'rejected',reason})}}return results},getStockUnderLocation:(rootLocationId:string,signal?:AbortSignal)=>client.all<LocationStockRow>('stock',{locationId:rootLocationId,cascade:'true'},signal)};
  const session=new InventorySession({instanceId:'gateway-read:'+crypto.randomUUID(),read,catalog,capabilities,parameterSearch:{probe:()=>client.all<SearchParameterTemplate>('parameters'),values:templateId=>client.all<SearchParameterValue>('parameters',{templateId})}});
  return {session,catalog,association,metadata,stock};
 }

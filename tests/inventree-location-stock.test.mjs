@@ -12,3 +12,30 @@ test('bounded pagination is reused and does not permit a different scope',async(
 test('bulk leaf reads use one tree, isolate failed leaves and preserve order; cancelled batches do not start',async()=>{let trees=0,stockCalls=0;const p=await InvenTreeLocationStockReader.open('https://inventory.test','fixture',async u=>{const url=new URL(u);if(url.pathname==='/api/schema/')return Response.json(schema);if(url.pathname==='/api/stock/location/'){trees++;return Response.json(locs)}stockCalls++;return url.searchParams.get('location')==='2'?Response.json([row]):Response.json({}, {status:403})});const r=await p.getLocationStocks(['3','2','99']);assert.deepEqual(r.map(x=>x.status),['rejected','fulfilled','rejected']);assert.equal(r[1].value.locationId,'2');assert.equal(trees,1);assert.equal(stockCalls,2);const controller=new AbortController();controller.abort();await assert.rejects(p.getLocationStocks(['2'],controller.signal));assert.equal(trees,1);await assert.rejects(p.getLocationStocks(['2','2']));});
 
 test('stock detail preserves known batch, explicit no batch and absent evidence independently',async()=>{const p=await fixture({stock:[{...row,batch:'B1'},{...row,pk:6,batch:null},{...row,pk:7}]}).open();const {items}=await p.getLocationStock('2');assert.equal(items[0].batch,'B1');assert.equal(items[1].batch,null);assert.equal(Object.hasOwn(items[2],'batch'),false);await assert.rejects((await fixture({stock:[{...row,batch:123}]}).open()).getLocationStock('2'))});
+
+test('getStockUnderLocation reads cascaded stock in one request, skips null locations, and normalizes quantities',async()=>{
+ const calls=[];
+ const req=async u=>{
+  const url=new URL(u);calls.push(url.pathname+url.search);
+  if(url.pathname==='/api/schema/')return Response.json({openapi:'3.0.3',paths:{'/api/stock/location/':{get:{}},'/api/stock/':{get:{}},'/api/part/parameter/':{get:{}}}});
+  assert.equal(url.pathname,'/api/stock/');
+  assert.equal(url.searchParams.get('location'),'1');
+  assert.equal(url.searchParams.get('cascade'),'true');
+  assert.equal(url.searchParams.get('in_stock'),'true');
+  return Response.json([
+   {pk:10,part:42,location:2,quantity:2.5,batch:'B1'},
+   {pk:10,part:42,location:2,quantity:2.5,batch:'B1'},
+   {pk:11,part:43,location:null,quantity:4},
+   {pk:12,part:44,location:3,quantity:1}
+  ]);
+ };
+ const p=await InvenTreeLocationStockReader.open('https://inventory.test','fixture',req);
+ const items=await p.getStockUnderLocation('1');
+ assert.deepEqual(items,[
+  {id:'10',partId:'42',locationId:'2',quantity:'2.5',batch:'B1'},
+  {id:'12',partId:'44',locationId:'3',quantity:'1'}
+ ]);
+ assert.equal(calls.filter(c=>c.startsWith('/api/stock/location/')).length,0);
+ assert.equal(calls.filter(c=>c.startsWith('/api/stock/?')).length,1);
+ await assert.rejects(p.getStockUnderLocation('../1'));
+});

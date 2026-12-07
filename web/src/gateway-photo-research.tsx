@@ -86,6 +86,7 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
    <h3 className="text-sm font-semibold">商品资料补全</h3>
    <span className="text-xs text-muted">{lcscConfigured?'立创官方 API':'立创公开检索'}</span>
   </div>
+  <p className="text-xs text-muted">{lcscConfigured?'LCSC 官方只读 API 已配置。搜索和详情读取不会写入 InvenTree。':'已启用 LCSC 免密钥公开商品检索（只读），搜索和详情读取不会写入 InvenTree。'}</p>
   <div className="space-y-2">
    <div className="flex items-end gap-2"><label className="block text-xs font-medium text-muted flex-1">LCSC / MPN 料号<input aria-label="LCSC 或制造商型号" className="studio-editor-input" value={keyword} disabled={lcscBusy} onChange={e=>setKeyword(e.target.value)} placeholder="C 编号或制造商型号"/></label><Button size="sm" disabled={!client||lcscBusy||!keyword.trim()} onClick={()=>void searchLcsc()}>{lcscBusy?'查询中…':'搜索 LCSC'}</Button></div>
    {lcscBusy&&<Button size="sm" variant="ghost" onClick={cancelLcsc}>取消检索</Button>}
@@ -111,6 +112,6 @@ export function GatewayPhotoResearch({draft,catalog,provider,client,lcscConfigur
    {busy&&<Button size="sm" variant="ghost" onClick={()=>{active.current?.abort();active.current=null;setBusy(false);setNotice('已取消参数建议')}}>取消建议</Button>}
    {notice&&<span role="status" className="text-xs text-muted">{notice}</span>}
   </div>
-  {rows.map(r=><div key={r.key} className="studio-inset space-y-1"><strong>{catalog.fieldDefinitions[r.key]?.labelZh??r.key}</strong><p className="text-sm break-all">{r.value}</p></div>)}
+  {rows.map(r=><div key={r.key} className="studio-inset space-y-1"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{catalog.fieldDefinitions[r.key]?.labelZh??r.key}</strong><span className="text-xs text-warn">未验证 · 无来源证据 · 不自动采用</span></div><p className="text-sm break-all">{r.value}</p></div>)}
  </section>
 }
