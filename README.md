@@ -6,7 +6,7 @@ An open-source, mobile-first electronic component inventory client with pluggabl
 
 ## Preview
 
-[Try the public demo](https://blacksnack.github.io/smart-inventory-studio/), or open `index.html` in a browser. The demo uses synthetic data and browser-local storage. The GitHub Pages workflow publishes the HTML demo and the separate [React Studio preview](https://blacksnack.github.io/smart-inventory-studio/react-preview/), not source or operational records. The React preview uses synthetic fixtures and a scoped offline shell; real API integration and device acceptance remain pending.
+[Try the public demo](https://blacksnack.github.io/smart-inventory-studio/), which redirects directly to the [React Studio preview](https://blacksnack.github.io/smart-inventory-studio/react-preview/). The demo uses synthetic data and browser-local storage. The GitHub Pages workflow publishes the root redirect and the React Studio preview at `/react-preview/`, not source or operational records. The React preview uses synthetic fixtures and a scoped offline shell; real API integration and device acceptance remain pending.
 
 ## Core checks
 

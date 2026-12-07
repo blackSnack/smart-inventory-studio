@@ -15,9 +15,12 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
       publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -27,16 +30,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > /tmp/studio-releases.json
-          node web/scripts/release-plan.mjs /tmp/studio-releases.json
-          tag=$(node -p "'v'+require('./web/package.json').version")
+          git ls-remote --tags origin > /tmp/studio-tags.txt
+          node web/scripts/release-plan.mjs /tmp/studio-releases.json /tmp/studio-tags.txt release-plan-out
+          tag=$(grep '^tag=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)
           existing=$(git ls-remote --tags origin "refs/tags/$tag")
           if [ -n "$existing" ] && ! grep -q "^$GITHUB_SHA[[:space:]]" <<< "$existing"; then
             if ! grep -Fxq 'publish=false' "$GITHUB_OUTPUT"; then echo 'Tag points to another commit'; exit 1; fi
           fi
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.publish == 'true'
+        with:
+          name: release-plan-meta
+          path: release-plan-out
+          if-no-files-found: error
   gateway-package:
     needs: plan
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
     uses: ./.github/workflows/gateway-ci.yml
+    with:
+      release_plan_artifact: release-plan-meta
   build:
     needs: plan
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
@@ -56,6 +68,12 @@ jobs:
       - run: python tests/ui-smoke.py
       - run: python tests/journal-browser.py
       - run: npm --prefix web ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-plan-meta
+          path: release-plan-out
+      - name: Sync planned release metadata into web
+        run: cp release-plan-out/package.json web/package.json && cp release-plan-out/package-lock.json web/package-lock.json && cp release-plan-out/release-history.json web/release-history.json
       - run: npm --prefix web run build
       - run: python tests/react-smoke.py
       - run: python tests/mobile-layout.py
@@ -74,10 +92,12 @@ jobs:
       - name: Package exact static release
         run: |
           mkdir -p release-package
-          tag=$(node -p "'v'+require('./web/package.json').version")
+          tag="${{ needs.plan.outputs.tag }}"
+          actual="v$(node -p "require('./web/package.json').version")"
+          test "$tag" = "$actual"
           python -c 'import shutil,sys; shutil.make_archive(sys.argv[1],"zip","web/dist")' "release-package/smart-inventory-studio-$tag"
           (cd release-package && sha256sum *.zip > SHA256SUMS)
-          node -e "const h=require('./web/release-history.json')[0];require('fs').writeFileSync('release-package/RELEASE-NOTES.md','# '+h.title+'\\n\\n'+h.changes.map(s=>'- '+s).join('\\n')+'\\n')"
+          cp release-plan-out/RELEASE-NOTES.md release-package/RELEASE-NOTES.md
       - uses: actions/upload-artifact@v4
         with:
           name: release-package
@@ -129,7 +149,7 @@ jobs:
         run: |
           for attempt in {1..12}; do
             if curl -fsS --max-time 10 "${SITE%/}/react-preview/version.json?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-version.json && python -c 'import json,os; m=json.load(open("/tmp/studio-version.json")); assert "v"+m["version"]==os.environ["TAG"] and m["commit"]==os.environ["GITHUB_SHA"]'; then
-              if curl -fsS --max-time 10 "${SITE%/}/react-preview/?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-index.html && curl -fsS --max-time 10 "${SITE%/}/react-preview/sw.js?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-sw.js && python -c 'import glob,zipfile,pathlib; z=zipfile.ZipFile(glob.glob("release-package/smart-inventory-studio-*.zip")[0]); assert z.read("index.html")==pathlib.Path("/tmp/studio-index.html").read_bytes() and z.read("sw.js")==pathlib.Path("/tmp/studio-sw.js").read_bytes()'; then exit 0; fi
+              if curl -fsS --max-time 10 "${SITE%/}/?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-root.html && python -c 'import pathlib; assert "./react-preview/" in pathlib.Path("/tmp/studio-root.html").read_text(encoding="utf-8")' && curl -fsS --max-time 10 "${SITE%/}/react-preview/?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-index.html && curl -fsS --max-time 10 "${SITE%/}/react-preview/sw.js?commit=$GITHUB_SHA&attempt=$attempt" -o /tmp/studio-sw.js && python -c 'import glob,zipfile,pathlib; z=zipfile.ZipFile(glob.glob("release-package/smart-inventory-studio-*.zip")[0]); assert z.read("index.html")==pathlib.Path("/tmp/studio-index.html").read_bytes() and z.read("sw.js")==pathlib.Path("/tmp/studio-sw.js").read_bytes()'; then exit 0; fi
             fi
             sleep 5
           done
