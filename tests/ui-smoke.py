@@ -58,18 +58,24 @@ with TemporaryDirectory(prefix='studio-root-redirect-') as tmp:
             java_script_enabled=False,
         )
         nojs_page = nojs_context.new_page()
-        nojs_page.route('**/react-preview/**', lambda route: route.abort())
-        nojs_page.goto(base + '/', wait_until='domcontentloaded')
-        refresh = nojs_page.locator('meta[http-equiv="refresh"]').get_attribute('content')
-        assert refresh and './react-preview/' in refresh, refresh
-        cta = nojs_page.get_by_role('link', name='立即进入 Studio 预览')
-        assert cta.is_visible()
-        box = cta.bounding_box()
-        assert box and box['height'] >= 44, box
-        nojs_page.unroute('**/react-preview/**')
-        cta.click()
+        nojs_page.goto(base + '/')
         nojs_page.wait_for_url(base + '/react-preview/')
         assert nojs_page.get_by_text('react-preview-loaded', exact=True).is_visible()
+
+        fallback_page = nojs_context.new_page()
+        raw_html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        assert 'http-equiv="refresh"' in raw_html and './react-preview/' in raw_html
+        fallback_page.set_content(raw_html.replace('http-equiv="refresh"', 'data-http-equiv="refresh"'))
+        refresh = fallback_page.locator('meta[data-http-equiv="refresh"]').get_attribute('content')
+        assert refresh and './react-preview/' in refresh, refresh
+        cta = fallback_page.get_by_role('link', name='立即进入 Studio 预览')
+        assert cta.is_visible()
+        assert cta.get_attribute('href') == './react-preview/'
+        box = cta.bounding_box()
+        assert box and box['height'] >= 44, box
+        gw = fallback_page.get_by_role('link', name='连接本地 Gateway')
+        assert gw.is_visible()
+        assert gw.get_attribute('href') == './react-preview/#gateway'
         nojs_context.close()
       finally:
         browser.close()
