@@ -1,16 +1,18 @@
 import type {CabinetIntent} from '../../src/native-cabinet-edit';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Button,Panel,Modal,SearchField} from './ui';
-import {Edit,Grid3X3,Maximize,Plus,Refresh,Settings,Sliders} from './icons';
+import {Edit,Grid3X3,Maximize,Plus,Refresh,Settings,Sliders,Trash} from './icons';
 import {CabinetMatrix} from './cabinet-matrix';
 import {inferLiveCabinets} from './infer-live-cabinets';
+import {GatewayError} from './gateway-client';
+import type {BatchDeleteBlockedItem,BatchDeleteLocationsResult} from './gateway-native';
 import type {BatchLocationSpec} from './native-work-helpers';
 import type {LocationStockReadback} from '../../src/inventree-location-stock';
 import type {CabinetMetadata} from '../../src/cabinet-metadata';
 import type {LocationSummary} from '../../src/inventory-provider';
 import type {StockPort,MetadataPort} from './gateway-ports';
 
-export function LiveWarehouseLayout({locations,open,openStock,openCatalog,managed=false,canWrite=false,sharedOccupancy,onOccupancyUpdate,sharedSlotItems,onSlotItemsUpdate,onCreateSlot,onCreateSlots,onRenameLocation,onOpenTransfer,onOpenBatchTransfer,canMerge=false,onMerge,onOpenMerge,onTransfer,onBatchTransfer,onCabinetAction,onNewCabinet}:{locations:LocationSummary[];open:(model:string)=>Promise<MetadataPort>;openStock:()=>Promise<StockPort>;openCatalog?:()=>Promise<{getPart(id:string):Promise<{name:string;ipn?:string|null}>}>;managed?:boolean;canWrite?:boolean;sharedOccupancy?:Record<string,boolean>;onOccupancyUpdate?:(patch:Record<string,boolean>)=>void;sharedSlotItems?:Record<string,{partId:string;quantity:string}[]>;onSlotItemsUpdate?:(patch:Record<string,{partId:string;quantity:string}[]>)=>void;onCreateSlot?:(parentId:string)=>void;onCreateSlots?:(slots:BatchLocationSpec[],rootId:string)=>void;onRenameLocation?:()=>void;onOpenTransfer?:()=>void;onOpenBatchTransfer?:()=>void;onOpenMerge?:()=>void;onTransfer?:(locationId:string,stockId:string)=>void;canMerge?:boolean;onMerge?:(locationId:string,stockId:string)=>void;onBatchTransfer?:(locationId:string,stockId:string)=>void;onCabinetAction?:(intent:CabinetIntent,rootId:string)=>void;onNewCabinet?:()=>void}){
+export function LiveWarehouseLayout({locations,open,openStock,openCatalog,managed=false,canWrite=false,sharedOccupancy,onOccupancyUpdate,sharedSlotItems,onSlotItemsUpdate,onCreateSlot,onCreateSlots,onDeleteSlots,onRenameLocation,onOpenTransfer,onOpenBatchTransfer,canMerge=false,onMerge,onOpenMerge,onTransfer,onBatchTransfer,onCabinetAction,onNewCabinet}:{locations:LocationSummary[];open:(model:string)=>Promise<MetadataPort>;openStock:()=>Promise<StockPort>;openCatalog?:()=>Promise<{getPart(id:string):Promise<{name:string;ipn?:string|null}>}>;managed?:boolean;canWrite?:boolean;sharedOccupancy?:Record<string,boolean>;onOccupancyUpdate?:(patch:Record<string,boolean>)=>void;sharedSlotItems?:Record<string,{partId:string;quantity:string}[]>;onSlotItemsUpdate?:(patch:Record<string,{partId:string;quantity:string}[]>)=>void;onCreateSlot?:(parentId:string)=>void;onCreateSlots?:(slots:BatchLocationSpec[],rootId:string)=>void;onDeleteSlots?:(locationIds:string[])=>Promise<BatchDeleteLocationsResult>;onRenameLocation?:()=>void;onOpenTransfer?:()=>void;onOpenBatchTransfer?:()=>void;onOpenMerge?:()=>void;onTransfer?:(locationId:string,stockId:string)=>void;canMerge?:boolean;onMerge?:(locationId:string,stockId:string)=>void;onBatchTransfer?:(locationId:string,stockId:string)=>void;onCabinetAction?:(intent:CabinetIntent,rootId:string)=>void;onNewCabinet?:()=>void}){
  const [model,setModel]=useState(managed?'stocklocation':''),[root,setRoot]=useState(''),[layout,setLayout]=useState<CabinetMetadata|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[unmanaged,setUnmanaged]=useState(false);
  const [stockStatus,setStockStatus]=useState<Record<string,boolean>>({}),[stockBusy,setStockBusy]=useState(false),[stockError,setStockError]=useState(''),[stockRead,setStockRead]=useState(false);const stockAbort=useRef<AbortController|null>(null);
  const [selectedLocation,setSelectedLocation]=useState<string|null>(null),[locationStock,setLocationStock]=useState<LocationStockReadback|null>(null),[locationBusy,setLocationBusy]=useState(false),[locationError,setLocationError]=useState(false);const detailAbort=useRef<AbortController|null>(null);
@@ -25,6 +27,15 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  const [locationFilter,setLocationFilter]=useState('');
  const [configOpen,setConfigOpen]=useState(false);
  const [initCell,setInitCell]=useState<{row:number;col:number}|null>(null);
+ const [deleteMode,setDeleteMode]=useState(false);
+ const [selectedDeleteIds,setSelectedDeleteIds]=useState<string[]>([]);
+ const [deleteConfirmIds,setDeleteConfirmIds]=useState<string[]|null>(null);
+ const [deleteConfirmed,setDeleteConfirmed]=useState(false);
+ const [deleteBusy,setDeleteBusy]=useState(false);
+ const [deleteMessage,setDeleteMessage]=useState('');
+ const [deleteError,setDeleteError]=useState('');
+ const [deleteBlocked,setDeleteBlocked]=useState<BatchDeleteBlockedItem[]>([]);
+ const [detailDeleteHint,setDetailDeleteHint]=useState(false);
  const generation=useRef(0);
  useEffect(()=>()=>{generation.current++;stockAbort.current?.abort();detailAbort.current?.abort();autoAbort.current?.abort()},[]);
 
@@ -114,10 +125,10 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  const byId=useMemo(()=>new Map(locations.map(l=>[l.id,l])),[locations]);
  const locPath=useCallback((id:string)=>{const parts:string[]=[];const visited=new Set<string>();let cur:string|null=id;while(cur&&!visited.has(cur)){visited.add(cur);const node=byId.get(cur);if(!node)break;parts.unshift(node.name);cur=node.parentId}return parts.join(' / ')},[byId]);
 
- function closeLocation(){detailAbort.current?.abort();setSelectedLocation(null);setLocationStock(null);setLocationBusy(false);setLocationError(false)}
- async function inspectLocation(id:string){
+ function closeLocation(){detailAbort.current?.abort();setSelectedLocation(null);setLocationStock(null);setLocationBusy(false);setLocationError(false);setDetailDeleteHint(false)}
+ async function inspectLocation(id:string,fromDeleteOccupied=false){
   detailAbort.current?.abort();const controller=new AbortController();detailAbort.current=controller;
-  setSelectedLocation(id);setLocationStock(null);setLocationBusy(true);setLocationError(false);
+  setSelectedLocation(id);setLocationStock(null);setLocationBusy(true);setLocationError(false);setDetailDeleteHint(fromDeleteOccupied);
   try{
    const reader=await openStock();const result=await reader.getLocationStock(id);
    if(!controller.signal.aborted&&result.locationId===id){
@@ -171,6 +182,78 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
   return {occupiedCount:occupied,emptyCount:empty};
  },[activeCabinet,mergedAutoStatus]);
  const activeRootStructural=activeCabinet?Boolean(byId.get(activeCabinet.rootId)?.structural):false;
+ const canDeleteLeaf=useCallback((id:string)=>{const loc=byId.get(id);return !!loc&&!loc.structural&&(childCountByParent.get(id)??0)===0},[byId,childCountByParent]);
+ useEffect(()=>{setDeleteMode(false);setSelectedDeleteIds([]);setDeleteError('');setDeleteBlocked([]);setDeleteMessage('')},[activeCabinet?.rootId]);
+ useEffect(()=>{setSelectedDeleteIds(prev=>prev.filter(id=>byId.has(id)))},[byId]);
+ const deleteGridInfo=useMemo(()=>{
+  if(!activeCabinet)return {emptyByRow:[] as [number,string[]][],allEmptyIds:[] as string[]};
+  const byRow=new Map<number,string[]>(),allEmptyIds:string[]=[];
+  const cells=[...activeCabinet.cabinet.layout.cells].filter(c=>c.layer===0).sort((a,b)=>(a.row-b.row)||(a.col-b.col));
+  for(const cell of cells){
+   const compIds=cell.drawer.compartments.map(comp=>activeCabinet.cabinet.leaves[comp.id]).filter((x):x is string=>x!==undefined);
+   if(compIds.length!==1)continue;
+   const lid=compIds[0];
+   if(mergedAutoStatus[lid]!==false||!canDeleteLeaf(lid))continue;
+   allEmptyIds.push(lid);
+   const list=byRow.get(cell.row+1)??[];
+   list.push(lid);
+   byRow.set(cell.row+1,list);
+  }
+  return {emptyByRow:[...byRow.entries()].sort((a,b)=>a[0]-b[0]),allEmptyIds};
+ },[activeCabinet,mergedAutoStatus,canDeleteLeaf]);
+ const selectedDeleteSet=useMemo(()=>new Set(selectedDeleteIds),[selectedDeleteIds]);
+ const toggleDeleteId=useCallback((id:string)=>{setDeleteMessage('');setDeleteError('');setDeleteBlocked([]);setSelectedDeleteIds(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id])},[]);
+ const toggleDeleteList=useCallback((ids:string[])=>{
+  setDeleteMessage('');setDeleteError('');setDeleteBlocked([]);
+  setSelectedDeleteIds(prev=>{
+   const allPicked=ids.every(x=>prev.includes(x));
+   return allPicked?prev.filter(x=>!ids.includes(x)):[...new Set([...prev,...ids])];
+  });
+ },[]);
+ const openDeleteConfirm=useCallback((ids:string[])=>{
+  if(!ids.length)return;
+  const sorted=[...ids].sort((a,b)=>{
+   const na=byId.get(a)?.name??a,nb=byId.get(b)?.name??b;
+   const [ar=0,ac=0]=na.split('-').map(Number),[br=0,bc=0]=nb.split('-').map(Number);
+   return (ar-br)||(ac-bc)||na.localeCompare(nb);
+  });
+  setDeleteConfirmIds(sorted);setDeleteConfirmed(false);setDeleteError('');setDeleteBlocked([]);setDeleteMessage('');
+ },[byId]);
+ async function runConfirmedDelete(){
+  if(!deleteConfirmIds?.length||!onDeleteSlots||!deleteConfirmed||deleteBusy)return;
+  setDeleteBusy(true);setDeleteError('');setDeleteBlocked([]);
+  try{
+   const res=await onDeleteSlots(deleteConfirmIds);
+   if(res.status==='verified'){
+    const count=res.deleted.length;
+    setDeleteConfirmIds(null);setDeleteConfirmed(false);setSelectedDeleteIds([]);setDeleteMode(false);
+    if(selectedLocation&&deleteConfirmIds.includes(selectedLocation))closeLocation();
+    setDeleteMessage(`已删除 ${count} 个空闲格位并完成读回校验`);
+    return;
+   }
+   if(res.status==='blocked'){
+    const blockedIds=new Set(res.blocked.map(b=>b.id));
+    setDeleteBlocked(res.blocked);
+    setSelectedDeleteIds(prev=>prev.filter(id=>!blockedIds.has(id)));
+    const remaining=deleteConfirmIds.filter(id=>!blockedIds.has(id));
+    setDeleteConfirmIds(remaining.length?remaining:null);
+    setDeleteConfirmed(false);
+    setDeleteError('部分格位存在库存或不可删除状态，已拦截本次删除。');
+    return;
+   }
+   const deletedSet=new Set(res.deleted.map(d=>d.id));
+   setSelectedDeleteIds(prev=>prev.filter(id=>!deletedSet.has(id)));
+   const remaining=deleteConfirmIds.filter(id=>!deletedSet.has(id));
+   setDeleteConfirmIds(remaining.length?remaining:null);
+   setDeleteConfirmed(false);
+   setDeleteError(res.deleted.length>0?`已删除 ${res.deleted.length} 格，仍有 ${res.failed.length} 格未删除：${res.failed.slice(0,3).map(f=>`${f.name}（${f.error}）`).join('；')}`:`删除未完成：${res.failed.slice(0,3).map(f=>`${f.name}（${f.error}）`).join('；')||'请重试'}`);
+  }catch(e){
+   if(e instanceof GatewayError&&e.code==='UNSUPPORTED_DELETE_LOCATION')setDeleteError('当前 InvenTree 服务未开放删除库位接口。');
+   else if(e instanceof GatewayError&&e.code==='NATIVE_OPERATION_CONFLICT')setDeleteError('存在尚未完成的挂起写入任务，请先处理后再删格。');
+   else setDeleteError('删除未完成，请检查网络与接口权限后刷新重试。');
+  }finally{setDeleteBusy(false)}
+ }
+ const selectedDeletable=selectedLocation!==null&&canWrite&&!!onDeleteSlots&&!!locationStock&&locationStock.items.length===0&&canDeleteLeaf(selectedLocation);
  const metadataBody=<div className="space-y-4 pt-3 border-t border-line">
   {!managed&&<label className="block">Metadata 模型标识<input value={model} onChange={e=>{reset();setModel(e.target.value)}} autoComplete="off"/></label>}
   {inferred.cabinets.length>0&&roots.length===0
@@ -216,8 +299,9 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
     <div className="flex flex-wrap items-center justify-between gap-2">
      <h3 className="font-semibold text-lg">{activeCabinet.title}</h3>
      <div className="flex flex-wrap items-center gap-1.5">
-      <Button size="sm" variant="ghost" aria-label="刷新库存" disabled={autoBusy} onClick={()=>setAutoGeneration(g=>g+1)}><Refresh className={autoBusy?'studio-spin':''}/>刷新</Button>
-      {canWrite&&onCreateSlot&&<Button size="sm" variant="secondary" onClick={()=>onCreateSlot(activeCabinet.rootId)}><Plus/>扩格</Button>}
+      <Button size="sm" variant="ghost" aria-label="刷新库存" disabled={autoBusy||deleteBusy} onClick={()=>setAutoGeneration(g=>g+1)}><Refresh className={autoBusy?'studio-spin':''}/>刷新</Button>
+      {canWrite&&onCreateSlot&&<Button size="sm" variant="secondary" disabled={deleteBusy} onClick={()=>{setDeleteMode(false);onCreateSlot(activeCabinet.rootId)}}><Plus/>扩格</Button>}
+      {canWrite&&onDeleteSlots&&<Button size="sm" variant={deleteMode?'primary':'secondary'} aria-pressed={deleteMode} disabled={deleteBusy} onClick={()=>{setDeleteMode(v=>!v);setSelectedDeleteIds([]);setDeleteError('');setDeleteBlocked([]);setDeleteMessage('')}}><Trash/>{deleteMode?'退出删格':'删格'}</Button>}
       {canWrite&&onCabinetAction&&activeRootStructural&&<>
        <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('edit',activeCabinet.rootId)}><Edit/>布局</Button>
        <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('expand',activeCabinet.rootId)}><Maximize/>扩容</Button>
@@ -230,8 +314,32 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
      <div className="studio-inset"><dt className="text-xs text-muted">有库存</dt><dd className="text-xl font-semibold tabular-nums">{autoBusy&&occupiedCount+emptyCount===0?'…':occupiedCount}</dd></div>
      <div className="studio-inset"><dt className="text-xs text-muted">空闲</dt><dd className="text-xl font-semibold tabular-nums">{autoBusy&&occupiedCount+emptyCount===0?'…':emptyCount}</dd></div>
     </dl>
+    {deleteMode&&<div className="studio-inset space-y-2.5" aria-label="批量删除空位工具栏">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0">
+       <strong className="text-sm block">批量删除空闲格位</strong>
+       <span className="text-xs text-muted">点选空闲格或按行选中；有库存格位需先点击移库清空后才能删除。</span>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+       <Button size="sm" variant="ghost" disabled={deleteBusy} onClick={()=>{setDeleteMode(false);setSelectedDeleteIds([])}}>退出</Button>
+       <Button size="sm" variant="destructive" disabled={selectedDeleteIds.length===0||deleteBusy} onClick={()=>openDeleteConfirm(selectedDeleteIds)}>删除已选 ({selectedDeleteIds.length} 格)</Button>
+      </div>
+     </div>
+     {deleteGridInfo.allEmptyIds.length===0
+      ?<p className="text-xs text-muted">{autoBusy?'正在读取各格库存状态…':'当前柜体暂无可删除的空闲格位（有库存格位需先移库清空；库存未知格请先刷新）。'}</p>
+      :<div className="flex flex-wrap items-center gap-1.5">
+       {deleteGridInfo.emptyByRow.map(([rowNum,ids])=>{
+        const allPicked=ids.every(x=>selectedDeleteSet.has(x));
+        return <Button key={rowNum} size="sm" variant={allPicked?'primary':'secondary'} aria-pressed={allPicked} disabled={deleteBusy} onClick={()=>toggleDeleteList(ids)}>第 {rowNum} 行空位 ({ids.length})</Button>;
+       })}
+       <Button size="sm" variant={deleteGridInfo.allEmptyIds.every(x=>selectedDeleteSet.has(x))?'primary':'secondary'} aria-pressed={deleteGridInfo.allEmptyIds.every(x=>selectedDeleteSet.has(x))} disabled={deleteBusy} onClick={()=>toggleDeleteList(deleteGridInfo.allEmptyIds)}>全选空位 ({deleteGridInfo.allEmptyIds.length})</Button>
+       {selectedDeleteIds.length>0&&<Button size="sm" variant="ghost" disabled={deleteBusy} onClick={()=>setSelectedDeleteIds([])}>清空</Button>}
+      </div>}
+    </div>}
+    {deleteMessage&&<p role="status" className="text-sm text-success">{deleteMessage}</p>}
+    {deleteError&&!deleteConfirmIds&&<div role="alert" className="studio-callout space-y-1 text-sm text-danger"><p>{deleteError}</p>{deleteBlocked.length>0&&<ul className="list-disc pl-5 text-xs">{deleteBlocked.map(b=><li key={b.id}>{b.name?`${b.name}：`:`库位 ${b.id}：`}{b.message}</li>)}</ul>}</div>}
     {autoError&&<p role="alert" className="text-sm text-warn">{autoError}</p>}
-    <CabinetMatrix key={activeCabinet.rootId} cabinet={activeCabinet.cabinet} names={activeCabinet.names} layoutOnly inspectBound directSingleLeaf showZoom={false} stockLabels={{occupied:'有库存',empty:'空闲'}} stockStatus={mergedAutoStatus} occupied={()=>false} onSelectMissing={canWrite&&onCreateSlots?(row,col)=>setInitCell({row,col}):undefined} onSelect={id=>void inspectLocation(id)}/>
+    <CabinetMatrix key={activeCabinet.rootId} cabinet={activeCabinet.cabinet} names={activeCabinet.names} layoutOnly inspectBound directSingleLeaf showZoom={false} stockLabels={{occupied:'有库存',empty:'空闲'}} stockStatus={mergedAutoStatus} occupied={()=>false} deleteMode={deleteMode} selectedDeleteIds={selectedDeleteSet} canDeleteLeaf={canDeleteLeaf} onToggleDelete={toggleDeleteId} onOccupiedInDeleteMode={id=>void inspectLocation(id,true)} onSelectMissing={!deleteMode&&canWrite&&onCreateSlots?(row,col)=>setInitCell({row,col}):undefined} onSelect={id=>void inspectLocation(id)}/>
     {activeCabinet.extras.length>0&&<div className="space-y-2 pt-2 border-t border-line">
      <p className="text-xs text-muted">未归入行列网格的同级库位（{activeCabinet.extras.length} 项）</p>
      <div className="flex flex-wrap gap-2">{activeCabinet.extras.map(x=><Button key={x.id} size="sm" variant="secondary" onClick={()=>void inspectLocation(x.id)}>{x.name} ({x.id}) 查看库存</Button>)}</div>
@@ -289,6 +397,18 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
    </div>}
   </Modal>
 
-  <Modal presentation="detail" loading={locationBusy} open={selectedLocation!==null} title="库位库存详情" onClose={closeLocation}>{selectedLocation!==null&&<div className="space-y-3"><h3>{locPath(selectedLocation)||selectedLocation}</h3><span role="status" className="sr-only">{locationBusy?'正在读取库存…':''}</span>{locationBusy&&!locationStock&&<div className="space-y-2.5 py-1" aria-hidden="true"><div className="studio-skeleton h-14 w-full"/><div className="studio-skeleton h-14 w-full"/></div>}{locationError&&<div role="alert">库存读取失败。<Button variant="secondary" onClick={()=>void inspectLocation(selectedLocation)}>重试</Button></div>}{locationStock&&<>{!canWrite&&<p className="text-sm text-muted">当前库存只读，库存移动与拆分需要写入授权。</p>}{locationStock.items.length===0?<p className="text-sm text-muted">当前库位无库存记录</p>:locationStock.items.map(item=>{const meta=partMeta[item.partId];return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-line last:border-b-0"><div><div className="flex flex-wrap items-baseline gap-1.5"><strong>{meta?.name||('Part '+item.partId)}</strong>{meta?.ipn&&meta.ipn!==meta.name&&<span className="text-xs text-muted">{meta.ipn}</span>}</div><p className="text-sm text-muted">库存 #{item.id} · {item.quantity} 件</p><p className="text-xs text-muted break-all">{item.batch===undefined?'批次未知':item.batch?'批次 '+item.batch:'无批次'}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={!canWrite||!onTransfer||Number(item.quantity)<=0} onClick={()=>onTransfer?.(selectedLocation,item.id)}>移库 / 拆分</Button>{canMerge&&onMerge&&<Button variant="secondary" size="sm" disabled={Number(item.quantity)<=0} onClick={()=>onMerge(selectedLocation,item.id)}>合并库存</Button>}{onBatchTransfer&&<Button variant="secondary" size="sm" disabled={!canWrite||Number(item.quantity)<=0} onClick={()=>onBatchTransfer(selectedLocation,item.id)}>批量移库</Button>}</div></div>})}</>}</div>}</Modal>
+  <Modal presentation="alert" open={!!deleteConfirmIds} title={deleteConfirmIds?`确认删除 ${deleteConfirmIds.length} 个空闲格位`:'确认删除格位'} description="仅删除无库存且无子库位的空闲储物格。" onClose={()=>{if(!deleteBusy){setDeleteConfirmIds(null);setDeleteConfirmed(false)}}} footer={deleteConfirmIds?<div className="grid grid-cols-2 gap-3"><Button variant="secondary" disabled={deleteBusy} onClick={()=>{setDeleteConfirmIds(null);setDeleteConfirmed(false)}}>取消</Button><Button variant="destructive" disabled={!deleteConfirmed||deleteBusy} onClick={()=>void runConfirmedDelete()}>{deleteBusy?'正在删除并读回…':`确认删除 ${deleteConfirmIds.length} 格`}</Button></div>:undefined}>
+   {deleteConfirmIds&&<div className="space-y-3">
+    <p className="text-sm text-muted">仅删除无库存、无子库位的空储物格，不会删除任何库存；提交前后端会再次核查库存，非空格位将被自动拦截。</p>
+    <div className="studio-review-diff studio-review-scroll">
+     {deleteConfirmIds.map((id,idx)=><div key={id} className="studio-review-step"><strong className="text-sm text-ink">{`${idx+1}. ${locPath(id)||id}`}</strong></div>)}
+    </div>
+    {deleteError&&<div role="alert" className="studio-callout space-y-1 text-sm text-danger"><p>{deleteError}</p>{deleteBlocked.length>0&&<ul className="list-disc pl-5 text-xs">{deleteBlocked.map(b=><li key={b.id}>{b.name?`${b.name}：`:`库位 ${b.id}：`}{b.message}</li>)}</ul>}</div>}
+    {deleteBusy&&<div className="space-y-1.5" role="status"><div className="flex items-center justify-between text-xs text-muted"><span>正在并发删除并统一读回校验…</span><span>{deleteConfirmIds.length} 格</span></div><div className="studio-progress"><div style={{width:'100%'}}/></div></div>}
+    <label className="flex gap-3 min-h-11 items-center text-sm cursor-pointer"><input type="checkbox" checked={deleteConfirmed} disabled={deleteBusy} onChange={e=>setDeleteConfirmed(e.target.checked)}/>已核对实物，确认移除以上空闲格位</label>
+   </div>}
+  </Modal>
+
+  <Modal presentation="detail" loading={locationBusy} open={selectedLocation!==null} title="库位库存详情" onClose={closeLocation} footer={selectedDeletable?<div className="flex justify-end"><Button variant="destructive" size="sm" disabled={deleteBusy} onClick={()=>openDeleteConfirm([selectedLocation!])}><Trash/>删除此空位</Button></div>:undefined}>{selectedLocation!==null&&<div className="space-y-3"><h3>{locPath(selectedLocation)||selectedLocation}</h3><span role="status" className="sr-only">{locationBusy?'正在读取库存…':''}</span>{locationBusy&&!locationStock&&<div className="space-y-2.5 py-1" aria-hidden="true"><div className="studio-skeleton h-14 w-full"/><div className="studio-skeleton h-14 w-full"/></div>}{locationError&&<div role="alert">库存读取失败。<Button variant="secondary" onClick={()=>void inspectLocation(selectedLocation)}>重试</Button></div>}{locationStock&&<>{!canWrite&&<p className="text-sm text-muted">当前库存只读，库存移动与拆分需要写入授权。</p>}{detailDeleteHint&&locationStock.items.length>0&&<p className="studio-callout text-sm" data-tone="warn">该格位当前有库存，请先完成移库使其为空闲状态后再删除。</p>}{locationStock.items.length===0?<p className="text-sm text-muted">当前库位无库存记录</p>:<>{locationStock.items.map(item=>{const meta=partMeta[item.partId];return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-line last:border-b-0"><div><div className="flex flex-wrap items-baseline gap-1.5"><strong>{meta?.name||('Part '+item.partId)}</strong>{meta?.ipn&&meta.ipn!==meta.name&&<span className="text-xs text-muted">{meta.ipn}</span>}</div><p className="text-sm text-muted">库存 #{item.id} · {item.quantity} 件</p><p className="text-xs text-muted break-all">{item.batch===undefined?'批次未知':item.batch?'批次 '+item.batch:'无批次'}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={!canWrite||!onTransfer||Number(item.quantity)<=0} onClick={()=>onTransfer?.(selectedLocation,item.id)}>移库 / 拆分</Button>{canMerge&&onMerge&&<Button variant="secondary" size="sm" disabled={Number(item.quantity)<=0} onClick={()=>onMerge(selectedLocation,item.id)}>合并库存</Button>}{onBatchTransfer&&<Button variant="secondary" size="sm" disabled={!canWrite||Number(item.quantity)<=0} onClick={()=>onBatchTransfer(selectedLocation,item.id)}>批量移库</Button>}</div></div>})}{canWrite&&onDeleteSlots&&<p className="text-xs text-muted pt-1">{locationStock.items.some(i=>Number(i.quantity)>0)?'需先移出全部库存为空闲状态，方可删除此格位。':'当前库位含历史归零库存记录，暂不允许直接删除。'}</p>}</>}</>}</div>}</Modal>
  </div>;
 }

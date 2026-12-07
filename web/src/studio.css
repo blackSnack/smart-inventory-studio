@@ -176,6 +176,8 @@ textarea.studio-csv-editor{min-height:160px;height:160px;font-size:16px;line-hei
 .studio-workbench-jump .studio-button{flex:1}
 .studio-workbench-matrix,.studio-workbench-properties,.studio-workbench-inspector,.studio-workbench-wide{scroll-margin-top:8px}
 .studio-matrix button[aria-pressed="true"]{border:2px solid var(--color-primary);background:var(--color-primary-soft);color:var(--color-primary)}
+.studio-matrix-legend i[data-stock="pending-delete"]{background:var(--color-danger-soft);border:1.5px solid var(--color-danger)}
+.studio-matrix button[data-stock="pending-delete"],.studio-matrix button[data-stock="pending-delete"][aria-pressed="true"]{background:var(--color-danger-soft);color:var(--color-danger);border:2px solid var(--color-danger);font-weight:600}
 .studio-live-layout{display:grid;gap:16px;min-width:0}
 .studio-live-layout-matrix{min-width:0}
 @media(min-width:768px){.studio-parts-tools{grid-template-columns:minmax(0,1fr) auto;align-items:center}.studio-workbench-jump{display:none}}

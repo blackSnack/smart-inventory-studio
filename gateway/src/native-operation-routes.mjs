@@ -7,13 +7,14 @@ import {nativeApiVersion} from '../../dist/native-api-version.js';
 import {inspectInvenTreeContract,contractWrites,contractWrites232} from '../../dist/inventree-contract-evidence.js';
 import {authorizeProductionNativeTarget,nativeCatalogHash,productionEvidenceHash,productionEvidenceKeys} from '../../dist/native-production-authorization.js';
 import {createNativeOperationClient,createUpstreamClient,normalizeUpstreamBase} from './upstream-client.mjs';
+import {handleBatchCreateLocations,handleBatchDeleteLocations} from './native-batch-locations.mjs';
 
 const MAX_BODY=64*1024,MAX_QUEUE_BODY=4*1024*1024,MAX_RESPONSE=16*1024*1024,CACHE_TTL_MS=5*60*1000,MAX_SCHEMA_CACHE=16;
 function pruneMap(map,max){while(map.size>max){const oldest=map.keys().next().value;if(oldest===undefined)break;map.delete(oldest)}}
 const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
 const operationIdPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|part-ipn|metadata|photo-fields|queue|history|production-readiness))?$/;
-const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}(?:\/(?:execute|recover|stop))?)?$/;
+const pathPattern=/^\/api\/v1\/native(?:\/prepare|\/batch-locations\/(?:create|delete)|\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}(?:\/(?:execute|recover|stop))?)?$/;
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
 const fail=(status,code,message)=>new NativeRouteError(status,code,message);
 export class NativeRouteError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code}}
@@ -214,6 +215,14 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       if(saved.preparationSha256!==preparationSha256)throw fail(500,'NATIVE_JOURNAL_MISMATCH','Prepared operation binding mismatch');
       send(res,201,{id:prepared.id,mode:runner.mode,preparationSha256,preparation:prepared,executionAllowed:false});return true;
     }
+    if(req.method==='POST'&&(path==='/batch-locations/create'||path==='/batch-locations/delete')){
+      const body=await readBody(req,MAX_BODY);
+      const selected=context(body,body.mode),connection=store.connection('inventree');
+      if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
+      const args={body,connection,mode:body.mode,contextValue:selected,work,signal:controller.signal,readCache,catalogUrl};
+      const result=path==='/batch-locations/create'?await handleBatchCreateLocations(args):await handleBatchDeleteLocations(args);
+      send(res,200,result);return true;
+    }
     const match=path.match(/^\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})(?:\/(execute|recover|stop))?$/);
     if(!match)throw fail(404,'NOT_FOUND','Native operation not found');
     const id=match[1],action=match[2]??'status',record=work.lookup(id);if(!record)throw fail(404,'NATIVE_OPERATION_NOT_FOUND','Native operation not found');
@@ -243,7 +252,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
     }
   }catch(error){
     const authMessages={AUTH_REQUIRED:[401,'Administrator authentication required'],ORIGIN_REJECTED:[403,'Same-origin request required'],CSRF_REJECTED:[403,'Invalid CSRF token']},auth=Object.hasOwn(authMessages,error?.code)?authMessages[error.code]:null;
-    let mapped=error instanceof NativeRouteError?error:auth?fail(auth[0],error.code,auth[1]):null;
+    let mapped=(error instanceof NativeRouteError||error?.isNativeRouteError===true)?error:auth?fail(auth[0],error.code,auth[1]):null;
     if(!mapped&&error?.code==='UPSTREAM_POLICY')mapped=fail(403,'NATIVE_TARGET_NOT_AUTHORIZED','Native writes require an authorized loopback disposable target or reviewed production target');
     if(!mapped){const message=String(error?.message??'');if(/ambiguous|duplicate|pending|journal conflict|existing IPN/i.test(message))mapped=fail(409,'NATIVE_OPERATION_CONFLICT','Another native operation is pending or this operation ID is already used');else if(/approval|confirmation|production|catalog v1\.0/.test(message))mapped=fail(403,'NATIVE_APPROVAL_REJECTED','Native operation approval or production gate rejected');else mapped=fail(502,'NATIVE_OPERATION_FAILED','Native operation could not be completed; inspect its correlated status before retrying')}
     if(!res.destroyed&&!res.headersSent)send(res,mapped.status,{code:mapped.code,message:mapped.message,correlationId:requestId});

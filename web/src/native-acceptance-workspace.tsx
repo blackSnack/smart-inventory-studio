@@ -19,6 +19,7 @@ import {WarehouseSlotPicker,type PartNameInfo,type SlotPickTarget,type SlotSnaps
 import {inferLiveCabinets} from './infer-live-cabinets';
 import {BrowserNativeWorkflow,browserPreparationHash,type NativeQueueItem,type NativeWorkInput,type BrowserPreparation,type BrowserWorkRecord,type BrowserApproval} from '../../src/browser-native-workflow';
 import {IndexedDbNativeWorkStore} from '../../src/indexeddb-native-workflow';
+import {GatewayError} from './gateway-client';
 import {GatewayNativeRunner,type NativeQueueStore} from './gateway-native';
 import type {Catalog} from '../../src/catalog';
 import {newCabinet,expandCabinet,replaceDrawer,validateCabinet,type CabinetLayout} from '../../src/cabinet-layout';
@@ -60,6 +61,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
  const [receiptSlot,setReceiptSlot]=useState<SlotPickTarget|null>(entry?.targetSlot??null),[receiptMixConfirmed,setReceiptMixConfirmed]=useState(false),[receiptRequiresMix,setReceiptRequiresMix]=useState(false),[slotResetKey,setSlotResetKey]=useState(0);
  const [batchLocSpecs,setBatchLocSpecs]=useState<BatchLocationSpec[]>([]);
  const [batchEntered,setBatchEntered]=useState(Boolean(entry?.initialBatchLocations?.length));
+ const [batchCreateSpecs,setBatchCreateSpecs]=useState<BatchLocationSpec[]|null>(null);
  const [batchProgress,setBatchProgress]=useState<{done:number;total:number}|null>(null);
  const mounted=useRef(true),running=useRef(false),autoIpnDone=useRef(false),ipnTouched=useRef(false),autoLayoutLoaded=useRef(false),autoBatchPrepared=useRef(false),transferStockGen=useRef(0),transferQtyTouched=useRef(false),transferStockIdRef=useRef(fields.stockId??'');
  transferStockIdRef.current=fields.stockId??'';
@@ -122,7 +124,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
  }
  useEffect(()=>{if(kind==='part'&&entry?.draft&&!autoIpnDone.current&&!ipnTouched.current&&!f('ipn').trim()){autoIpnDone.current=true;void suggestUniqueIpn(true)}},[kind,entry]);
  async function perform(fn:()=>Promise<void>){if(running.current)return;running.current=true;setBusy(true);setError('');setMessage('');try{await fn()}catch{if(mounted.current)setError('操作未完成。请检查连接、接口权限、当前记录与审核基线。若已发送，请先读回恢复，不要重复提交。')}finally{running.current=false;if(mounted.current)setBusy(false)}}
- function changeKind(v:Kind){ipnTouched.current=false;autoIpnDone.current=false;setIpnStatus('');setKind(v);setCabinetIntent('bind');setFields({quantity:'1',units:'pcs',structural:'false',rows:'1',cols:'1',layers:'1',prefix:'A',companyRole:'manufacturer',currency:'',sourceReviewed:'false',identityConfirmed:'false'});setAllocations([{locationId:'',quantity:'1'}]);setBatch([]);setStocks([]);setBatchMoves([]);setMergeItems([]);setMergeHistory(false);setLayout(null);setOldMeta(null);setBindings({});setPast([]);setFuture([]);setLayoutStock(null);setLayoutMoves([]);setCellId('');setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false);setTransferTarget(null);setTransferMixConfirmed(false);setTransferRequiresMix(false);setShowTransferSourcePicker(true);setReceiptSlot(null);setReceiptMixConfirmed(false);setReceiptRequiresMix(false)}
+ function changeKind(v:Kind){ipnTouched.current=false;autoIpnDone.current=false;setIpnStatus('');setKind(v);setCabinetIntent('bind');setFields({quantity:'1',units:'pcs',structural:'false',rows:'1',cols:'1',layers:'1',prefix:'A',companyRole:'manufacturer',currency:'',sourceReviewed:'false',identityConfirmed:'false'});setAllocations([{locationId:'',quantity:'1'}]);setBatch([]);setBatchCreateSpecs(null);setStocks([]);setBatchMoves([]);setMergeItems([]);setMergeHistory(false);setLayout(null);setOldMeta(null);setBindings({});setPast([]);setFuture([]);setLayoutStock(null);setLayoutMoves([]);setCellId('');setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false);setTransferTarget(null);setTransferMixConfirmed(false);setTransferRequiresMix(false);setShowTransferSourcePicker(true);setReceiptSlot(null);setReceiptMixConfirmed(false);setReceiptRequiresMix(false)}
  const select=(key:string,label:string,rows:Row[],empty='请选择')=><label className="block min-w-0">{label}<select aria-label={label} disabled={busy||key==='rootId'&&layout!==null} value={f(key)} onChange={e=>set(key,e.target.value)}><option value="">{empty}</option>{rows.map(r=><option key={id(r)} value={id(r)}>{name(r)} ({id(r)})</option>)}</select></label>;
  const input=(key:string,label:string,type='text')=><label className="block min-w-0">{label}<input aria-label={label} type={type} disabled={busy} value={f(key)} onChange={e=>set(key,e.target.value)}/></label>;
  const selectedPart=parts.find(r=>id(r)===f('partId')),selectedTemplate=templates.find(r=>id(r)===f('templateId')),selectedLocation=locations.find(r=>id(r)===f('locationId'));
@@ -309,12 +311,62 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
  }
  async function reloadSavedCabinet(rootId:string){const rows=records(await runner.listChoices('locations')),raw=await runner.readMetadata(rootId),saved=readCabinetMetadata(raw,nativeLocationTree(rows),rootId);if(!saved)throw Error('saved cabinet missing');setLocations(rows);setOldMeta(raw);setLayout(saved.layout);setBindings(Object.fromEntries(saved.leafBindings.map(b=>[b.compartmentId,b.locationId])));setPast([]);setFuture([]);setCellId('');invalidateLayoutReview()}
  useEffect(()=>{
-  if(entry?.initialBatchLocations?.length&&store&&!prepared&&!queue.length&&!autoBatchPrepared.current&&!busy){
+  if(entry?.initialBatchLocations?.length&&store&&!prepared&&!batchCreateSpecs&&!queue.length&&!autoBatchPrepared.current&&!busy){
    autoBatchPrepared.current=true;
+   if(__GATEWAY_BUILD__&&production&&entry.initialBatchLocations.length>1){
+    setProdConfirmed(false);
+    setBatchCreateSpecs(entry.initialBatchLocations);
+    return;
+   }
    const items=entry.initialBatchLocations.map(specToCreateOp);
    void perform(()=>prepareNext(items));
   }
- },[entry?.initialBatchLocations,store,prepared,queue.length,busy]);
+ },[entry?.initialBatchLocations,store,prepared,batchCreateSpecs,queue.length,busy,production]);
+
+ async function executeFastBatchCreate(){
+  if(!batchCreateSpecs?.length||!prodConfirmed||!__GATEWAY_BUILD__||!production)return;
+  try{
+   const items=batchCreateSpecs.map(s=>({
+    parentId:s.parentId,
+    name:s.name,
+    description:s.description??'Studio warehouse compartment',
+    structural:false as const,
+    ...(s.parentId&&!s.parentStructural?{allowNonStructuralParent:true}:{}),
+   }));
+   const res=await (runner as GatewayNativeRunner).batchCreateLocations(items);
+   if(!mounted.current)return;
+   if(res.status==='verified'){
+    setBatchCreateSpecs(null);setProdConfirmed(false);setBatchEntered(false);
+    setCompleted(n=>n+res.created.length);
+    setMessage(`已核实创建 ${res.created.length} 格（已通过统一读回校验）`);
+    await choices();onVerified();
+    return;
+   }
+   if(res.status==='partial'){
+    const retrySpecs=res.failed.map(f=>batchCreateSpecs[f.index]).filter((x):x is BatchLocationSpec=>Boolean(x));
+    setBatchCreateSpecs(retrySpecs.length?retrySpecs:null);
+    setProdConfirmed(false);
+    if(res.created.length>0){setCompleted(n=>n+res.created.length);await choices();onVerified()}
+    setError(`已创建 ${res.created.length} 格，${res.failed.length} 格未成功：${res.failed.slice(0,4).map(f=>`${f.name}（${f.error}）`).join('；')}`);
+    return;
+   }
+   setProdConfirmed(false);
+   setError(`批量创建未完成：${res.failed.slice(0,4).map(f=>`${f.name}（${f.error}）`).join('；')||'请检查参数后重试'}`);
+  }catch(e){
+   if(!mounted.current)return;
+   if(e instanceof GatewayError){
+    const byCode:Record<string,string>={
+     LOCATION_ALREADY_EXISTS:'部分待建格位已存在，请返回修改或刷新库位后再试。',
+     PARENT_HAS_STOCK:'上级库位当前有库存，不能在其下新建子格。',
+     PARENT_NOT_FOUND:'指定的上级库位不存在，请刷新后重试。',
+     NATIVE_OPERATION_CONFLICT:'存在尚未完成的挂起操作，请先处理后再批量建格。',
+     NATIVE_UNSUPPORTED:'当前库存接口不支持批量建格，请检查版本与权限。',
+    };
+    if(Object.hasOwn(byCode,e.code)){setError(byCode[e.code]);return}
+   }
+   throw e;
+  }
+ }
 
  const reviewReady=production?prodConfirmed:checks.every(Boolean);
  async function execute(){
@@ -396,17 +448,17 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
   if(item.kind==='after-part-operation')return {title:`关联${item.operation.kind==='create-manufacturer-part'?'制造商 MPN':'供应商 SKU'}：${item.ipn}`};
   return {title:item.kind};
  };
- const close=()=>{if(busy)return;if(prepared||queue.length||batch.length||kind==='layout'&&(layout||f('rootId'))||kind==='new-cabinet'&&!!f('name')||kind==='company'&&!!f('name')||kind==='move-category'&&!!f('categoryId')||kind==='manufacturer-part'&&!!f('mpn')||kind==='supplier-part'&&!!f('sku')||kind==='merge'&&mergeItems.length||kind==='batch-transfer'&&batchMoves.length){setConfirmClose(true);return}onClose()};
+ const close=()=>{if(busy)return;if(prepared||batchCreateSpecs||queue.length||batch.length||kind==='layout'&&(layout||f('rootId'))||kind==='new-cabinet'&&!!f('name')||kind==='company'&&!!f('name')||kind==='move-category'&&!!f('categoryId')||kind==='manufacturer-part'&&!!f('mpn')||kind==='supplier-part'&&!!f('sku')||kind==='merge'&&mergeItems.length||kind==='batch-transfer'&&batchMoves.length){setConfirmClose(true);return}onClose()};
  const pageHeading=kind==='new-cabinet'?'新建柜体':kind==='layout'&&cabinetIntent!=='bind'?({expand:'扩容柜体',edit:'编辑布局',number:'修改库位编号',settings:'柜体设置'}[cabinetIntent]):useVisualSlotBuilder?'格位扩展':batchEntered?'新建格位':production?labels[kind]:'隔离实例业务验收';
  return <main className="mx-auto max-w-[1100px] px-4 md:px-8 py-6 space-y-5 pb-28"><div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{pageHeading}</h2><Button variant="secondary" disabled={busy} onClick={close}>返回库存</Button></div>
  {!production&&<p className="text-xs text-muted">隔离测试实例：按条审核、写入并读回校验；正式库存保持只读。</p>}
  {error&&<p role="alert" className="text-danger break-words">{error}</p>}{message&&<p role="status" className="text-success">{message}</p>}
  {pending.length>0&&<Panel variant="surface" className="space-y-3"><h3>待恢复操作</h3>{pending.map(r=><div key={r.preparation.id} className="space-y-2"><p className="text-sm break-words">{r.preparation.input.kind} · {stateLabel[r.state]}</p><Button variant="secondary" disabled={busy} onClick={()=>void perform(async()=>{if(!store)return;if(r.state==='reviewed'&&!r.ackBinding){await store.abandonUnsent(r.preparation.scope,r.preparation.id);await refresh();return}const result=__GATEWAY_BUILD__?await (runner as GatewayNativeRunner).recover(r.preparation.id):await (runner as BrowserNativeWorkflow).recover(r.preparation.id,store as IndexedDbNativeWorkStore);await refresh();if(result.status==='verified'){const remaining=await store.resumeQueue(runner.scope);setQueue(remaining);setMessage('读回已验证');await choices();onVerified();const record=await store.get(runner.scope,r.preparation.id);if(!remaining.length&&record&&isCabinetRoot(record))await continueCabinet(record)}else setError('仍未获得可靠的执行证据，请核对服务端审计。')})}>{r.state==='reviewed'&&!r.ackBinding?'停止未发送操作':'仅重新读回'}</Button></div>)}</Panel>}
  {completed>0&&<p role="status">本次会话已验证 {completed} 项</p>}
- {queue.length>0&&!prepared&&(busy
+ {queue.length>0&&!prepared&&!batchCreateSpecs&&(busy
   ?<Panel variant="surface" className="space-y-3"><div className="flex items-center gap-2"><span className="studio-status-pill" data-tone="neutral">准备中</span><h3 className="text-base font-semibold">正在核对 {queue.length} 项变更基线…</h3></div><div className="studio-skeleton h-12 w-full" aria-hidden="true"/><div className="studio-skeleton h-12 w-full" aria-hidden="true"/></Panel>
   :<Panel variant="surface" className="space-y-3"><h3>待审核操作 · {queue.length} 项</h3><div className="studio-action-bar"><Button disabled={busy||pending.length>0||!store} onClick={()=>void perform(()=>prepareNext(queue))}>读取并审核下一项</Button><Button variant="secondary" disabled={busy} onClick={()=>void perform(async()=>{if(!store)return;const saved=await store.getQueue(runner.scope);if(saved.length)await store.stopQueue(runner.scope,queue[0].id);setQueue([]);setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false)})}>取消未发送的剩余项</Button></div></Panel>)}
- {!queue.length&&!prepared&&(batchEntered&&!error
+ {!queue.length&&!prepared&&!batchCreateSpecs&&(batchEntered&&!error
   ?<Panel variant="surface" className="space-y-3"><div className="flex items-center gap-2"><span className="studio-status-pill" data-tone="neutral">准备中</span><h3 className="text-base font-semibold">正在准备格位清单…</h3></div><div className="studio-skeleton h-12 w-full" aria-hidden="true"/></Panel>
   :<Panel variant="surface" className="space-y-4">{(kind!=='layout'||cabinetIntent==='bind'&&!layoutStock&&!layout)&&kind!=='new-cabinet'&&!(focusedTransfer&&entry?.kind==='transfer')&&!useVisualSlotBuilder&&!batchEntered&&<label className="block">操作<select aria-label="操作" disabled={busy} value={kind} onChange={e=>changeKind(e.target.value as Kind)}>{Object.entries(labels).filter(([v])=>runner.stockMergeAllowed||v!=='merge').map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>}
  {['receipt','source','parameter','manufacturer-part','supplier-part'].includes(kind)&&partPicker}
@@ -522,12 +574,13 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
 
  {kind==='source'&&<>{input('url','已核验 HTTPS 资料链接','url')}{input('description','资料名称')}</>}
  {kind==='parameter'&&<>{select('templateId','参数模板',templates.filter(r=>r.model_type==='part.part'&&r.enabled===true&&!r.checkbox&&!r.choices&&r.selectionlist===null))}{input('value','参数值')}{input('url','来源 HTTPS 链接','url')}{input('locator','来源位置（章节/表格）')}</>}
- <div className="studio-action-bar pt-3 border-t border-line"><Button disabled={busy||!store||pending.length>0||kind==='layout'&&(!layoutStock||numberingError||cabinetIntent==='settings'&&!f('name').trim())||kind==='new-cabinet'&&(!f('name').trim()||!templateValid||Number(f('rows'))*Number(f('cols'))*templateN>999)||kind==='merge'&&(!runner.stockMergeAllowed||mergeItems.length<2||!mergeHistory)||kind==='batch-transfer'&&(batchMoves.length<2||!f('targetId'))||(useVisualSlotBuilder&&(batchLocSpecs.length===0||batchLocSpecs.length>100))||(focusedTransfer&&(!transferTarget||(transferRequiresMix&&!transferMixConfirmed)))||(useVisualReceiptPicker&&(!receiptSlot||(receiptRequiresMix&&!receiptMixConfirmed)))} onClick={()=>void perform(()=>prepareNext(build()))}>{production?(useVisualSlotBuilder?(batchLocSpecs.length>1?`核对并创建 (${batchLocSpecs.length} 格)`:'核对并创建'):transferTarget?.kind==='new'||receiptSlot?.kind==='new'?'确认新建与变更':'核对变更'):'读取基线并生成审核'}</Button></div></Panel>)}
- {prepared&&<NativeReviewPanel
+ <div className="studio-action-bar pt-3 border-t border-line"><Button disabled={busy||!store||pending.length>0||kind==='layout'&&(!layoutStock||numberingError||cabinetIntent==='settings'&&!f('name').trim())||kind==='new-cabinet'&&(!f('name').trim()||!templateValid||Number(f('rows'))*Number(f('cols'))*templateN>999)||kind==='merge'&&(!runner.stockMergeAllowed||mergeItems.length<2||!mergeHistory)||kind==='batch-transfer'&&(batchMoves.length<2||!f('targetId'))||(useVisualSlotBuilder&&(batchLocSpecs.length===0||batchLocSpecs.length>100))||(focusedTransfer&&(!transferTarget||(transferRequiresMix&&!transferMixConfirmed)))||(useVisualReceiptPicker&&(!receiptSlot||(receiptRequiresMix&&!receiptMixConfirmed)))} onClick={()=>{if(__GATEWAY_BUILD__&&production&&useVisualSlotBuilder&&batchLocSpecs.length>1){setError('');setMessage('');setProdConfirmed(false);setBatchCreateSpecs(batchLocSpecs);return}void perform(()=>prepareNext(build()))}}>{production?(useVisualSlotBuilder?(batchLocSpecs.length>1?`核对并创建 (${batchLocSpecs.length} 格)`:'核对并创建'):transferTarget?.kind==='new'||receiptSlot?.kind==='new'?'确认新建与变更':'核对变更'):'读取基线并生成审核'}</Button></div></Panel>)}
+ {(prepared||batchCreateSpecs)&&<NativeReviewPanel
   production={production}
   busy={busy}
   prepared={prepared}
   queue={queue}
+  fastBatchCreate={batchCreateSpecs?{items:batchCreateSpecs.map((s,i)=>({key:`${s.parentId??''}:${s.name}:${i}`,title:`新建格位：${s.parentId?locationPathById(s.parentId)+' / ':''}${s.name}`})),payload:{route:'/api/v1/native/batch-locations/create',count:batchCreateSpecs.length,items:batchCreateSpecs}}:null}
   pendingCount={pending.length}
   kind={kind}
   transferTargetKind={transferTarget?.kind}
@@ -538,10 +591,10 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
   prodConfirmed={prodConfirmed}
   reviewReady={reviewReady}
   describeQueueStep={describeQueueStep}
-  onBackToEdit={()=>void perform(async()=>{if(!store)return;const saved=await store.getQueue(runner.scope);if(saved.length)await store.stopQueue(runner.scope,queue[0]?.id??prepared.id);setQueue([]);setPrepared(null);setProdConfirmed(false);setBatchEntered(false)})}
+  onBackToEdit={()=>{if(batchCreateSpecs&&!prepared){setBatchCreateSpecs(null);setProdConfirmed(false);setBatchEntered(false);setError('');return}void perform(async()=>{if(!store||!prepared)return;const saved=await store.getQueue(runner.scope);if(saved.length)await store.stopQueue(runner.scope,queue[0]?.id??prepared.id);setQueue([]);setPrepared(null);setProdConfirmed(false);setBatchEntered(false)})}}
   onProdConfirmedChange={setProdConfirmed}
   onCheckChange={(i,checked)=>setChecks(a=>a.map((v,j)=>i===j?checked:v))}
-  onExecute={()=>void perform(execute)}
+  onExecute={()=>{if(batchCreateSpecs&&!prepared){void perform(executeFastBatchCreate);return}void perform(execute)}}
  />}
  {history.some(r=>r.state==='verified')&&<details className="studio-surface"><summary className="studio-summary min-h-11 cursor-pointer"><span className="font-medium text-sm">本地已验证操作记录</span><span className="studio-status-pill" data-tone="ok">{history.filter(r=>r.state==='verified').length} 项</span></summary><div className="divide-y divide-line pt-2">{history.filter(r=>r.state==='verified').map(r=>{const opLabel=r.preparation.input.kind==='operation'?String(r.preparation.input.payload.kind):r.preparation.input.kind;return <div key={r.preparation.id} className="flex items-center justify-between gap-2 py-2 text-sm"><span className="break-words text-ink">{opLabel}</span><span className="studio-status-pill" data-tone="ok">{stateLabel[r.state]}</span></div>})}</div></details>}
  <Modal open={confirmClose} onClose={()=>setConfirmClose(false)} title="返回库存？" presentation="alert" footer={<div className="grid grid-cols-2 gap-3"><Button variant="secondary" onClick={()=>setConfirmClose(false)}>继续审核</Button><Button variant="destructive" onClick={onClose}>返回库存</Button></div>}><p>已保存的待办队列和操作日志保留；返回业务操作后继续逐项审核。未保存的表单草稿不会保留。</p></Modal>

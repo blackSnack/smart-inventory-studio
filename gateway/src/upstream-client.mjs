@@ -74,8 +74,9 @@ const inventoryPaths=/^api\/(?:schema\/|user\/(?:me\/|roles\/)?|part\/(?:[1-9]\d
 const nativeDetail=/^api\/(?:(?:part\/category|(?:part\/)?parameter\/template)\/[1-9]\d{0,17}\/|stock\/(?:test\/|[1-9]\d{0,17}\/metadata\/)|metadata\/stockitem\/[1-9]\d{0,17}\/|note\/)$/;
 const nativePost=/^api\/(?:part\/|part\/category\/(?:parameters\/)?|(?:part\/)?parameter\/(?:template\/)?|company\/(?:|part\/(?:manufacturer\/)?)|attachment\/|stock\/(?:location\/|transfer\/|merge\/)?)$/;
 const nativePatch=/^api\/(?:(?:part\/)?parameter\/[1-9]\d{0,17}\/|part\/category\/[1-9]\d{0,17}\/|stock\/location\/[1-9]\d{0,17}\/(?:metadata\/)?|metadata\/stocklocation\/[1-9]\d{0,17}\/)$/;
+const nativeDelete=/^api\/stock\/location\/[1-9]\d{0,17}\/$/;
 function allowedNative(method,path){
-  return method==='GET'?(inventoryPaths.test(path)||nativeDetail.test(path)):method==='POST'?nativePost.test(path):method==='PATCH'?nativePatch.test(path):false;
+  return method==='GET'?(inventoryPaths.test(path)||nativeDetail.test(path)):method==='POST'?nativePost.test(path):method==='PATCH'?nativePatch.test(path):method==='DELETE'?nativeDelete.test(path):false;
 }
 function endpoint(base,provider,fixedPath,method,query,native=false){
   if(typeof fixedPath!=='string')throw blocked();
@@ -125,8 +126,8 @@ function createClient(provider,connection,{resolve=dnsLookup,timeoutMs=20000,max
   if(typeof secret!=='string'||!secret.trim()||secret.length>8192||!/^[\x21-\x7e]+$/.test(secret))throw blocked();
   return Object.freeze({async request(fixedPath,{method='GET',query,signal,body}={}){
     const url=endpoint(base,provider,fixedPath,method,query,native);
-    if(provider==='inventree'&&(!native||method==='GET')&&body!==undefined)throw blocked();
-    if(native&&method!=='GET'){
+    if(provider==='inventree'&&(!native||method==='GET'||method==='DELETE')&&body!==undefined)throw blocked();
+    if(native&&method!=='GET'&&method!=='DELETE'){
       if(typeof body!=='string'||Buffer.byteLength(body)>1024*1024)throw blocked();
       let value;try{value=JSON.parse(body)}catch{throw blocked()}
       if(!value||typeof value!=='object'||Array.isArray(value))throw blocked();

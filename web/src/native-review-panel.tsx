@@ -7,6 +7,7 @@ export function NativeReviewPanel({
  busy,
  prepared,
  queue,
+ fastBatchCreate,
  pendingCount,
  kind,
  transferTargetKind,
@@ -24,8 +25,9 @@ export function NativeReviewPanel({
 }:{
  production:boolean;
  busy:boolean;
- prepared:BrowserPreparation;
+ prepared:BrowserPreparation|null;
  queue:NativeQueueItem[];
+ fastBatchCreate?:{items:{key:string;title:string}[];payload:unknown}|null;
  pendingCount:number;
  kind:Kind;
  transferTargetKind?:string;
@@ -41,6 +43,39 @@ export function NativeReviewPanel({
  onCheckChange:(index:number,checked:boolean)=>void;
  onExecute:()=>void;
 }){
+ if(production&&fastBatchCreate&&fastBatchCreate.items.length>0){
+  const total=fastBatchCreate.items.length;
+  return <Panel variant="surface" className="space-y-4">
+   <div className="flex items-center justify-between gap-2">
+    <h3>确认执行变更</h3>
+    <Button size="sm" variant="ghost" disabled={busy} onClick={onBackToEdit}>返回修改</Button>
+   </div>
+   <div className={'studio-review-diff'+(total>5?' studio-review-scroll':'')}>
+    {fastBatchCreate.items.map((item,idx)=><div key={item.key} className="studio-review-step">
+     <div className="flex items-center justify-between gap-2">
+      <strong className="text-sm text-ink">{`${idx+1}. ${item.title}`}</strong>
+      <span className="studio-status-pill" data-tone="ok">就绪</span>
+     </div>
+    </div>)}
+   </div>
+   <details>
+    <summary className="studio-summary min-h-9 cursor-pointer text-xs text-muted">查看技术详情</summary>
+    <div className="space-y-2 pt-2">
+     <pre className="whitespace-pre-wrap break-all text-xs max-h-48 overflow-auto">{JSON.stringify(fastBatchCreate.payload,null,2)}</pre>
+    </div>
+   </details>
+   {busy&&<div className="space-y-1.5" role="status">
+    <div className="flex items-center justify-between text-xs text-muted">
+     <span>正在并发创建 {total} 格并统一读回核验…</span>
+     <span className="tabular-nums font-medium">{total} 格</span>
+    </div>
+    <div className="studio-progress"><div style={{width:'100%'}}/></div>
+   </div>}
+   <label className="flex gap-3 min-h-11 items-center text-sm cursor-pointer"><input type="checkbox" checked={prodConfirmed} disabled={busy} onChange={e=>onProdConfirmedChange(e.target.checked)}/>已核对元件、数量与实物库位</label>
+   <Button disabled={busy||!prodConfirmed||pendingCount>0} onClick={onExecute}>{busy?`正在并发创建（${total} 格）…`:`确认创建 ${total} 格`}</Button>
+  </Panel>;
+ }
+ if(!prepared)return null;
  if(production){
   const batchCreateOnly=queue.length>1&&queue.every(item=>item.kind==='operation'&&item.payload.kind==='create-location');
   const activeTotal=batchProgress?.total??(batchCreateOnly?queue.length:0);
