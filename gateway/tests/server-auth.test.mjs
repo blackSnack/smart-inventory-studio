@@ -566,3 +566,43 @@ test('LCSC keyless public catalog fallback requires session/CSRF and works witho
   assert.equal(detail.status,200);assert.equal(detail.body.product.package,'2512');
   assert.equal(calls.length,3);
 });
+
+test('native prepare and execute reuse readCache schema while keeping post-write location readback live',async t=>{
+  const f=await fixture(t),seen=[];
+  const locations=[{pk:1,name:'Cabinet',parent:null,structural:true,external:false},{pk:2,name:'1-1',parent:1,structural:false,external:false}];
+  const schema={openapi:'3.0.3',paths:{'/api/part/category/':{get:{},post:{}},'/api/part/parameter/template/':{get:{},post:{}},'/api/part/category/parameters/':{get:{},post:{}},'/api/stock/location/':{get:{},post:{}},'/api/stock/location/{id}/':{get:{},patch:{}},'/api/stock/location/{id}/metadata/':{get:{},patch:{}},'/api/stock/':{get:{}},'/api/stock/transfer/':{post:{}}}};
+  const upstream=createSyntheticUpstream(async(req,res)=>{
+    const u=new URL(req.url,'http://127.0.0.1'),method=req.method,path=u.pathname;
+    seen.push(method+' '+path+u.search);
+    if(method==='GET'){
+      if(path==='/api/')return res.writeHead(200,{'Content-Type':'application/json'}),res.end(JSON.stringify({server:'InvenTree',version:'0.16.7',apiVersion:232}));
+      if(path==='/api/user/me/')return res.writeHead(200,{'Content-Type':'application/json'}),res.end(JSON.stringify({pk:1}));
+      if(path==='/api/schema/')return res.writeHead(200,{'Content-Type':'application/json'}),res.end(JSON.stringify(schema));
+      if(path==='/api/stock/location/')return res.writeHead(200,{'Content-Type':'application/json'}),res.end(JSON.stringify(locations));
+      if(/^\/api\/stock\/location\/\d+\/$/.test(path))return res.writeHead(200,{'Content-Type':'application/json'}),res.end(JSON.stringify(locations.find(x=>x.pk===Number(path.split('/').at(-2)))));
+      if(path==='/api/stock/')return res.writeHead(200,{'Content-Type':'application/json'}),res.end(JSON.stringify([]));
+    }else if(method==='POST'&&path==='/api/stock/location/'){
+      const chunks=[];for await(const c of req)chunks.push(c);const body=JSON.parse(Buffer.concat(chunks).toString());
+      const created={pk:3,...body,external:false};locations.push(created);
+      return res.writeHead(201,{'Content-Type':'application/json'}),res.end(JSON.stringify(created));
+    }
+    res.writeHead(404);res.end();
+  });
+  const server=await createGateway(f.config);
+  t.after(async()=>{for(const s of [server,upstream]){s.closeAllConnections();await new Promise(resolve=>s.close(resolve))}await rm(f.directory,{recursive:true,force:true})});
+  await Promise.all([server,upstream].map(s=>new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve)})));
+  const port=server.address().port,origin='https://127.0.0.1:'+port;
+  const setup=await call(port,'/api/v1/setup',{method:'POST',body:{setupToken:(await readFile(server.gatewaySetupTokenPath,'utf8')).trim(),password:'a-long-local-admin-password'},headers:{Origin:origin},ca:f.ca});
+  const headers={Cookie:setup.headers['set-cookie'][0].split(';')[0],Origin:origin,'X-CSRF-Token':setup.body.csrfToken};
+  assert.equal((await call(port,'/api/v1/admin/connections/inventree',{method:'PUT',headers,ca:f.ca,body:{baseUrl:'http://127.0.0.1:'+upstream.address().port,token:'synthetic-inventory-token',allowInsecureHttpOnPrivateNetwork:true}})).status,200);
+  const input={id:'loc-cache-1',kind:'operation',payload:{id:'loc-cache-1',kind:'create-location',payload:{expectedAbsent:true,physicalConfirmed:true,parentId:'1',parentName:'Cabinet',name:'1-2',description:'Drawer',structural:false}}};
+  const prepared=await call(port,'/api/v1/native/prepare',{method:'POST',headers,ca:f.ca,body:{mode:'disposable',disposableConfirmed:true,input}});
+  assert.equal(prepared.status,201);
+  const approval={preparationSha256:prepared.body.preparationSha256,disposableConfirmed:true,visibilityConfirmed:true,exclusiveConfirmed:true,identityAndPhysicalConfirmed:true,sourceAndMappingConfirmed:true,writeAuthorized:true};
+  const executed=await call(port,'/api/v1/native/loc-cache-1/execute',{method:'POST',headers,ca:f.ca,body:{disposableConfirmed:true,approval}});
+  assert.equal(executed.status,200);
+  assert.equal(executed.body.result.status,'verified');
+  assert.equal(seen.filter(s=>s.startsWith('GET /api/schema/')).length,1);
+  assert.ok(seen.indexOf('GET /api/stock/location/')<seen.indexOf('POST /api/stock/location/'));
+  assert.ok(seen.lastIndexOf('GET /api/stock/location/')>seen.indexOf('POST /api/stock/location/'));
+});

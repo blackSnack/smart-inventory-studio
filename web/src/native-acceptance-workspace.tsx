@@ -60,6 +60,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
  const [receiptSlot,setReceiptSlot]=useState<SlotPickTarget|null>(entry?.targetSlot??null),[receiptMixConfirmed,setReceiptMixConfirmed]=useState(false),[receiptRequiresMix,setReceiptRequiresMix]=useState(false),[slotResetKey,setSlotResetKey]=useState(0);
  const [batchLocSpecs,setBatchLocSpecs]=useState<BatchLocationSpec[]>([]);
  const [batchEntered,setBatchEntered]=useState(Boolean(entry?.initialBatchLocations?.length));
+ const [batchProgress,setBatchProgress]=useState<{done:number;total:number}|null>(null);
  const mounted=useRef(true),running=useRef(false),autoIpnDone=useRef(false),ipnTouched=useRef(false),autoLayoutLoaded=useRef(false),autoBatchPrepared=useRef(false),transferStockGen=useRef(0),transferQtyTouched=useRef(false),transferStockIdRef=useRef(fields.stockId??'');
  transferStockIdRef.current=fields.stockId??'';
  const fallbackLoadSlotStock=useCallback(async(lid:string)=>records(await runner.listChoices('stock',lid)).map(r=>({partId:String(r.part),quantity:String(r.quantity)})),[runner]);
@@ -325,49 +326,54 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
    return __GATEWAY_BUILD__?await (runner as GatewayNativeRunner).execute(prep,a):await (runner as BrowserNativeWorkflow).execute(prep,a,store as IndexedDbNativeWorkStore);
   };
   let p=prepared,chainStep=0;
-  while(true){
-   const r=await runOne(p);
-   await refresh();
-   if(r.status!=='verified'){
+  const totalBatch=production&&queue.length>1?queue.length:0;
+  if(totalBatch>1)setBatchProgress({done:0,total:totalBatch});
+  try{
+   while(true){
+    const r=await runOne(p);
+    await refresh();
+    if(r.status!=='verified'){
+     setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false);
+     setError(r.status==='unknown'?'写入结果未知，请先恢复读取。':'操作被阻止，未通过读回校验。');
+     return;
+    }
+    chainStep++;
+    if(totalBatch>1)setBatchProgress({done:chainStep,total:totalBatch});
+    setCompleted(n=>n+1);
+    const remaining=await store.resumeQueue(runner.scope);
+    setQueue(remaining);
+    const nextItem=remaining[0];
+    const canAutoChain=production&&nextItem&&(
+     nextItem.kind==='after-location-transfer'||
+     nextItem.kind==='after-location-receipt'||
+     nextItem.kind==='after-part-and-location-receipt'||
+     nextItem.kind==='after-part-create'||
+     nextItem.kind==='after-part-operation'||
+     nextItem.kind==='after-part-enrichment'||
+     (nextItem.kind==='operation'&&nextItem.payload.kind==='create-location')
+    );
+    if(canAutoChain){
+     setMessage(nextItem.kind==='operation'&&nextItem.payload.kind==='create-location'?`已创建 ${chainStep} 格，正在继续下一格…`:'上一步已读回验证，正在自动执行下一步…');
+     p=__GATEWAY_BUILD__?await (runner as GatewayNativeRunner).prepareQueueItem(nextItem):await (runner as BrowserNativeWorkflow).prepare(await (runner as BrowserNativeWorkflow).resolveQueueItem(nextItem,store));
+     continue;
+    }
     setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false);
-    setError(r.status==='unknown'?'写入结果未知，请先恢复读取。':'操作被阻止，未通过读回校验。');
+    if(!remaining.length&&p.input.kind==='create-part')setBatch([]);
+    if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='transfer-stock'&&kind==='batch-transfer'){setBatchMoves([]);setStocks([])}
+    if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='merge-stock'){setMergeItems([]);setMergeHistory(false);setStocks([])}
+    if(p.input.kind==='operation'&&p.input.payload.kind==='transfer-stock'){
+     setTransferTarget(null);setTransferMixConfirmed(false);setTransferRequiresMix(false);setSlotResetKey(k=>k+1);
+     if(fields.locationId)void loadTransferStocks(fields.locationId).catch(()=>{});
+    }else if(p.input.kind==='receive-existing-part'){
+     setReceiptSlot(null);setReceiptMixConfirmed(false);setReceiptRequiresMix(false);setSlotResetKey(k=>k+1);
+    }
+    setMessage(production&&remaining.length===0?'操作已完成并读回验证。':'本项已读回验证。');
+    await choices();onVerified();
+    if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='update-location-metadata'&&kind==='layout')await reloadSavedCabinet(String(p.input.payload.payload.locationId));
+    if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='create-location'&&p.input.payload.payload.cabinetDraft){const record=await store.get(runner.scope,p.id);if(!record)throw Error('cabinet root evidence missing');await continueCabinet(record)}
     return;
    }
-   chainStep++;
-   setCompleted(n=>n+1);
-   const remaining=await store.resumeQueue(runner.scope);
-   setQueue(remaining);
-   const nextItem=remaining[0];
-   const canAutoChain=production&&nextItem&&(
-    nextItem.kind==='after-location-transfer'||
-    nextItem.kind==='after-location-receipt'||
-    nextItem.kind==='after-part-and-location-receipt'||
-    nextItem.kind==='after-part-create'||
-    nextItem.kind==='after-part-operation'||
-    nextItem.kind==='after-part-enrichment'||
-    (nextItem.kind==='operation'&&nextItem.payload.kind==='create-location')
-   );
-   if(canAutoChain){
-    setMessage(nextItem.kind==='operation'&&nextItem.payload.kind==='create-location'?`已创建 ${chainStep} 格，正在继续下一格…`:'上一步已读回验证，正在自动执行下一步…');
-    p=__GATEWAY_BUILD__?await (runner as GatewayNativeRunner).prepareQueueItem(nextItem):await (runner as BrowserNativeWorkflow).prepare(await (runner as BrowserNativeWorkflow).resolveQueueItem(nextItem,store));
-    continue;
-   }
-   setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false);
-   if(!remaining.length&&p.input.kind==='create-part')setBatch([]);
-   if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='transfer-stock'&&kind==='batch-transfer'){setBatchMoves([]);setStocks([])}
-   if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='merge-stock'){setMergeItems([]);setMergeHistory(false);setStocks([])}
-   if(p.input.kind==='operation'&&p.input.payload.kind==='transfer-stock'){
-    setTransferTarget(null);setTransferMixConfirmed(false);setTransferRequiresMix(false);setSlotResetKey(k=>k+1);
-    if(fields.locationId)void loadTransferStocks(fields.locationId).catch(()=>{});
-   }else if(p.input.kind==='receive-existing-part'){
-    setReceiptSlot(null);setReceiptMixConfirmed(false);setReceiptRequiresMix(false);setSlotResetKey(k=>k+1);
-   }
-   setMessage(production&&remaining.length===0?'操作已完成并读回验证。':'本项已读回验证。');
-   await choices();onVerified();
-   if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='update-location-metadata'&&kind==='layout')await reloadSavedCabinet(String(p.input.payload.payload.locationId));
-   if(!remaining.length&&p.input.kind==='operation'&&p.input.payload.kind==='create-location'&&p.input.payload.payload.cabinetDraft){const record=await store.get(runner.scope,p.id);if(!record)throw Error('cabinet root evidence missing');await continueCabinet(record)}
-   return;
-  }
+  }finally{setBatchProgress(null)}
  }
  const partPicker=<><SearchField label="查找真实元件" placeholder="名称 / IPN / 型号" value={query} onChange={setQuery} submitDisabled={busy||!query.trim()} onSubmit={()=>void perform(async()=>setParts(records(await runner.searchParts(query))))}/>{select('partId','元件',parts)}</>;
  const describeQueueStep=(item:NativeQueueItem):{title:string;detail?:string;tone?:'warn'|'ok'}=>{
@@ -397,8 +403,12 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
  {error&&<p role="alert" className="text-danger break-words">{error}</p>}{message&&<p role="status" className="text-success">{message}</p>}
  {pending.length>0&&<Panel variant="surface" className="space-y-3"><h3>待恢复操作</h3>{pending.map(r=><div key={r.preparation.id} className="space-y-2"><p className="text-sm break-words">{r.preparation.input.kind} · {stateLabel[r.state]}</p><Button variant="secondary" disabled={busy} onClick={()=>void perform(async()=>{if(!store)return;if(r.state==='reviewed'&&!r.ackBinding){await store.abandonUnsent(r.preparation.scope,r.preparation.id);await refresh();return}const result=__GATEWAY_BUILD__?await (runner as GatewayNativeRunner).recover(r.preparation.id):await (runner as BrowserNativeWorkflow).recover(r.preparation.id,store as IndexedDbNativeWorkStore);await refresh();if(result.status==='verified'){const remaining=await store.resumeQueue(runner.scope);setQueue(remaining);setMessage('读回已验证');await choices();onVerified();const record=await store.get(runner.scope,r.preparation.id);if(!remaining.length&&record&&isCabinetRoot(record))await continueCabinet(record)}else setError('仍未获得可靠的执行证据，请核对服务端审计。')})}>{r.state==='reviewed'&&!r.ackBinding?'停止未发送操作':'仅重新读回'}</Button></div>)}</Panel>}
  {completed>0&&<p role="status">本次会话已验证 {completed} 项</p>}
- {queue.length>0&&!prepared&&<Panel variant="surface" className="space-y-3"><h3>待审核操作 · {queue.length} 项</h3><div className="studio-action-bar"><Button disabled={busy||pending.length>0||!store} onClick={()=>void perform(()=>prepareNext(queue))}>读取并审核下一项</Button><Button variant="secondary" disabled={busy} onClick={()=>void perform(async()=>{if(!store)return;const saved=await store.getQueue(runner.scope);if(saved.length)await store.stopQueue(runner.scope,queue[0].id);setQueue([]);setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false)})}>取消未发送的剩余项</Button></div></Panel>}
- {!queue.length&&!prepared&&<Panel variant="surface" className="space-y-4">{(kind!=='layout'||cabinetIntent==='bind'&&!layoutStock&&!layout)&&kind!=='new-cabinet'&&!(focusedTransfer&&entry?.kind==='transfer')&&!useVisualSlotBuilder&&!batchEntered&&<label className="block">操作<select aria-label="操作" disabled={busy} value={kind} onChange={e=>changeKind(e.target.value as Kind)}>{Object.entries(labels).filter(([v])=>runner.stockMergeAllowed||v!=='merge').map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>}
+ {queue.length>0&&!prepared&&(busy
+  ?<Panel variant="surface" className="space-y-3"><div className="flex items-center gap-2"><span className="studio-status-pill" data-tone="neutral">准备中</span><h3 className="text-base font-semibold">正在核对 {queue.length} 项变更基线…</h3></div><div className="studio-skeleton h-12 w-full" aria-hidden="true"/><div className="studio-skeleton h-12 w-full" aria-hidden="true"/></Panel>
+  :<Panel variant="surface" className="space-y-3"><h3>待审核操作 · {queue.length} 项</h3><div className="studio-action-bar"><Button disabled={busy||pending.length>0||!store} onClick={()=>void perform(()=>prepareNext(queue))}>读取并审核下一项</Button><Button variant="secondary" disabled={busy} onClick={()=>void perform(async()=>{if(!store)return;const saved=await store.getQueue(runner.scope);if(saved.length)await store.stopQueue(runner.scope,queue[0].id);setQueue([]);setPrepared(null);setChecks([false,false,false,false]);setProdConfirmed(false)})}>取消未发送的剩余项</Button></div></Panel>)}
+ {!queue.length&&!prepared&&(batchEntered&&!error
+  ?<Panel variant="surface" className="space-y-3"><div className="flex items-center gap-2"><span className="studio-status-pill" data-tone="neutral">准备中</span><h3 className="text-base font-semibold">正在准备格位清单…</h3></div><div className="studio-skeleton h-12 w-full" aria-hidden="true"/></Panel>
+  :<Panel variant="surface" className="space-y-4">{(kind!=='layout'||cabinetIntent==='bind'&&!layoutStock&&!layout)&&kind!=='new-cabinet'&&!(focusedTransfer&&entry?.kind==='transfer')&&!useVisualSlotBuilder&&!batchEntered&&<label className="block">操作<select aria-label="操作" disabled={busy} value={kind} onChange={e=>changeKind(e.target.value as Kind)}>{Object.entries(labels).filter(([v])=>runner.stockMergeAllowed||v!=='merge').map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>}
  {['receipt','source','parameter','manufacturer-part','supplier-part'].includes(kind)&&partPicker}
  {(kind==='receipt'||kind==='part'&&f('receiveAfter')==='true'&&!batch.length)&&<>
   <div className="flex items-end gap-2 min-w-0">
@@ -512,7 +522,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
 
  {kind==='source'&&<>{input('url','已核验 HTTPS 资料链接','url')}{input('description','资料名称')}</>}
  {kind==='parameter'&&<>{select('templateId','参数模板',templates.filter(r=>r.model_type==='part.part'&&r.enabled===true&&!r.checkbox&&!r.choices&&r.selectionlist===null))}{input('value','参数值')}{input('url','来源 HTTPS 链接','url')}{input('locator','来源位置（章节/表格）')}</>}
- <div className="studio-action-bar pt-3 border-t border-line"><Button disabled={busy||!store||pending.length>0||kind==='layout'&&(!layoutStock||numberingError||cabinetIntent==='settings'&&!f('name').trim())||kind==='new-cabinet'&&(!f('name').trim()||!templateValid||Number(f('rows'))*Number(f('cols'))*templateN>999)||kind==='merge'&&(!runner.stockMergeAllowed||mergeItems.length<2||!mergeHistory)||kind==='batch-transfer'&&(batchMoves.length<2||!f('targetId'))||(useVisualSlotBuilder&&(batchLocSpecs.length===0||batchLocSpecs.length>100))||(focusedTransfer&&(!transferTarget||(transferRequiresMix&&!transferMixConfirmed)))||(useVisualReceiptPicker&&(!receiptSlot||(receiptRequiresMix&&!receiptMixConfirmed)))} onClick={()=>void perform(()=>prepareNext(build()))}>{production?(useVisualSlotBuilder?(batchLocSpecs.length>1?`核对并创建 (${batchLocSpecs.length} 格)`:'核对并创建'):transferTarget?.kind==='new'||receiptSlot?.kind==='new'?'确认新建与变更':'核对变更'):'读取基线并生成审核'}</Button></div></Panel>}
+ <div className="studio-action-bar pt-3 border-t border-line"><Button disabled={busy||!store||pending.length>0||kind==='layout'&&(!layoutStock||numberingError||cabinetIntent==='settings'&&!f('name').trim())||kind==='new-cabinet'&&(!f('name').trim()||!templateValid||Number(f('rows'))*Number(f('cols'))*templateN>999)||kind==='merge'&&(!runner.stockMergeAllowed||mergeItems.length<2||!mergeHistory)||kind==='batch-transfer'&&(batchMoves.length<2||!f('targetId'))||(useVisualSlotBuilder&&(batchLocSpecs.length===0||batchLocSpecs.length>100))||(focusedTransfer&&(!transferTarget||(transferRequiresMix&&!transferMixConfirmed)))||(useVisualReceiptPicker&&(!receiptSlot||(receiptRequiresMix&&!receiptMixConfirmed)))} onClick={()=>void perform(()=>prepareNext(build()))}>{production?(useVisualSlotBuilder?(batchLocSpecs.length>1?`核对并创建 (${batchLocSpecs.length} 格)`:'核对并创建'):transferTarget?.kind==='new'||receiptSlot?.kind==='new'?'确认新建与变更':'核对变更'):'读取基线并生成审核'}</Button></div></Panel>)}
  {prepared&&<NativeReviewPanel
   production={production}
   busy={busy}
@@ -522,6 +532,7 @@ export function NativeAcceptanceWorkspace({runner,catalog,entry,initialQueue,ini
   kind={kind}
   transferTargetKind={transferTarget?.kind}
   receiptSlotKind={receiptSlot?.kind}
+  batchProgress={batchProgress}
   checkLabels={checkLabels}
   checks={checks}
   prodConfirmed={prodConfirmed}

@@ -156,7 +156,7 @@ async function handleRequest(req,res,store,webRoot,lcscProviderFactory,publicLcs
     if(await handleInventoryReadRequest(req,res,{url,store,requireSession,send,requestId,readCache}))return;
     if(await handleAssociationBaseline(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await handleAiDraftRequest(req,res,{url,store,requireSession,send,requestId}))return;
-    if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}))return;
+    if(await handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId,readCache}))return;
     if(await handleLcscRequest(req,res,{url,store,requireSession,readJson,send,requestId,providerFactory:lcscProviderFactory,publicProviderFactory:publicLcscProviderFactory}))return;
     if(await handleConnectionTest(req,res,{url,store,requireSession,readJson,send,requestId}))return;
     if(await serveStatic(req,res,url,webRoot))return;

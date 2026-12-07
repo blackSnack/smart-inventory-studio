@@ -11,6 +11,7 @@ export function NativeReviewPanel({
  kind,
  transferTargetKind,
  receiptSlotKind,
+ batchProgress,
  checkLabels,
  checks,
  prodConfirmed,
@@ -29,6 +30,7 @@ export function NativeReviewPanel({
  kind:Kind;
  transferTargetKind?:string;
  receiptSlotKind?:string;
+ batchProgress?:{done:number;total:number}|null;
  checkLabels:string[];
  checks:boolean[];
  prodConfirmed:boolean;
@@ -41,12 +43,14 @@ export function NativeReviewPanel({
 }){
  if(production){
   const batchCreateOnly=queue.length>1&&queue.every(item=>item.kind==='operation'&&item.payload.kind==='create-location');
+  const activeTotal=batchProgress?.total??(batchCreateOnly?queue.length:0);
+  const activeDone=batchProgress?.done??0;
   return <Panel variant="surface" className="space-y-4">
    <div className="flex items-center justify-between gap-2">
     <h3>确认执行变更</h3>
     <Button size="sm" variant="ghost" disabled={busy} onClick={onBackToEdit}>返回修改</Button>
    </div>
-   <div className={'studio-review-diff'+(queue.length>6?' max-h-64 overflow-auto':'')}>
+   <div className={'studio-review-diff'+(queue.length>5?' studio-review-scroll':'')}>
     {(queue.length>0?queue:[prepared.input]).map((item,idx)=>{const step=describeQueueStep(item);return <div key={item.id} className="studio-review-step">
      <div className="flex items-center justify-between gap-2">
       <strong className="text-sm text-ink">{(queue.length>1?`${idx+1}. `:'')+step.title}</strong>
@@ -62,8 +66,15 @@ export function NativeReviewPanel({
      <pre className="whitespace-pre-wrap break-all text-xs max-h-64 overflow-auto">{JSON.stringify(prepared.prepared.value,null,2)}</pre>
     </div>
    </details>
+   {busy&&activeTotal>1&&<div className="space-y-1.5" role="status">
+    <div className="flex items-center justify-between text-xs text-muted">
+     <span>正在创建格位…</span>
+     <span className="tabular-nums font-medium">{activeDone} / {activeTotal}</span>
+    </div>
+    <div className="studio-progress"><div style={{width:`${Math.min(100,Math.round((activeDone/activeTotal)*100))}%`}}/></div>
+   </div>}
    <label className="flex gap-3 min-h-11 items-center text-sm cursor-pointer"><input type="checkbox" checked={prodConfirmed} disabled={busy} onChange={e=>onProdConfirmedChange(e.target.checked)}/>已核对元件、数量与实物库位</label>
-   <Button disabled={busy||!reviewReady||pendingCount>0} onClick={onExecute}>{busy?'正在执行并读回…':(batchCreateOnly?`确认创建 ${queue.length} 格`:transferTargetKind==='new'?'确认新建并移库':receiptSlotKind==='new'?'确认新建并入库':kind==='transfer'?'确认移库':'确认执行')}</Button>
+   <Button disabled={busy||!reviewReady||pendingCount>0} onClick={onExecute}>{busy?(activeTotal>1?`正在创建（${activeDone}/${activeTotal}）…`:'正在执行并读回…'):(batchCreateOnly?`确认创建 ${queue.length} 格`:transferTargetKind==='new'?'确认新建并移库':receiptSlotKind==='new'?'确认新建并入库':kind==='transfer'?'确认移库':'确认执行')}</Button>
   </Panel>;
  }
 

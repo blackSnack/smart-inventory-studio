@@ -8,7 +8,8 @@ import {inspectInvenTreeContract,contractWrites,contractWrites232} from '../../d
 import {authorizeProductionNativeTarget,nativeCatalogHash,productionEvidenceHash,productionEvidenceKeys} from '../../dist/native-production-authorization.js';
 import {createNativeOperationClient,createUpstreamClient,normalizeUpstreamBase} from './upstream-client.mjs';
 
-const MAX_BODY=64*1024,MAX_QUEUE_BODY=4*1024*1024,MAX_RESPONSE=16*1024*1024;
+const MAX_BODY=64*1024,MAX_QUEUE_BODY=4*1024*1024,MAX_RESPONSE=16*1024*1024,CACHE_TTL_MS=5*60*1000,MAX_SCHEMA_CACHE=16;
+function pruneMap(map,max){while(map.size>max){const oldest=map.keys().next().value;if(oldest===undefined)break;map.delete(oldest)}}
 const catalogUrl=new URL('../../catalog/electronic-parts.json',import.meta.url);
 const operationIdPattern=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const contextPattern=/^\/api\/v1\/native-context(?:\/(?:choices|search|part-ipn|metadata|photo-fields|queue|history|production-readiness))?$/;
@@ -35,8 +36,11 @@ function context(body,mode,storedEvidence){
   }
   throw fail(400,'INVALID_OPERATION_MODE','Unknown native operation mode');
 }
-function requestBridge(baseUrl,transport,outerSignal){
-  const base=new URL(baseUrl);
+function requestBridge(baseUrl,transport,outerSignal,cacheContext={}){
+  const base=new URL(baseUrl),perRequestCache=new Map();
+  let versionCacheKey=null;
+  const cloneCached=entry=>new Response(new Uint8Array(entry.bytes),{status:entry.status,headers:new Headers(entry.headers)});
+  const clearMutable=()=>{for(const k of [...perRequestCache.keys()])if(k!=='api/'&&k!=='api/user/me/'&&k!=='api/schema/?format=json')perRequestCache.delete(k)};
   return async(input,init={})=>{
     if(typeof input!=='string'&&!(input instanceof URL))throw fail(502,'NATIVE_SCOPE_REJECTED','Native request scope rejected');
     const url=new URL(input,base);
@@ -45,21 +49,49 @@ function requestBridge(baseUrl,transport,outerSignal){
     if(method==='GET'){
       if(init.body!==undefined)throw fail(502,'NATIVE_SCOPE_REJECTED','Native read request body rejected');
       const query=new URLSearchParams(url.search),pairs=[...query];if(new Set(pairs.map(x=>x[0])).size!==pairs.length)throw fail(502,'NATIVE_SCOPE_REJECTED','Duplicate native query rejected');
-      return transport.request(path,{method,signal,...(pairs.length?{query}:{})});
+      const sortedPairs=[...pairs].sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
+      const key=path+(sortedPairs.length?'?'+new URLSearchParams(sortedPairs).toString():'');
+      const hit=perRequestCache.get(key);
+      if(hit)return cloneCached(hit);
+      if(key==='api/schema/?format=json'&&cacheContext.readCache?.schemas&&versionCacheKey){
+        const cached=cacheContext.readCache.schemas.get(versionCacheKey);
+        if(cached&&cached.expiresAt>Date.now()){
+          const entry={status:200,headers:[['content-type','application/json']],bytes:Buffer.from(cached.text,'utf8')};
+          perRequestCache.set(key,entry);
+          return cloneCached(entry);
+        }
+      }
+      const response=await transport.request(path,{method,signal,...(pairs.length?{query}:{})});
+      if(!response.ok)return response;
+      const bytes=new Uint8Array(await response.arrayBuffer()),hdrs=[...response.headers.entries()],entry={status:response.status,headers:hdrs,bytes};
+      perRequestCache.set(key,entry);
+      if(key==='api/'&&cacheContext.connectionKey){
+        try{
+          const raw=JSON.parse(Buffer.from(bytes).toString('utf8'));
+          const v=nativeApiVersion(raw);
+          versionCacheKey=cacheContext.connectionKey+'\0'+String(v)+'\0'+String(raw?.version??'');
+        }catch{}
+      }else if(key==='api/schema/?format=json'&&cacheContext.readCache?.schemas&&versionCacheKey){
+        cacheContext.readCache.schemas.set(versionCacheKey,{text:Buffer.from(bytes).toString('utf8'),expiresAt:Date.now()+CACHE_TTL_MS});
+        pruneMap(cacheContext.readCache.schemas,MAX_SCHEMA_CACHE);
+      }
+      return cloneCached(entry);
     }
     if(!['POST','PATCH'].includes(method)||url.search||typeof init.body!=='string')throw fail(502,'NATIVE_SCOPE_REJECTED','Native mutation scope rejected');
-    return transport.request(path,{method,body:init.body,signal});
+    clearMutable();
+    try{return await transport.request(path,{method,body:init.body,signal})}
+    finally{clearMutable()}
   };
 }
-async function openWorkflow(connection,mode,contextValue,signal){
+async function openWorkflow(connection,mode,contextValue,signal,cacheContext={}){
   const catalog=validateCatalog(JSON.parse(await readFile(catalogUrl,'utf8'))),options={timeoutMs:20000,maxResponseBytes:MAX_RESPONSE};
   if(mode==='disposable'){
     const transport=createNativeOperationClient(connection,{disposableConfirmed:true},options);
-    return BrowserNativeWorkflow.open(connection.baseUrl,connection.token,catalog,requestBridge(connection.baseUrl,transport,signal));
+    return BrowserNativeWorkflow.open(connection.baseUrl,connection.token,catalog,requestBridge(connection.baseUrl,transport,signal,cacheContext));
   }
   const target=await authorizeProductionNativeTarget(connection.baseUrl,catalog,contextValue.productionEvidence,true);
   const transport=createNativeOperationClient(connection,{productionTarget:target},options);
-  return BrowserNativeWorkflow.openProduction(connection.baseUrl,connection.token,catalog,contextValue.productionEvidence,true,requestBridge(connection.baseUrl,transport,signal));
+  return BrowserNativeWorkflow.openProduction(connection.baseUrl,connection.token,catalog,contextValue.productionEvidence,true,requestBridge(connection.baseUrl,transport,signal,cacheContext));
 }
 function modeOf(scope){
   if(typeof scope!=='string')throw fail(409,'NATIVE_SCOPE_MISMATCH','Stored operation scope is invalid');
@@ -81,7 +113,8 @@ function approval(value,mode){
 function statusRecord(record){
   return {id:record.preparation.id,scope:record.scope,mode:modeOf(record.scope),state:record.state,kind:record.preparation.input.kind,preparation:record.preparation,approval:record.approval??null,ackBinding:record.ackBinding??null,ack:record.ack??null,result:record.result??null,createdAt:record.createdAt,updatedAt:record.updatedAt};
 }
-export async function handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId}){
+export async function handleNativeOperationRequest(req,res,{url,store,requireSession,send,requestId,readCache}){
+  const cacheContextFor=connection=>({readCache,connectionKey:connection.baseUrl+'\0'+String(connection.updatedAt??0)});
   if(!isNativeOperationPath(url.pathname)&&!contextPattern.test(url.pathname))return false;
   const controller=new AbortController(),close=()=>{if(!res.writableEnded)controller.abort()};res.once('close',close);
   try{
@@ -123,6 +156,11 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
         if(!(/^[1-9][0-9]{0,15}$/).test(actorId)||!Number.isSafeInteger(Number(actorId)))throw fail(502,'NATIVE_OPERATION_FAILED','Invalid InvenTree actor ID');
         const schemaObj=JSON.parse(schemaBuf.toString('utf8'));
         inspectInvenTreeContract(schemaObj,apiVersion);
+        if(readCache?.schemas){
+          const vk=connection.baseUrl+'\0'+String(connection.updatedAt??0)+'\0'+String(apiVersion)+'\0'+String(apiJson?.version??'');
+          readCache.schemas.set(vk,{text:schemaBuf.toString('utf8'),expiresAt:Date.now()+CACHE_TTL_MS});
+          pruneMap(readCache.schemas,MAX_SCHEMA_CACHE);
+        }
         const schemaSha256=createHash('sha256').update(schemaBuf).digest('hex');
         const catalogSha256=await nativeCatalogHash(catalog);
         const evidence=Object.fromEntries(productionEvidenceKeys.map(key=>[key,createHash('sha256').update(JSON.stringify({key,targetBase,apiVersion,actorId,schemaSha256,catalogSha256})).digest('hex')]));
@@ -140,7 +178,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       if(!exactKeys(body,['mode','disposableConfirmed','productionEvidence','productionActivationConfirmed','scope','kind','locationId','query','draft','categoryId'],['mode']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native context request');
       const selected=context(body,body.mode),connection=store.connection('inventree');
       if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
-      const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
+      const runner=await openWorkflow(connection,body.mode,selected,controller.signal,cacheContextFor(connection));
       if(action!=='open'&&body.scope!==runner.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native target changed');
       if(action==='open')send(res,200,{scope:runner.scope,mode:runner.mode,productionEvidenceSha256:runner.productionEvidenceSha256,...(runner.mode==='production'&&runner.stockMergeAllowed?{productionStockMergeAuthorized:true}:{}),writeEnabled:false});
       else if(action==='choices'&&['categories','templates','locations','stock','manufacturers','suppliers'].includes(body.kind))send(res,200,{items:await runner.listChoices(body.kind,body.locationId)});
@@ -161,7 +199,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       if(!exactKeys(body,['mode','input','disposableConfirmed','productionEvidence','productionActivationConfirmed','queueScope'],['mode','input'])||!object(body.input)||!operationIdPattern.test(body.input.id??''))throw fail(400,'INVALID_OPERATION_REQUEST','Native operation ID must use 1–128 URL-safe letters, digits, dot, underscore, colon or hyphen');
       const selected=context(body,body.mode),connection=store.connection('inventree');
       if(!connection)throw fail(503,'INVENTORY_NOT_CONFIGURED','Inventory connection is not configured');
-      const runner=await openWorkflow(connection,body.mode,selected,controller.signal);
+      const runner=await openWorkflow(connection,body.mode,selected,controller.signal,cacheContextFor(connection));
       const queue=work.getQueue(runner.scope);
       if(body.queueScope!==undefined&&(body.queueScope!==runner.scope||!queue.length))throw fail(409,'NATIVE_OPERATION_CONFLICT','Native queue stopped or target changed');
       if(queue.length&&snapshotKey(queue[0])!==snapshotKey(body.input))throw fail(409,'NATIVE_OPERATION_CONFLICT','Native queue head changed');
@@ -190,7 +228,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
       if(!exactKeys(body,['approval','disposableConfirmed','productionActivationConfirmed'],['approval']))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native execution request');
       const approved=approval(body.approval,modeOf(record.scope)),preparation=await work.getPrepared(record.scope,id);
       if(!preparation)throw fail(409,'NATIVE_OPERATION_NOT_PREPARED','Native operation is no longer awaiting approval');
-      const {connection,mode}=connectionFor(store,record),selected=context(body,mode,record.productionEvidence),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      const {connection,mode}=connectionFor(store,record),selected=context(body,mode,record.productionEvidence),runner=await openWorkflow(connection,mode,selected,controller.signal,cacheContextFor(connection));
       if(mode==='production'&&runner.productionEvidenceSha256!==record.preparation.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Stored production evidence no longer matches the prepared operation');
       if(runner.scope!==record.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native operation target changed');
       const result=await runner.execute(preparation,approved,work);send(res,200,{...statusRecord(work.lookup(id)),result});return true;
@@ -198,7 +236,7 @@ export async function handleNativeOperationRequest(req,res,{url,store,requireSes
     if(action==='recover'){
       if(!exactKeys(body,['disposableConfirmed','productionActivationConfirmed'],[]))throw fail(400,'INVALID_OPERATION_REQUEST','Invalid native recovery request');
       if(['prepared','cancelled','verified'].includes(record.state)||!record.ackBinding)throw fail(409,'NATIVE_OPERATION_NOT_PENDING','Native operation has no reserved mutation requiring recovery');
-      const {connection,mode}=connectionFor(store,record),selected=context(body,mode,record.productionEvidence),runner=await openWorkflow(connection,mode,selected,controller.signal);
+      const {connection,mode}=connectionFor(store,record),selected=context(body,mode,record.productionEvidence),runner=await openWorkflow(connection,mode,selected,controller.signal,cacheContextFor(connection));
       if(mode==='production'&&runner.productionEvidenceSha256!==record.preparation.productionEvidenceSha256)throw fail(403,'PRODUCTION_EVIDENCE_MISMATCH','Stored production evidence no longer matches the prepared operation');
       if(runner.scope!==record.scope)throw fail(409,'NATIVE_TARGET_CHANGED','Native operation target changed');
       const result=await runner.recover(id,work);send(res,200,{...statusRecord(work.lookup(id)),result});return true;

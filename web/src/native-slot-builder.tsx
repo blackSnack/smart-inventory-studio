@@ -9,6 +9,12 @@ const rowName=(r:Row)=>String(r.name??r.IPN??r.pk);
 
 type BuilderMode='missing'|'expand'|'custom';
 
+function compareCoord(a:string,b:string){
+ const [ar=0,ac=0]=a.split('-').map(Number);
+ const [br=0,bc=0]=b.split('-').map(Number);
+ return (ar-br)||(ac-bc)||a.localeCompare(b);
+}
+
 function formatCoordSummary(names:string[]){
  if(!names.length)return '请选择或输入格位';
  if(names.length<=6)return names.join('、');
@@ -145,11 +151,11 @@ export function NativeSlotBuilder({
  },[specs,summaryText,onDraftChange]);
 
  const toggleCoord=(coord:string)=>{
-  setSelectedMissing(prev=>prev.includes(coord)?prev.filter(x=>x!==coord):[...prev,coord]);
+  setSelectedMissing(prev=>(prev.includes(coord)?prev.filter(x=>x!==coord):[...prev,coord]).sort(compareCoord));
  };
  const toggleRow=(list:string[])=>{
   const allSelected=list.every(c=>selectedMissing.includes(c));
-  setSelectedMissing(prev=>allSelected?prev.filter(c=>!list.includes(c)):[...new Set([...prev,...list])]);
+  setSelectedMissing(prev=>(allSelected?prev.filter(c=>!list.includes(c)):[...new Set([...prev,...list])]).sort(compareCoord));
  };
 
  const previewStartRow=Math.max(1,gridInfo.rows-1);
