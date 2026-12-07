@@ -7,6 +7,15 @@ import type {SlotPickTarget} from './warehouse-slot-picker';
 
 export type Kind='receipt'|'part'|'company'|'manufacturer-part'|'supplier-part'|'category'|'move-category'|'template'|'associate'|'location'|'new-cabinet'|'rename'|'transfer'|'batch-transfer'|'merge'|'layout'|'source'|'parameter';
 
+export type BatchLocationSpec={
+ parentId:string|null;
+ parentName:string|null;
+ parentStructural:boolean;
+ name:string;
+ description?:string;
+ structural?:boolean;
+};
+
 export type NativeEntry={
  kind:Kind;
  cabinetIntent?:CabinetIntent;
@@ -19,6 +28,7 @@ export type NativeEntry={
  sourceLocationId?:string;
  stockItemId?:string;
  targetSlot?:SlotPickTarget;
+ initialBatchLocations?:BatchLocationSpec[];
  beforeCreate?:()=>Promise<void>;
  partialIdentity?:boolean;
 };

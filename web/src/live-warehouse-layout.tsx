@@ -1,15 +1,16 @@
 import type {CabinetIntent} from '../../src/native-cabinet-edit';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Button,Panel,Modal,SearchField} from './ui';
-import {Edit,Grid3X3,Maximize,Plus,Refresh,Settings} from './icons';
+import {Edit,Grid3X3,Maximize,Plus,Refresh,Settings,Sliders} from './icons';
 import {CabinetMatrix} from './cabinet-matrix';
 import {inferLiveCabinets} from './infer-live-cabinets';
+import type {BatchLocationSpec} from './native-work-helpers';
 import type {LocationStockReadback} from '../../src/inventree-location-stock';
 import type {CabinetMetadata} from '../../src/cabinet-metadata';
 import type {LocationSummary} from '../../src/inventory-provider';
 import type {StockPort,MetadataPort} from './gateway-ports';
 
-export function LiveWarehouseLayout({locations,open,openStock,openCatalog,managed=false,canWrite=false,sharedOccupancy,onOccupancyUpdate,sharedSlotItems,onSlotItemsUpdate,onCreateSlot,onTransfer,canMerge=false,onMerge,onBatchTransfer,onCabinetAction,onNewCabinet}:{locations:LocationSummary[];open:(model:string)=>Promise<MetadataPort>;openStock:()=>Promise<StockPort>;openCatalog?:()=>Promise<{getPart(id:string):Promise<{name:string;ipn?:string|null}>}>;managed?:boolean;canWrite?:boolean;sharedOccupancy?:Record<string,boolean>;onOccupancyUpdate?:(patch:Record<string,boolean>)=>void;sharedSlotItems?:Record<string,{partId:string;quantity:string}[]>;onSlotItemsUpdate?:(patch:Record<string,{partId:string;quantity:string}[]>)=>void;onCreateSlot?:(parentId:string)=>void;onTransfer?:(locationId:string,stockId:string)=>void;canMerge?:boolean;onMerge?:(locationId:string,stockId:string)=>void;onBatchTransfer?:(locationId:string,stockId:string)=>void;onCabinetAction?:(intent:CabinetIntent,rootId:string)=>void;onNewCabinet?:()=>void}){
+export function LiveWarehouseLayout({locations,open,openStock,openCatalog,managed=false,canWrite=false,sharedOccupancy,onOccupancyUpdate,sharedSlotItems,onSlotItemsUpdate,onCreateSlot,onCreateSlots,onRenameLocation,onOpenTransfer,onOpenBatchTransfer,canMerge=false,onMerge,onOpenMerge,onTransfer,onBatchTransfer,onCabinetAction,onNewCabinet}:{locations:LocationSummary[];open:(model:string)=>Promise<MetadataPort>;openStock:()=>Promise<StockPort>;openCatalog?:()=>Promise<{getPart(id:string):Promise<{name:string;ipn?:string|null}>}>;managed?:boolean;canWrite?:boolean;sharedOccupancy?:Record<string,boolean>;onOccupancyUpdate?:(patch:Record<string,boolean>)=>void;sharedSlotItems?:Record<string,{partId:string;quantity:string}[]>;onSlotItemsUpdate?:(patch:Record<string,{partId:string;quantity:string}[]>)=>void;onCreateSlot?:(parentId:string)=>void;onCreateSlots?:(slots:BatchLocationSpec[],rootId:string)=>void;onRenameLocation?:()=>void;onOpenTransfer?:()=>void;onOpenBatchTransfer?:()=>void;onOpenMerge?:()=>void;onTransfer?:(locationId:string,stockId:string)=>void;canMerge?:boolean;onMerge?:(locationId:string,stockId:string)=>void;onBatchTransfer?:(locationId:string,stockId:string)=>void;onCabinetAction?:(intent:CabinetIntent,rootId:string)=>void;onNewCabinet?:()=>void}){
  const [model,setModel]=useState(managed?'stocklocation':''),[root,setRoot]=useState(''),[layout,setLayout]=useState<CabinetMetadata|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[unmanaged,setUnmanaged]=useState(false);
  const [stockStatus,setStockStatus]=useState<Record<string,boolean>>({}),[stockBusy,setStockBusy]=useState(false),[stockError,setStockError]=useState(''),[stockRead,setStockRead]=useState(false);const stockAbort=useRef<AbortController|null>(null);
  const [selectedLocation,setSelectedLocation]=useState<string|null>(null),[locationStock,setLocationStock]=useState<LocationStockReadback|null>(null),[locationBusy,setLocationBusy]=useState(false),[locationError,setLocationError]=useState(false);const detailAbort=useRef<AbortController|null>(null);
@@ -22,6 +23,8 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
  const onSlotItemsUpdateRef=useRef(onSlotItemsUpdate);onSlotItemsUpdateRef.current=onSlotItemsUpdate;
  const autoStatusRef=useRef(autoStatus);autoStatusRef.current=autoStatus;
  const [locationFilter,setLocationFilter]=useState('');
+ const [configOpen,setConfigOpen]=useState(false);
+ const [initCell,setInitCell]=useState<{row:number;col:number}|null>(null);
  const generation=useRef(0);
  useEffect(()=>()=>{generation.current++;stockAbort.current?.abort();detailAbort.current?.abort();autoAbort.current?.abort()},[]);
 
@@ -150,7 +153,7 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
   catch{if(!controller.signal.aborted&&n===generation.current)setStockError('库存记录读取失败，布局仍可查看。')}finally{if(!controller.signal.aborted&&n===generation.current)setStockBusy(false)}}
 
  const childCountByParent=useMemo(()=>{const counts=new Map<string,number>();for(const l of inferred.activeLocations){if(l.parentId!==null)counts.set(l.parentId,(counts.get(l.parentId)??0)+1)}return counts},[inferred.activeLocations]);
- const roots=useMemo(()=>inferred.activeLocations.filter(l=>l.structural||(childCountByParent.get(l.id)??0)>0),[inferred.activeLocations,childCountByParent]);
+ const roots=useMemo(()=>inferred.activeLocations.filter(l=>l.structural===true),[inferred.activeLocations]);
  const trimmedFilter=locationFilter.trim().toLowerCase();
  const filteredLocations=useMemo(()=>trimmedFilter
   ?inferred.activeLocations.filter(l=>l.name.toLowerCase().includes(trimmedFilter)||l.id===trimmedFilter||locPath(l.id).toLowerCase().includes(trimmedFilter)).slice(0,80)
@@ -168,13 +171,45 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
   return {occupiedCount:occupied,emptyCount:empty};
  },[activeCabinet,mergedAutoStatus]);
  const activeRootStructural=activeCabinet?Boolean(byId.get(activeCabinet.rootId)?.structural):false;
+ const metadataBody=<div className="space-y-4 pt-3 border-t border-line">
+  {!managed&&<label className="block">Metadata 模型标识<input value={model} onChange={e=>{reset();setModel(e.target.value)}} autoComplete="off"/></label>}
+  {inferred.cabinets.length>0&&roots.length===0
+   ?<p className="studio-callout">当前库内暂无结构化柜体根库位（structural = true）；现有柜体已由矩阵自动识别。</p>
+   :<>
+    <label className="block">柜体根库位<select value={root} onChange={e=>{reset();setRoot(e.target.value)}}><option value="">选择仓库或结构库位</option>{roots.map(l=><option key={l.id} value={l.id}>{l.name} ({l.id})</option>)}</select></label>
+    <Button disabled={busy||!model.trim()||!root} onClick={()=>void load().then(()=>setConfigOpen(false))}>{busy?'读取中…':'读取布局'}</Button>
+    {error&&<p role="alert" className="text-sm">{error}</p>}
+    {unmanaged&&<p role="status" className="text-sm">该库位没有已保存的柜体布局。</p>}
+   </>}
+ </div>;
+
+ const initModalInfo=useMemo(()=>{
+  if(!initCell||!activeCabinet)return null;
+  const existing=new Set(activeCabinet.cabinet.layout.cells.map(c=>`${c.row+1}-${c.col+1}`));
+  const totalCols=activeCabinet.cabinet.layout.dimensions.cols;
+  const rowMissing:string[]=[];
+  for(let col=1;col<=totalCols;col++){
+   const coord=`${initCell.row}-${col}`;
+   if(!existing.has(coord))rowMissing.push(coord);
+  }
+  const rootLoc=byId.get(activeCabinet.rootId);
+  const toSpec=(coord:string):BatchLocationSpec=>({
+   parentId:activeCabinet.rootId,
+   parentName:rootLoc?.name??activeCabinet.title,
+   parentStructural:Boolean(rootLoc?.structural),
+   name:coord,
+   description:'Studio warehouse compartment',
+   structural:false,
+  });
+  return {coord:`${initCell.row}-${initCell.col}`,rowMissing,toSpec};
+ },[initCell,activeCabinet,byId]);
 
  return <div className="space-y-4">
   {inferred.cabinets.length>0&&<>
    <div className="flex flex-wrap items-center gap-2">
-    {canWrite&&onNewCabinet&&<Button onClick={onNewCabinet}>新建柜体</Button>}
-    {inferred.cabinets.map(c=><Button key={c.rootId} aria-pressed={activeCabinet?.rootId===c.rootId&&!showStandalone} variant={activeCabinet?.rootId===c.rootId&&!showStandalone?'primary':'secondary'} onClick={()=>setActiveTab(c.rootId)}>{c.title}</Button>)}
-    {inferred.standalone.length>0&&<Button aria-pressed={showStandalone} variant={showStandalone?'primary':'secondary'} onClick={()=>setActiveTab('__standalone__')}>其他库位（{inferred.standalone.length}）</Button>}
+    {inferred.cabinets.map(c=><Button key={c.rootId} aria-pressed={activeCabinet?.rootId===c.rootId&&!showStandalone} variant={activeCabinet?.rootId===c.rootId&&!showStandalone?'primary':'secondary'} onClick={()=>{setInitCell(null);setActiveTab(c.rootId)}}>{c.title}</Button>)}
+    {inferred.standalone.length>0&&<Button aria-pressed={showStandalone} variant={showStandalone?'primary':'secondary'} onClick={()=>{setInitCell(null);setActiveTab('__standalone__')}}>其他库位（{inferred.standalone.length}）</Button>}
+    <Button size="sm" variant="ghost" className="ml-auto" onClick={()=>setConfigOpen(true)}><Sliders/>配置</Button>
    </div>
 
    {activeCabinet&&!showStandalone&&<Panel variant="surface" className="space-y-4">
@@ -182,7 +217,7 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
      <h3 className="font-semibold text-lg">{activeCabinet.title}</h3>
      <div className="flex flex-wrap items-center gap-1.5">
       <Button size="sm" variant="ghost" aria-label="刷新库存" disabled={autoBusy} onClick={()=>setAutoGeneration(g=>g+1)}><Refresh className={autoBusy?'studio-spin':''}/>刷新</Button>
-      {canWrite&&onCreateSlot&&<Button size="sm" variant="secondary" onClick={()=>onCreateSlot(activeCabinet.rootId)}><Plus/>新格位</Button>}
+      {canWrite&&onCreateSlot&&<Button size="sm" variant="secondary" onClick={()=>onCreateSlot(activeCabinet.rootId)}><Plus/>扩格</Button>}
       {canWrite&&onCabinetAction&&activeRootStructural&&<>
        <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('edit',activeCabinet.rootId)}><Edit/>布局</Button>
        <Button size="sm" variant="secondary" onClick={()=>onCabinetAction('expand',activeCabinet.rootId)}><Maximize/>扩容</Button>
@@ -196,7 +231,7 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
      <div className="studio-inset"><dt className="text-xs text-muted">空闲</dt><dd className="text-xl font-semibold tabular-nums">{autoBusy&&occupiedCount+emptyCount===0?'…':emptyCount}</dd></div>
     </dl>
     {autoError&&<p role="alert" className="text-sm text-warn">{autoError}</p>}
-    <CabinetMatrix key={activeCabinet.rootId} cabinet={activeCabinet.cabinet} names={activeCabinet.names} layoutOnly inspectBound directSingleLeaf showZoom={false} stockLabels={{occupied:'有库存',empty:'空闲'}} stockStatus={mergedAutoStatus} occupied={()=>false} onSelect={id=>void inspectLocation(id)}/>
+    <CabinetMatrix key={activeCabinet.rootId} cabinet={activeCabinet.cabinet} names={activeCabinet.names} layoutOnly inspectBound directSingleLeaf showZoom={false} stockLabels={{occupied:'有库存',empty:'空闲'}} stockStatus={mergedAutoStatus} occupied={()=>false} onSelectMissing={canWrite&&onCreateSlots?(row,col)=>setInitCell({row,col}):undefined} onSelect={id=>void inspectLocation(id)}/>
     {activeCabinet.extras.length>0&&<div className="space-y-2 pt-2 border-t border-line">
      <p className="text-xs text-muted">未归入行列网格的同级库位（{activeCabinet.extras.length} 项）</p>
      <div className="flex flex-wrap gap-2">{activeCabinet.extras.map(x=><Button key={x.id} size="sm" variant="secondary" onClick={()=>void inspectLocation(x.id)}>{x.name} ({x.id}) 查看库存</Button>)}</div>
@@ -210,24 +245,49 @@ export function LiveWarehouseLayout({locations,open,openStock,openCatalog,manage
    </Panel>}
   </>}
 
-  <Panel variant="surface" className={layout?"studio-live-layout":"space-y-4"}>
-   <details className="studio-live-layout-config space-y-4">
+  {(inferred.cabinets.length===0||layout)&&<Panel variant="surface" className={layout?"studio-live-layout":"space-y-4"}>
+   {inferred.cabinets.length===0&&<details className="studio-live-layout-config space-y-4">
     <summary className="studio-summary studio-disclosure-trigger min-h-11 cursor-pointer">
      <Grid3X3 className="text-primary"/>
      <span className="font-medium">读取柜体布局</span>
      <span className="text-xs text-muted">按 Metadata 读取自定义布局</span>
     </summary>
-    <div className="space-y-4 pt-3 border-t border-line">
-     {!managed&&<label className="block">Metadata 模型标识<input value={model} onChange={e=>{reset();setModel(e.target.value)}} autoComplete="off"/></label>}
-     <label className="block">柜体根库位<select value={root} onChange={e=>{reset();setRoot(e.target.value)}}><option value="">选择仓库或结构库位</option>{roots.map(l=><option key={l.id} value={l.id}>{l.name} ({l.id})</option>)}</select></label>
-     <Button disabled={busy||!model.trim()||!root} onClick={()=>void load()}>{busy?'读取中…':'读取布局'}</Button>
-     {error&&<p role="alert" className="text-sm">{error}</p>}
-     {unmanaged&&<p role="status" className="text-sm">该库位没有已保存的柜体布局。</p>}
-    </div>
-   </details>
+    {metadataBody}
+   </details>}
    {layout&&<section className="studio-live-layout-matrix space-y-4"><h3 className="font-semibold break-words">{layout.layout.name}</h3>{canWrite&&onCabinetAction&&<div className="flex flex-wrap gap-2">{([['expand','扩容此柜体'],['edit','编辑此柜体'],['number','修改此柜体编号'],['settings','此柜体设置']] as const).map(([intent,label])=><Button key={intent} variant="secondary" onClick={()=>onCabinetAction(intent,root)}>{label}</Button>)}</div>}<Button variant="secondary" disabled={stockBusy||!layout.leafBindings.length} onClick={()=>void readStock()}>{stockBusy?'读取库存中…':'读取库存记录'}</Button>{stockError&&<p role="alert" className="text-sm">{stockError}</p>}<p className="text-sm text-muted">{stockRead?'正量仅表示后端库存记录，不代表可用库存或实际空闲。':'仅布局及绑定；库存未读取。'}</p><CabinetMatrix key={generation.current} cabinet={{layout:layout.layout,leaves:Object.fromEntries(layout.leafBindings.map(b=>[b.compartmentId,b.locationId]))}} layoutOnly inspectBound showZoom={false} stockStatus={stockStatus} occupied={()=>false} onSelect={id=>void inspectLocation(id)}/></section>}
    {inferred.cabinets.length===0&&<section className="space-y-3"><h3 className="font-semibold">库位库存</h3>{filteredLocations.length===0?<p className="text-sm text-muted">未发现可读取的末级储物库位。</p>:<div className="studio-list-group">{filteredLocations.map(l=><Button key={l.id} variant="ghost" className="studio-result w-full justify-between" onClick={()=>void inspectLocation(l.id)}><span className="break-all text-left">{`${l.name} (${l.id})`}</span><span className="text-xs text-muted">查看库存</span></Button>)}</div>}</section>}
-  </Panel>
+  </Panel>}
+
+  <Modal open={configOpen} title="仓储配置" onClose={()=>setConfigOpen(false)}>
+   <div className="space-y-4">
+    {canWrite
+     ?<div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+       {onNewCabinet&&<button type="button" className="studio-compare-card text-left" onClick={()=>{setConfigOpen(false);onNewCabinet()}}><strong className="text-sm">新建柜体</strong><span className="text-xs text-muted">创建结构化柜体根库位与矩阵</span></button>}
+       {onRenameLocation&&<button type="button" className="studio-compare-card text-left" onClick={()=>{setConfigOpen(false);onRenameLocation()}}><strong className="text-sm">库位重命名</strong><span className="text-xs text-muted">修改已有储物格名称</span></button>}
+       {onOpenTransfer&&<button type="button" className="studio-compare-card text-left" onClick={()=>{setConfigOpen(false);onOpenTransfer()}}><strong className="text-sm">库存转移 / 拆分</strong><span className="text-xs text-muted">在柜格间移动或拆出部分库存</span></button>}
+       {onOpenBatchTransfer&&<button type="button" className="studio-compare-card text-left" onClick={()=>{setConfigOpen(false);onOpenBatchTransfer()}}><strong className="text-sm">批量移库</strong><span className="text-xs text-muted">多条库存一次移至同一目标格</span></button>}
+       {canMerge&&onOpenMerge&&<button type="button" className="studio-compare-card text-left" onClick={()=>{setConfigOpen(false);onOpenMerge()}}><strong className="text-sm">合并库存条目</strong><span className="text-xs text-muted">合并同元件同格多条库存</span></button>}
+      </div>
+     :<p className="studio-callout">当前只读，可在「设置」开启写入授权。</p>}
+    <details className="space-y-3 pt-2 border-t border-line">
+     <summary className="studio-summary studio-disclosure-trigger min-h-10 cursor-pointer"><Grid3X3 className="text-primary"/><span className="font-medium text-sm">读取柜体布局</span><span className="text-xs text-muted">Metadata</span></summary>
+     {metadataBody}
+    </details>
+   </div>
+  </Modal>
+
+  <Modal presentation="alert" open={!!initModalInfo} title={initModalInfo?`新建格位 · ${initModalInfo.coord}`:'新建格位'} description={activeCabinet?.title} onClose={()=>setInitCell(null)}>
+   {initModalInfo&&activeCabinet&&onCreateSlots&&<div className="space-y-2.5">
+    <button type="button" className="studio-compare-card w-full text-left" onClick={()=>{const specs=[initModalInfo.toSpec(initModalInfo.coord)];setInitCell(null);onCreateSlots(specs,activeCabinet.rootId)}}>
+     <strong className="text-sm">新建此格（{initModalInfo.coord}）</strong>
+     <span className="text-xs text-muted">创建 1 个格位：{activeCabinet.title} / {initModalInfo.coord}</span>
+    </button>
+    {initModalInfo.rowMissing.length>1&&<button type="button" className="studio-compare-card w-full text-left" onClick={()=>{const specs=initModalInfo.rowMissing.map(initModalInfo.toSpec);setInitCell(null);onCreateSlots(specs,activeCabinet.rootId)}}>
+     <strong className="text-sm">补齐第 {initCell!.row} 行（{initModalInfo.rowMissing.length} 格）</strong>
+     <span className="text-xs text-muted">连续创建：{initModalInfo.rowMissing[0]} ~ {initModalInfo.rowMissing[initModalInfo.rowMissing.length-1]}</span>
+    </button>}
+   </div>}
+  </Modal>
 
   <Modal presentation="detail" loading={locationBusy} open={selectedLocation!==null} title="库位库存详情" onClose={closeLocation}>{selectedLocation!==null&&<div className="space-y-3"><h3>{locPath(selectedLocation)||selectedLocation}</h3><span role="status" className="sr-only">{locationBusy?'正在读取库存…':''}</span>{locationBusy&&!locationStock&&<div className="space-y-2.5 py-1" aria-hidden="true"><div className="studio-skeleton h-14 w-full"/><div className="studio-skeleton h-14 w-full"/></div>}{locationError&&<div role="alert">库存读取失败。<Button variant="secondary" onClick={()=>void inspectLocation(selectedLocation)}>重试</Button></div>}{locationStock&&<>{!canWrite&&<p className="text-sm text-muted">当前库存只读，库存移动与拆分需要写入授权。</p>}{locationStock.items.length===0?<p className="text-sm text-muted">当前库位无库存记录</p>:locationStock.items.map(item=>{const meta=partMeta[item.partId];return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-line last:border-b-0"><div><div className="flex flex-wrap items-baseline gap-1.5"><strong>{meta?.name||('Part '+item.partId)}</strong>{meta?.ipn&&meta.ipn!==meta.name&&<span className="text-xs text-muted">{meta.ipn}</span>}</div><p className="text-sm text-muted">库存 #{item.id} · {item.quantity} 件</p><p className="text-xs text-muted break-all">{item.batch===undefined?'批次未知':item.batch?'批次 '+item.batch:'无批次'}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={!canWrite||!onTransfer||Number(item.quantity)<=0} onClick={()=>onTransfer?.(selectedLocation,item.id)}>移库 / 拆分</Button>{canMerge&&onMerge&&<Button variant="secondary" size="sm" disabled={Number(item.quantity)<=0} onClick={()=>onMerge(selectedLocation,item.id)}>合并库存</Button>}{onBatchTransfer&&<Button variant="secondary" size="sm" disabled={!canWrite||Number(item.quantity)<=0} onClick={()=>onBatchTransfer(selectedLocation,item.id)}>批量移库</Button>}</div></div>})}</>}</div>}</Modal>
  </div>;

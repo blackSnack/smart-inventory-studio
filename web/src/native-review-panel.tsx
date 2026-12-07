@@ -40,12 +40,13 @@ export function NativeReviewPanel({
  onExecute:()=>void;
 }){
  if(production){
+  const batchCreateOnly=queue.length>1&&queue.every(item=>item.kind==='operation'&&item.payload.kind==='create-location');
   return <Panel variant="surface" className="space-y-4">
    <div className="flex items-center justify-between gap-2">
     <h3>确认执行变更</h3>
     <Button size="sm" variant="ghost" disabled={busy} onClick={onBackToEdit}>返回修改</Button>
    </div>
-   <div className="studio-review-diff">
+   <div className={'studio-review-diff'+(queue.length>6?' max-h-64 overflow-auto':'')}>
     {(queue.length>0?queue:[prepared.input]).map((item,idx)=>{const step=describeQueueStep(item);return <div key={item.id} className="studio-review-step">
      <div className="flex items-center justify-between gap-2">
       <strong className="text-sm text-ink">{(queue.length>1?`${idx+1}. `:'')+step.title}</strong>
@@ -62,7 +63,7 @@ export function NativeReviewPanel({
     </div>
    </details>
    <label className="flex gap-3 min-h-11 items-center text-sm cursor-pointer"><input type="checkbox" checked={prodConfirmed} disabled={busy} onChange={e=>onProdConfirmedChange(e.target.checked)}/>已核对元件、数量与实物库位</label>
-   <Button disabled={busy||!reviewReady||pendingCount>0} onClick={onExecute}>{busy?'正在执行并读回…':(transferTargetKind==='new'?'确认新建并移库':receiptSlotKind==='new'?'确认新建并入库':kind==='transfer'?'确认移库':'确认执行')}</Button>
+   <Button disabled={busy||!reviewReady||pendingCount>0} onClick={onExecute}>{busy?'正在执行并读回…':(batchCreateOnly?`确认创建 ${queue.length} 格`:transferTargetKind==='new'?'确认新建并移库':receiptSlotKind==='new'?'确认新建并入库':kind==='transfer'?'确认移库':'确认执行')}</Button>
   </Panel>;
  }
 
