@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+web/node_modules
+dist
+web/dist
+tests
+docs
+tools
+gateway/tests
+gateway/scripts
+*.log
+*.zip
