@@ -7,6 +7,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  packages: write
 concurrency:
   group: github-pages
   cancel-in-progress: false
@@ -49,6 +50,14 @@ jobs:
     uses: ./.github/workflows/gateway-ci.yml
     with:
       release_plan_artifact: release-plan-meta
+  gateway-docker:
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/gateway-docker.yml
+    with:
+      release_plan_artifact: release-plan-meta
+      tag: ${{ needs.plan.outputs.tag }}
+      push_image: true
   build:
     needs: plan
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
@@ -122,7 +131,7 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
   release:
-    needs: [plan, deploy, gateway-package]
+    needs: [plan, deploy, gateway-package, gateway-docker]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
