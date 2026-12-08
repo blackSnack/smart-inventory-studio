@@ -105,7 +105,7 @@ jobs:
           docker exec gateway-smoke test -f /data/gateway.config.json
           docker exec gateway-smoke test -f /data/state/setup-token.txt
           test "$(docker exec gateway-smoke stat -c '%a' /data/state/setup-token.txt)" = "600"
-          docker exec gateway-smoke ca export --out /data/ca-export
+          docker exec gateway-smoke gateway-cli ca export --out /data/ca-export
           docker exec gateway-smoke test -f /data/ca-export/smart-inventory-local-ca.crt
           docker exec gateway-smoke test -f /data/ca-export/smart-inventory-local-ca.mobileconfig
       - name: Stop smoke container

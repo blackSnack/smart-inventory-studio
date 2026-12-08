@@ -42,7 +42,7 @@ docker exec smart-inventory-gateway cat /data/state/setup-token.txt
 导出局域网根证书与 iOS 描述文件（输出到宿主机 `./data/ca-export/`）：
 
 ```bash
-docker exec smart-inventory-gateway ca export --out /data/ca-export
+docker exec smart-inventory-gateway gateway-cli ca export --out /data/ca-export
 ```
 
 手机浏览器访问 `https://<NAS_IP>:8443/`，使用口令设置管理员密码，并在系统设置安装并完全信任上述导出的 CA 证书后，即可在设置页配置 InvenTree 与 AI 服务。

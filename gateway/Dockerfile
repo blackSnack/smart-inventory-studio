@@ -26,6 +26,7 @@ COPY --from=builder /build/web/dist ./web/dist
 COPY gateway/package.json ./gateway/package.json
 COPY gateway/src ./gateway/src
 COPY gateway/docker-entrypoint.mjs ./gateway/docker-entrypoint.mjs
+RUN printf '#!/bin/sh\nexec node /app/gateway/docker-entrypoint.mjs "$@"\n' > /usr/local/bin/gateway-cli && chmod +x /usr/local/bin/gateway-cli
 
 ENV NODE_ENV=production \
     GATEWAY_CONFIG=/data/gateway.config.json \
