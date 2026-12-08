@@ -62,6 +62,7 @@ jobs:
           EXPECTED_COMMIT: ${{ github.sha }}
           EXPECTED_TAG: ${{ inputs.tag }}
         run: |
+          set -euxo pipefail
           DATA_DIR="$RUNNER_TEMP/gateway-docker-data"
           rm -rf "$DATA_DIR"
           mkdir -p "$DATA_DIR"
@@ -84,9 +85,9 @@ jobs:
             docker logs gateway-smoke || true
             exit 1
           fi
-          curl -skf https://127.0.0.1:18443/gateway-build.json > /tmp/gw-build.json
-          curl -skf https://127.0.0.1:18443/version.json > /tmp/gw-version.json
-          curl -skf https://127.0.0.1:18443/sw.js > /tmp/gw-sw.js
+          curl -skfS https://127.0.0.1:18443/gateway-build.json > /tmp/gw-build.json
+          curl -skfS https://127.0.0.1:18443/version.json > /tmp/gw-version.json
+          curl -skfS https://127.0.0.1:18443/sw.js > /tmp/gw-sw.js
           python3 - <<'PY'
           import json, os, pathlib
           health = json.loads(pathlib.Path('/tmp/gw-health.json').read_text())
@@ -101,12 +102,12 @@ jobs:
           sw = pathlib.Path('/tmp/gw-sw.js').read_text()
           assert './assets/' in sw and '\\' not in sw and 'version.json' not in sw, sw[:300]
           PY
-          test -f "$DATA_DIR/gateway.config.json"
-          test -f "$DATA_DIR/state/setup-token.txt"
-          test "$(stat -c '%a' "$DATA_DIR/state/setup-token.txt")" = "600"
+          docker exec gateway-smoke test -f /data/gateway.config.json
+          docker exec gateway-smoke test -f /data/state/setup-token.txt
+          test "$(docker exec gateway-smoke stat -c '%a' /data/state/setup-token.txt)" = "600"
           docker exec gateway-smoke ca export --out /data/ca-export
-          test -f "$DATA_DIR/ca-export/smart-inventory-local-ca.crt"
-          test -f "$DATA_DIR/ca-export/smart-inventory-local-ca.mobileconfig"
+          docker exec gateway-smoke test -f /data/ca-export/smart-inventory-local-ca.crt
+          docker exec gateway-smoke test -f /data/ca-export/smart-inventory-local-ca.mobileconfig
       - name: Stop smoke container
         if: always()
         run: docker rm -f gateway-smoke || true
